@@ -27,6 +27,9 @@ var show_all_capitals: bool = false:
 		if show_all_capitals != val:
 			show_all_capitals = val
 			trigger_redraw()
+			var main_node = get_parent().get_parent() if get_parent() else null
+			if main_node and "_cap_overlay_dirty" in main_node:
+				main_node._cap_overlay_dirty = true
 
 var hovered_subnational_id: String = ""
 var capital_icon: Texture2D = null
@@ -252,6 +255,10 @@ func trigger_redraw():
 		main_node.vector_map_2d.mark_state_dirty()
 		if main_node.vector_map_2d.is_active:
 			return
+	if main_node and "globe_vector_map" in main_node and main_node.globe_vector_map:
+		main_node.globe_vector_map.mark_colors_dirty()
+		# GlobeVectorMap renders crisp 3D vectors directly; skip expensive 8K MapViewport redraw
+		return
 	if _static_meshes_dirty:
 		_rebuild_static_map_meshes()
 	_update_palette_colors()
@@ -266,6 +273,12 @@ func queue_highlight_redraw():
 	if main_node and "vector_map_2d" in main_node and main_node.vector_map_2d:
 		main_node.vector_map_2d.mark_highlights_dirty()
 		if main_node.vector_map_2d.is_active:
+			return
+	if main_node and "globe_vector_map" in main_node and main_node.globe_vector_map:
+		main_node.globe_vector_map.mark_highlights_dirty()
+		var game_rules = _cached_game_rules if _cached_game_rules else get_node_or_null("/root/GameRules")
+		var need_overlay: bool = (game_rules != null and not game_rules.active_operations.is_empty()) or not active_flashes.is_empty()
+		if not need_overlay and not _had_visible_overlays:
 			return
 	if highlight_node:
 		highlight_node.queue_redraw()
@@ -1477,25 +1490,11 @@ func _draw_map_labels_layer():
 			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
 			use_fow = true
 
-	# 4. Draw all capital city markers if the toggle is on
-	if show_all_capitals and not GameState.capital_cities.is_empty():
-		for code in GameState.capital_cities.keys():
-			if use_fow and not visible_dict.has(code):
-				continue # Shrouded by Fog of War
-				
-			var cap = GameState.capital_cities[code]
-			if cap["city"] == "N/A":
-				continue
-			var c_data = GameState.countries.get(code, {})
-			var faction_owner = c_data.get("owner", "neutral")
-			var star_color = Color(0.90, 0.78, 0.30, 0.85) if faction_owner == "neutral" else Color(1.0, 0.92, 0.25, 1.0)
-			var label_color = Color(0.88, 0.88, 0.88, 0.75) if faction_owner == "neutral" else Color(1.0, 1.0, 1.0, 0.95)
-			_draw_capital_marker(_map_labels_layer, Vector2(cap["lon"], cap["lat"]), cap["city"], star_color, label_color, int(13 * LINE_SCALE), int(10 * LINE_SCALE))
-
-	# 5. Draw flat troop labels on the texture if 2D mode is active
+	# 5. Draw flat troop labels on the texture if 2D mode is active (UITheme pills)
 	if GameState.show_troop_labels == "2d":
 		var font = ThemeDB.fallback_font
-		var font_size = int(18 * LINE_SCALE)
+		var font_size = int(24 * LINE_SCALE)
+		var ascent = font.get_ascent(font_size)
 			
 		for code in country_polygons_scaled.keys():
 			var c_data = GameState.countries[code]
@@ -1503,16 +1502,16 @@ func _draw_map_labels_layer():
 			
 			var is_lbl_visible = (not use_fow) or visible_dict.has(code)
 			var txt = str(c_data["army_strength"]) if is_lbl_visible else "???"
-			var text_color = Color.WHITE if is_lbl_visible else Color(0.7, 0.75, 0.8, 0.7)
+			var text_color = UITheme.COLOR_TEXT_PRIMARY if is_lbl_visible else Color(UITheme.COLOR_TEXT_MUTED.r, UITheme.COLOR_TEXT_MUTED.g, UITheme.COLOR_TEXT_MUTED.b, 0.8)
 			
 			var string_size = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var text_pos = center_pixel - string_size / 2.0
-			text_pos.y += font.get_ascent(font_size)
-			
-			# Draw shadow
-			_map_labels_layer.draw_string(font, text_pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color(0, 0, 0, 0.85 if is_lbl_visible else 0.45))
-			# Draw text
-			_map_labels_layer.draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, text_color)
+			var pad = Vector2(10.0 * LINE_SCALE, 4.0 * LINE_SCALE)
+			var pill_sz = string_size + pad * 2.0
+			var pill_rect = Rect2(center_pixel - pill_sz * 0.5, pill_sz)
+			_map_labels_layer.draw_rect(pill_rect, Color(UITheme.COLOR_BG_DEEP.r, UITheme.COLOR_BG_DEEP.g, UITheme.COLOR_BG_DEEP.b, 0.78), true)
+			_map_labels_layer.draw_rect(pill_rect, UITheme.COLOR_BORDER_SUBTLE, false, 1.0 * LINE_SCALE)
+			var text_pos = Vector2(center_pixel.x - string_size.x * 0.5, pill_rect.position.y + pad.y + ascent * 0.92)
+			_map_labels_layer.draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
 
 # Interpolates position and direction along a multi-segment pixel path using cached lengths.
 func interpolate_path_pixels_cached(src: Dictionary, ratio: float) -> Dictionary:
@@ -1558,33 +1557,19 @@ func _draw_highlights():
 		game_rules = get_node_or_null("/root/GameRules")
 		_cached_game_rules = game_rules
 
-	# Draw hover and selection overlays on top of the static base map.
-	# Uses pre-cached triangles & border ribbons (1 draw call per country instead of 100+ polylines).
+	var main_node = get_parent().get_parent() if get_parent() else null
+	var use_globe_vec: bool = main_node != null and "globe_vector_map" in main_node and main_node.globe_vector_map != null
 
-	# 1. Draw hovered country highlight fill (lightened base color)
-	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
-		var polys = country_polygons_scaled[hovered_country_id]
-		var tris_list = country_polygons_triangles.get(hovered_country_id, [])
-		var c_data = GameState.countries[hovered_country_id]
-		var faction_id = c_data["owner"]
-		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
-		var draw_color = faction["color"].lightened(0.15)
-		
-		for i in range(polys.size()):
-			var poly = polys[i]
-			if poly.size() >= 3:
-				var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
-				_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
-
-	# 2. Draw selected countries highlight fills (lightened base color)
-	for selected_code in selected_countries_ids:
-		if selected_code != "" and country_polygons_scaled.has(selected_code):
-			var polys = country_polygons_scaled[selected_code]
-			var tris_list = country_polygons_triangles.get(selected_code, [])
-			var c_data = GameState.countries[selected_code]
+	# Draw hover and selection overlays on top of the static base map unless GlobeVectorMap handles them crisply in 3D.
+	if not use_globe_vec:
+		# 1. Draw hovered country highlight fill (lightened base color)
+		if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
+			var polys = country_polygons_scaled[hovered_country_id]
+			var tris_list = country_polygons_triangles.get(hovered_country_id, [])
+			var c_data = GameState.countries[hovered_country_id]
 			var faction_id = c_data["owner"]
 			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
-			var draw_color = faction["color"].lightened(0.3)
+			var draw_color = faction["color"].lightened(0.15)
 			
 			for i in range(polys.size()):
 				var poly = polys[i]
@@ -1592,42 +1577,53 @@ func _draw_highlights():
 					var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
 					_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
 
-	# 2.5. Draw subnational borders over hovered/selected fills + hovered subnational region overlay
-	if show_subdivisions:
-		var highlighted_parents = []
-		if hovered_country_id != "":
-			highlighted_parents.append(hovered_country_id)
+		# 2. Draw selected countries highlight fills (lightened base color)
 		for selected_code in selected_countries_ids:
-			if selected_code != "" and not highlighted_parents.has(selected_code):
-				highlighted_parents.append(selected_code)
-		for parent_code in highlighted_parents:
-			for sub_code in subnational_by_parent.get(parent_code, []):
-				for closed_poly in subnational_polygons_closed.get(sub_code, []):
-					highlight_node.draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
-
-		if hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
-			var sub_polys = subnational_polygons_scaled[hovered_subnational_id]
-			var sub_fill = Color(1.0, 1.0, 1.0, 0.2)
-			for poly in sub_polys:
-				if poly.size() >= 3:
-					highlight_node.draw_polygon(poly, [sub_fill])
-			var sub_closed = subnational_polygons_closed.get(hovered_subnational_id, [])
-			for closed_poly in sub_closed:
-				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
-
-	# 2.8. Draw hovered & selected country outlines (cached ribbon = 1 draw call per country) and hovered capital marker on top
-	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
-		if not selected_countries_ids.has(hovered_country_id):
-			_draw_country_ribbon(hi_ci, hovered_country_id, Color(1.0, 1.0, 1.0))
+			if selected_code != "" and country_polygons_scaled.has(selected_code):
+				var polys = country_polygons_scaled[selected_code]
+				var tris_list = country_polygons_triangles.get(selected_code, [])
+				var c_data = GameState.countries[selected_code]
+				var faction_id = c_data["owner"]
+				var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+				var draw_color = faction["color"].lightened(0.3)
 				
-		if GameState.capital_cities.has(hovered_country_id):
-			var cap = GameState.capital_cities[hovered_country_id]
-			if cap["city"] != "N/A":
-				_draw_capital_marker(highlight_node, Vector2(cap["lon"], cap["lat"]), cap["city"], Color(1.0, 0.92, 0.25, 1.0), Color(1.0, 1.0, 1.0, 1.0), int(15 * LINE_SCALE), int(12 * LINE_SCALE))
+				for i in range(polys.size()):
+					var poly = polys[i]
+					if poly.size() >= 3:
+						var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+						_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
 
-	for selected_code in selected_countries_ids:
-		if selected_code != "" and country_polygons_scaled.has(selected_code):
-			_draw_country_ribbon(hi_ci, selected_code, Color(1.0, 0.85, 0.1))
+		# 2.5. Draw subnational borders over hovered/selected fills + hovered subnational region overlay
+		if show_subdivisions:
+			var highlighted_parents = []
+			if hovered_country_id != "":
+				highlighted_parents.append(hovered_country_id)
+			for selected_code in selected_countries_ids:
+				if selected_code != "" and not highlighted_parents.has(selected_code):
+					highlighted_parents.append(selected_code)
+			for parent_code in highlighted_parents:
+				for sub_code in subnational_by_parent.get(parent_code, []):
+					for closed_poly in subnational_polygons_closed.get(sub_code, []):
+						highlight_node.draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
+
+			if hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
+				var sub_polys = subnational_polygons_scaled[hovered_subnational_id]
+				var sub_fill = Color(1.0, 1.0, 1.0, 0.2)
+				for poly in sub_polys:
+					if poly.size() >= 3:
+						highlight_node.draw_polygon(poly, [sub_fill])
+				var sub_closed = subnational_polygons_closed.get(hovered_subnational_id, [])
+				for closed_poly in sub_closed:
+					highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
+
+		# 2.8. Draw hovered & selected country outlines (cached ribbon = 1 draw call per country)
+		if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
+			if not selected_countries_ids.has(hovered_country_id):
+				_draw_country_ribbon(hi_ci, hovered_country_id, Color(1.0, 1.0, 1.0))
+
+		for selected_code in selected_countries_ids:
+			if selected_code != "" and country_polygons_scaled.has(selected_code):
+				_draw_country_ribbon(hi_ci, selected_code, Color(1.0, 0.85, 0.1))
 
 	# 3. Draw active country flashes
 	for code in active_flashes.keys():

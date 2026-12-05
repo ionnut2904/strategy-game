@@ -1,0 +1,729 @@
+extends Node3D
+class_name GlobeVectorMap
+
+## Subpixel-perfect 3D vector map renderer mounted directly onto GlobeMeshInstance.
+## Projects country land triangles and camera-distance-adaptive border ribbons onto the unit sphere
+## so the 3D globe matches VectorMap2D vector crispness at every zoom level.
+
+const R_LAND: float = 1.0014
+const R_SUB_BORDER: float = 1.0017
+const R_COUNTRY_BORDER: float = 1.0020
+const R_HIGHLIGHT_BORDER: float = 1.0026
+
+const MAX_TRI_EDGE_DEG: float = 2.6
+const MAX_TRI_SUBDIV_DEPTH: int = 4
+const MAX_SEG_DEG: float = 1.8
+const PALETTE_SIZE: int = 512
+
+var _main_node: Node = null
+var _map_2d: Node2D = null
+var _game_rules: Node = null
+
+var _land_mi: MeshInstance3D = null
+var _sub_borders_mi: MeshInstance3D = null
+var _country_borders_mi: MeshInstance3D = null
+var _hover_sub_mi: MeshInstance3D = null
+var _hover_border_mi: MeshInstance3D = null
+var _select_border_pool: Array[MeshInstance3D] = []
+
+var _palette_image: Image = null
+var _palette_tex: ImageTexture = null
+var _land_mat: ShaderMaterial = null
+var _country_border_mat: ShaderMaterial = null
+var _sub_border_mat: ShaderMaterial = null
+var _hover_sub_mat: ShaderMaterial = null
+var _hover_mat: ShaderMaterial = null
+var _select_mat: ShaderMaterial = null
+var _border_shader: Shader = null
+
+var _country_palette_ids: Dictionary = {}
+var _country_border_meshes: Dictionary = {}
+var _sub_border_meshes: Dictionary = {}
+
+var _geometry_dirty: bool = true
+var _sub_built: bool = false
+var _colors_dirty: bool = true
+var _highlights_dirty: bool = true
+var _last_show_sub: bool = false
+var _last_hover_country: String = ""
+var _last_hover_sub: String = ""
+var _last_selected_sig: String = ""
+
+## Converts geographic (lon, lat) degrees to globe_mesh local 3D coordinates at radius.
+## Matches main.gd's raycast UV formula: u = atan2(-local.x, -local.z)/(2*PI) + 0.5, v = 0.5 - asin(y)/PI.
+static func lon_lat_to_sphere(lon_deg: float, lat_deg: float, radius: float = 1.0) -> Vector3:
+	var lon_r := deg_to_rad(lon_deg)
+	var lat_r := deg_to_rad(lat_deg)
+	var cos_lat := cos(lat_r)
+	return Vector3(
+		-cos_lat * sin(lon_r) * radius,
+		sin(lat_r) * radius,
+		-cos_lat * cos(lon_r) * radius
+	)
+
+func _ready() -> void:
+	_palette_image = Image.create(PALETTE_SIZE, 1, false, Image.FORMAT_RGBA8)
+	_palette_tex = ImageTexture.create_from_image(_palette_image)
+
+	var land_shader := Shader.new()
+	land_shader.code = """shader_type spatial;
+render_mode cull_back, depth_draw_opaque;
+
+uniform sampler2D palette_tex : filter_nearest;
+uniform sampler2D overlay_texture : filter_linear_mipmap_anisotropic;
+uniform vec3 light_direction = vec3(0.5, 0.7, 0.5);
+uniform vec3 night_color : source_color = vec3(0.015, 0.025, 0.045);
+uniform vec3 city_lights_color : source_color = vec3(1.0, 0.7, 0.2);
+
+varying vec3 v_world_normal;
+
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i + vec2(0.0, 0.0)), hash2(i + vec2(1.0, 0.0)), u.x),
+			   mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+	v_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
+}
+
+void fragment() {
+	vec3 day_col = texture(palette_tex, UV).rgb;
+	vec4 ov = texture(overlay_texture, UV2, -0.35);
+	day_col = day_col * (1.0 - ov.a) + ov.rgb;
+
+	vec3 l_dir = normalize(light_direction);
+	float l_dot = dot(normalize(v_world_normal), l_dir);
+	float day_fraction = smoothstep(-0.18, 0.18, l_dot);
+
+	float view_rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 3.4);
+	float sunset_band = pow(clamp(1.0 - abs(l_dot) * 4.2, 0.0, 1.0), 2.0);
+	vec3 rayleigh_col = mix(vec3(0.06, 0.14, 0.34), vec3(0.28, 0.58, 1.0), day_fraction);
+	rayleigh_col += vec3(0.55, 0.26, 0.10) * sunset_band * 0.45;
+
+	float lights = 0.0;
+	if (day_fraction < 0.99) {
+		vec2 city_uv = UV2 * 420.0;
+		float n1 = noise2(city_uv);
+		float n2 = noise2(city_uv * 2.4);
+		if (n1 * n2 > 0.47) {
+			lights = smoothstep(0.47, 0.62, n1 * n2);
+		}
+		lights *= (0.75 + 0.25 * sin(UV2.x * 950.0 + UV2.y * 950.0));
+	}
+
+	vec3 night_land = night_color + city_lights_color * lights * 1.35;
+	vec3 final_col = mix(night_land, day_col, day_fraction);
+	final_col = mix(final_col, rayleigh_col, view_rim * mix(0.28, 0.56, day_fraction));
+	ALBEDO = final_col;
+	EMISSION = city_lights_color * lights * 1.75 * (1.0 - day_fraction) + rayleigh_col * view_rim * 0.14;
+	METALLIC = 0.03;
+	ROUGHNESS = 0.72;
+	SPECULAR = 0.16;
+}
+"""
+	_land_mat = ShaderMaterial.new()
+	_land_mat.shader = land_shader
+	_land_mat.set_shader_parameter("palette_tex", _palette_tex)
+
+	_border_shader = Shader.new()
+	_border_shader.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back;
+
+uniform vec4 line_color : source_color = vec4(0.05, 0.06, 0.09, 0.94);
+uniform float px_width_factor = 0.00125;
+uniform float min_world_w = 0.00045;
+uniform float max_world_w = 0.0026;
+uniform vec3 light_direction = vec3(0.5, 0.7, 0.5);
+uniform bool apply_lighting = true;
+
+varying float v_edge;
+varying vec3 v_world_normal;
+
+void vertex() {
+	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float cam_dist = length(CAMERA_POSITION_WORLD - world_v);
+	float half_w = clamp(px_width_factor * cam_dist, min_world_w, max_world_w);
+	float s_side = UV.y * 2.0 - 1.0;
+	float end_sign = COLOR.a * 2.0 - 1.0;
+	vec3 dir_vec = normalize(COLOR.rgb * 2.0 - 1.0);
+	VERTEX += TANGENT * (s_side * half_w) + dir_vec * (end_sign * 0.32 * half_w);
+	v_edge = UV.y;
+	v_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
+}
+
+void fragment() {
+	float edge = 1.0 - abs(v_edge * 2.0 - 1.0);
+	float fw = max(fwidth(edge), 0.03);
+	float aa = smoothstep(0.0, fw * 1.25, edge);
+	vec3 col = line_color.rgb;
+	if (apply_lighting) {
+		float l_dot = dot(normalize(v_world_normal), normalize(light_direction));
+		float day_fraction = smoothstep(-0.15, 0.15, l_dot);
+		col = mix(vec3(0.01, 0.015, 0.025), col, day_fraction);
+	}
+	ALBEDO = col;
+	ALPHA = line_color.a * aa;
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.05;
+}
+"""
+
+	_country_border_mat = _create_border_mat(Color(0.05, 0.06, 0.09, 0.94), 0.00125, 0.00014, 0.0028, true)
+	_sub_border_mat = _create_border_mat(Color(0.11, 0.14, 0.19, 0.76), 0.00085, 0.00009, 0.0018, true)
+	_hover_sub_mat = _create_border_mat(Color(1.0, 1.0, 1.0, 0.90), 0.00145, 0.00016, 0.0032, false)
+	_hover_mat = _create_border_mat(Color(1.0, 1.0, 1.0, 0.96), 0.00180, 0.00020, 0.0038, false)
+	_select_mat = _create_border_mat(Color(1.0, 0.85, 0.12, 0.98), 0.00220, 0.00025, 0.0046, false)
+
+	_land_mi = MeshInstance3D.new()
+	_land_mi.name = "CountryVectorFills3D"
+	_land_mi.material_override = _land_mat
+	_land_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_land_mi.sorting_offset = 0.0
+	add_child(_land_mi)
+
+	_sub_borders_mi = MeshInstance3D.new()
+	_sub_borders_mi.name = "SubVectorBorders3D"
+	_sub_borders_mi.material_override = _sub_border_mat
+	_sub_borders_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sub_borders_mi.sorting_offset = 1.0
+	_sub_borders_mi.visible = false
+	add_child(_sub_borders_mi)
+
+	_country_borders_mi = MeshInstance3D.new()
+	_country_borders_mi.name = "CountryVectorBorders3D"
+	_country_borders_mi.material_override = _country_border_mat
+	_country_borders_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_country_borders_mi.sorting_offset = 2.0
+	add_child(_country_borders_mi)
+
+	_hover_sub_mi = MeshInstance3D.new()
+	_hover_sub_mi.name = "HoverSubVectorBorder3D"
+	_hover_sub_mi.material_override = _hover_sub_mat
+	_hover_sub_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hover_sub_mi.sorting_offset = 3.0
+	_hover_sub_mi.visible = false
+	add_child(_hover_sub_mi)
+
+	_hover_border_mi = MeshInstance3D.new()
+	_hover_border_mi.name = "HoverVectorBorder3D"
+	_hover_border_mi.material_override = _hover_mat
+	_hover_border_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hover_border_mi.sorting_offset = 4.0
+	_hover_border_mi.visible = false
+	add_child(_hover_border_mi)
+
+func setup(main_node: Node, map_2d: Node2D, light_dir: Vector3, overlay_tex: Texture2D) -> void:
+	_main_node = main_node
+	_map_2d = map_2d
+	_game_rules = get_node_or_null("/root/GameRules")
+	_land_mat.set_shader_parameter("light_direction", light_dir)
+	if overlay_tex:
+		_land_mat.set_shader_parameter("overlay_texture", overlay_tex)
+	_country_border_mat.set_shader_parameter("light_direction", light_dir)
+	_sub_border_mat.set_shader_parameter("light_direction", light_dir)
+	mark_geometry_dirty()
+	rebuild_if_needed()
+
+func _create_border_mat(col: Color, px_factor: float, min_w: float, max_w: float, lighting: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _border_shader
+	mat.set_shader_parameter("line_color", col)
+	mat.set_shader_parameter("px_width_factor", px_factor)
+	mat.set_shader_parameter("min_world_w", min_w)
+	mat.set_shader_parameter("max_world_w", max_w)
+	mat.set_shader_parameter("apply_lighting", lighting)
+	return mat
+
+func mark_geometry_dirty() -> void:
+	_geometry_dirty = true
+	_colors_dirty = true
+	_highlights_dirty = true
+
+func mark_colors_dirty() -> void:
+	_colors_dirty = true
+
+func mark_highlights_dirty() -> void:
+	_colors_dirty = true
+	_highlights_dirty = true
+
+func rebuild_if_needed() -> void:
+	if _geometry_dirty:
+		_build_all_country_geometry()
+		_geometry_dirty = false
+	if _colors_dirty:
+		_refresh_palette()
+		_colors_dirty = false
+	if _highlights_dirty:
+		_sync_highlights()
+		_highlights_dirty = false
+
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+
+	if _map_2d:
+		var cur_sub: bool = bool(_map_2d.get("show_subdivisions"))
+		if cur_sub != _last_show_sub:
+			_last_show_sub = cur_sub
+			if cur_sub:
+				_ensure_subnational_built()
+			_sub_borders_mi.visible = cur_sub
+			_highlights_dirty = true
+
+		var hc: String = str(_map_2d.get("hovered_country_id"))
+		var hs: String = str(_map_2d.get("hovered_subnational_id"))
+		var sel_arr: Array = _map_2d.get("selected_countries_ids")
+		var sel_sig := ",".join(PackedStringArray(sel_arr))
+		if hc != _last_hover_country or hs != _last_hover_sub or sel_sig != _last_selected_sig:
+			_last_hover_country = hc
+			_last_hover_sub = hs
+			_last_selected_sig = sel_sig
+			_colors_dirty = true
+			_highlights_dirty = true
+
+		if not _map_2d.active_flashes.is_empty():
+			_colors_dirty = true
+
+	rebuild_if_needed()
+
+func _build_all_country_geometry() -> void:
+	_country_palette_ids.clear()
+	_country_border_meshes.clear()
+	_sub_border_meshes.clear()
+	_sub_built = false
+	_sub_borders_mi.mesh = null
+	_sub_borders_mi.visible = false
+
+	var land_verts := PackedVector3Array()
+	var land_normals := PackedVector3Array()
+	var land_uvs := PackedVector2Array()
+	var land_uv2s := PackedVector2Array()
+	var land_indices := PackedInt32Array()
+
+	var b_verts := PackedVector3Array()
+	var b_normals := PackedVector3Array()
+	var b_tangents := PackedFloat32Array()
+	var b_cols := PackedColorArray()
+	var b_uvs := PackedVector2Array()
+	var b_indices := PackedInt32Array()
+
+	var next_pid: int = 0
+	for code: String in GameState.countries.keys():
+		var c_data: Dictionary = GameState.countries[code]
+		var pid: int = mini(next_pid, PALETTE_SIZE - 1)
+		next_pid += 1
+		_country_palette_ids[code] = pid
+		var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
+
+		for raw_poly: PackedVector2Array in c_data.get("polygons", []):
+			if raw_poly.size() < 3:
+				continue
+			for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
+				if poly.size() < 3:
+					continue
+				var tris := Geometry2D.triangulate_polygon(poly)
+				if tris.is_empty():
+					var offset_polys := Geometry2D.offset_polygon(poly, 0.02)
+					for op: PackedVector2Array in offset_polys:
+						var o_tris := Geometry2D.triangulate_polygon(op)
+						if not o_tris.is_empty():
+							_append_spherical_triangles(op, o_tris, pal_u, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+				else:
+					_append_spherical_triangles(poly, tris, pal_u, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+
+				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, b_verts, b_normals, b_tangents, b_cols, b_uvs, b_indices)
+
+	var land_mesh := ArrayMesh.new()
+	if not land_indices.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = land_verts
+		arrays[Mesh.ARRAY_NORMAL] = land_normals
+		arrays[Mesh.ARRAY_TEX_UV] = land_uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = land_uv2s
+		arrays[Mesh.ARRAY_INDEX] = land_indices
+		land_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_land_mi.mesh = land_mesh
+
+	var b_mesh := _pack_border_mesh(b_verts, b_normals, b_tangents, b_cols, b_uvs, b_indices)
+	_country_borders_mi.mesh = b_mesh
+
+	if _map_2d and bool(_map_2d.get("show_subdivisions")):
+		_ensure_subnational_built()
+		_sub_borders_mi.visible = true
+
+func _ensure_subnational_built() -> void:
+	if _sub_built:
+		return
+	_sub_built = true
+
+	var s_verts := PackedVector3Array()
+	var s_normals := PackedVector3Array()
+	var s_tangents := PackedFloat32Array()
+	var s_cols := PackedColorArray()
+	var s_uvs := PackedVector2Array()
+	var s_indices := PackedInt32Array()
+
+	for code: String in GameState.subnational_regions.keys():
+		var r_data: Dictionary = GameState.subnational_regions[code]
+		for raw_poly: PackedVector2Array in r_data.get("polygons", []):
+			if raw_poly.size() < 3:
+				continue
+			for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
+				if poly.size() >= 3:
+					_append_spherical_border_loop(poly, R_SUB_BORDER, 0.5, s_verts, s_normals, s_tangents, s_cols, s_uvs, s_indices)
+
+	_sub_borders_mi.mesh = _pack_border_mesh(s_verts, s_normals, s_tangents, s_cols, s_uvs, s_indices)
+
+func _pack_border_mesh(verts: PackedVector3Array, normals: PackedVector3Array, tangents: PackedFloat32Array, cols: PackedColorArray, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if not indices.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TANGENT] = tangents
+		arrays[Mesh.ARRAY_COLOR] = cols
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _append_spherical_triangles(poly: PackedVector2Array, tris: PackedInt32Array, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+	var uv_pt := Vector2(pal_u, 0.5)
+	for i in range(0, tris.size(), 3):
+		var a := poly[tris[i]]
+		var b := poly[tris[i + 1]]
+		var c := poly[tris[i + 2]]
+		_emit_subdivided_tri(a, b, c, 0, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+
+func _emit_subdivided_tri(a: Vector2, b: Vector2, c: Vector2, depth: int, uv_pt: Vector2, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+	if depth < MAX_TRI_SUBDIV_DEPTH:
+		var max_span := maxf(
+			maxf(maxf(absf(a.x - b.x), absf(a.y - b.y)), maxf(absf(b.x - c.x), absf(b.y - c.y))),
+			maxf(absf(c.x - a.x), absf(c.y - a.y))
+		)
+		if max_span > MAX_TRI_EDGE_DEG:
+			var ab := (a + b) * 0.5
+			var bc := (b + c) * 0.5
+			var ca := (c + a) * 0.5
+			_emit_subdivided_tri(a, ab, ca, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(ab, b, bc, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(ca, bc, c, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(ab, bc, ca, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			return
+
+	var va := lon_lat_to_sphere(a.x, a.y, R_LAND)
+	var vb := lon_lat_to_sphere(b.x, b.y, R_LAND)
+	var vc := lon_lat_to_sphere(c.x, c.y, R_LAND)
+
+	var na := va / R_LAND
+	var nb := vb / R_LAND
+	var nc := vc / R_LAND
+
+	var face_n := (vb - va).cross(vc - va)
+	var radial := va + vb + vc
+	# Enforce consistent outward winding matching cull_back (CW in Godot FrontFace/CCW outward)
+	if face_n.dot(radial) > 0.0:
+		var tmp_v := vb
+		vb = vc
+		vc = tmp_v
+		var tmp_n := nb
+		nb = nc
+		nc = tmp_n
+		var tmp_ll := b
+		b = c
+		c = tmp_ll
+
+	var base := out_verts.size()
+	out_verts.append(va)
+	out_verts.append(vb)
+	out_verts.append(vc)
+	out_normals.append(na)
+	out_normals.append(nb)
+	out_normals.append(nc)
+	out_uvs.append(uv_pt)
+	out_uvs.append(uv_pt)
+	out_uvs.append(uv_pt)
+	out_uv2s.append(Vector2((a.x + 180.0) / 360.0, (90.0 - a.y) / 180.0))
+	out_uv2s.append(Vector2((b.x + 180.0) / 360.0, (90.0 - b.y) / 180.0))
+	out_uv2s.append(Vector2((c.x + 180.0) / 360.0, (90.0 - c.y) / 180.0))
+	out_indices.append(base)
+	out_indices.append(base + 1)
+	out_indices.append(base + 2)
+
+func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_tangents: PackedFloat32Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+	var n_pts := poly.size()
+	for i in range(n_pts):
+		var a := poly[i]
+		var b := poly[(i + 1) % n_pts]
+		var dlon := absf(b.x - a.x)
+		var dlat := absf(b.y - a.y)
+		if dlon > 180.0 or (dlon < 0.0001 and dlat < 0.0001):
+			continue
+		var seg_span := maxf(dlon, dlat)
+		var steps := maxi(1, int(ceilf(seg_span / MAX_SEG_DEG)))
+		var inv_steps := 1.0 / float(steps)
+		for s in range(steps):
+			var p0 := a.lerp(b, float(s) * inv_steps)
+			var p1 := a.lerp(b, float(s + 1) * inv_steps)
+			_emit_spherical_segment_quad(p0, p1, radius, pal_u, out_verts, out_normals, out_tangents, out_cols, out_uvs, out_indices)
+
+func _emit_spherical_segment_quad(a: Vector2, b: Vector2, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_tangents: PackedFloat32Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+	var va := lon_lat_to_sphere(a.x, a.y, radius)
+	var vb := lon_lat_to_sphere(b.x, b.y, radius)
+	var chord := vb - va
+	var chord_len_sq := chord.length_squared()
+	if chord_len_sq < 1e-11:
+		return
+
+	var dir_t := chord / sqrt(chord_len_sq)
+	var na := va / radius
+	var nb := vb / radius
+	var mid_n := (na + nb).normalized()
+	var side_s := dir_t.cross(mid_n)
+	if side_s.length_squared() < 1e-8:
+		return
+	side_s = side_s.normalized()
+
+	var col_start := Color(dir_t.x * 0.5 + 0.5, dir_t.y * 0.5 + 0.5, dir_t.z * 0.5 + 0.5, 0.0)
+	var col_end := Color(dir_t.x * 0.5 + 0.5, dir_t.y * 0.5 + 0.5, dir_t.z * 0.5 + 0.5, 1.0)
+
+	var base := out_verts.size()
+	# 4 corners: (a, side=0), (a, side=1), (b, side=1), (b, side=0)
+	out_verts.append(va)
+	out_verts.append(va)
+	out_verts.append(vb)
+	out_verts.append(vb)
+
+	out_normals.append(na)
+	out_normals.append(na)
+	out_normals.append(nb)
+	out_normals.append(nb)
+
+	for _k in range(4):
+		out_tangents.append(side_s.x)
+		out_tangents.append(side_s.y)
+		out_tangents.append(side_s.z)
+		out_tangents.append(1.0)
+
+	out_cols.append(col_start)
+	out_cols.append(col_start)
+	out_cols.append(col_end)
+	out_cols.append(col_end)
+
+	out_uvs.append(Vector2(pal_u, 0.0))
+	out_uvs.append(Vector2(pal_u, 1.0))
+	out_uvs.append(Vector2(pal_u, 1.0))
+	out_uvs.append(Vector2(pal_u, 0.0))
+
+	# Side_s = dir_t x mid_n -> outward normal checks (vb - va) x (side_s) == dir_t x (dir_t x mid_n) = -mid_n;
+	# ensure outward-facing winding: (v1 - v0) points +side_s, (v3 - v0) points +dir_t.
+	# (side_s x dir_t) = (dir_t x mid_n) x dir_t = +mid_n -> CW/CCW check:
+	# Godot FrontFace CCW outward uses indices (0, 3, 2, 0, 2, 1) when normal = (v1 - v0) x (v2 - v0) vs opposite.
+	var tri_n := side_s.cross(dir_t)
+	if tri_n.dot(mid_n) > 0.0:
+		# (v0, v3, v2): (v3-v0)=dir_t, (v2-v0)=dir_t+side_s -> dir_t x side_s = -mid_n
+		# (v0, v1, v2): (v1-v0)=side_s, (v2-v0)=side_s+dir_t -> side_s x dir_t = +mid_n; Godot outward CW = reversed!
+		out_indices.append(base)
+		out_indices.append(base + 3)
+		out_indices.append(base + 2)
+		out_indices.append(base)
+		out_indices.append(base + 2)
+		out_indices.append(base + 1)
+	else:
+		out_indices.append(base)
+		out_indices.append(base + 1)
+		out_indices.append(base + 2)
+		out_indices.append(base)
+		out_indices.append(base + 2)
+		out_indices.append(base + 3)
+
+func _refresh_palette() -> void:
+	if not _palette_image or not _palette_tex:
+		return
+	var use_fow := false
+	var visible_dict := {}
+	if GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move":
+		if not _game_rules:
+			_game_rules = get_node_or_null("/root/GameRules")
+		if _game_rules and _game_rules.has_method("get_visible_countries"):
+			visible_dict = _game_rules.get_visible_countries(MultiplayerManager.local_faction)
+			use_fow = true
+
+	var hovered_c: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
+	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+	var flashes: Dictionary = _map_2d.active_flashes if _map_2d else {}
+	var fog_tint := Color(0.05, 0.07, 0.12)
+
+	for code: String in _country_palette_ids.keys():
+		if not GameState.countries.has(code):
+			continue
+		var pid: int = _country_palette_ids[code]
+		var c_data: Dictionary = GameState.countries[code]
+		var faction_id: String = c_data["owner"]
+		var faction: Dictionary = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+		var col: Color = faction["color"]
+
+		var is_revealed := (not use_fow) or visible_dict.has(code)
+		if not is_revealed:
+			col = col.lerp(fog_tint, 0.62)
+		if selected_arr.has(code):
+			col = col.lightened(0.28)
+		elif code == hovered_c:
+			col = col.lightened(0.14)
+
+		if flashes.has(code):
+			var fl: Dictionary = flashes[code]
+			var a: float = clampf(fl["timer"] / maxf(0.01, fl["max_duration"]), 0.0, 1.0)
+			col = col.lerp(fl["color"], a * 0.6)
+
+		_palette_image.set_pixel(pid, 0, col)
+
+	_palette_tex.update(_palette_image)
+
+func _sync_highlights() -> void:
+	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var hs: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else ""
+	if show_sub and hs != "" and GameState.subnational_regions.has(hs):
+		_hover_sub_mi.mesh = _get_or_build_sub_outline(hs)
+		_hover_sub_mi.visible = _hover_sub_mi.mesh != null
+	else:
+		_hover_sub_mi.visible = false
+
+	var hc: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
+	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+	if hc != "" and GameState.countries.has(hc) and not selected_arr.has(hc):
+		_hover_border_mi.mesh = _get_or_build_country_outline(hc)
+		_hover_border_mi.visible = _hover_border_mi.mesh != null
+	else:
+		_hover_border_mi.visible = false
+
+	var sel_idx: int = 0
+	for sc: String in selected_arr:
+		if sc != "" and GameState.countries.has(sc):
+			var mi := _get_select_mi(sel_idx)
+			mi.mesh = _get_or_build_country_outline(sc)
+			mi.visible = mi.mesh != null
+			sel_idx += 1
+	for i in range(sel_idx, _select_border_pool.size()):
+		_select_border_pool[i].visible = false
+
+func _get_select_mi(idx: int) -> MeshInstance3D:
+	while _select_border_pool.size() <= idx:
+		var mi := MeshInstance3D.new()
+		mi.name = "SelectVectorBorder3D_%d" % _select_border_pool.size()
+		mi.material_override = _select_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.sorting_offset = 5.0
+		mi.visible = false
+		add_child(mi)
+		_select_border_pool.append(mi)
+	return _select_border_pool[idx]
+
+func _get_or_build_country_outline(code: String) -> ArrayMesh:
+	if _country_border_meshes.has(code):
+		return _country_border_meshes[code]
+	var c_data: Dictionary = GameState.countries.get(code, {})
+	var mesh := _build_single_outline_mesh(c_data.get("polygons", []), code, R_HIGHLIGHT_BORDER)
+	_country_border_meshes[code] = mesh
+	return mesh
+
+func _get_or_build_sub_outline(code: String) -> ArrayMesh:
+	if _sub_border_meshes.has(code):
+		return _sub_border_meshes[code]
+	var r_data: Dictionary = GameState.subnational_regions.get(code, {})
+	var mesh := _build_single_outline_mesh(r_data.get("polygons", []), code, R_HIGHLIGHT_BORDER)
+	_sub_border_meshes[code] = mesh
+	return mesh
+
+func _build_single_outline_mesh(polys: Array, code: String, radius: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for raw_poly: PackedVector2Array in polys:
+		if raw_poly.size() < 3:
+			continue
+		for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
+			if poly.size() >= 3:
+				_append_spherical_border_loop(poly, radius, 0.5, verts, normals, tangents, cols, uvs, indices)
+	return _pack_border_mesh(verts, normals, tangents, cols, uvs, indices)
+
+func _split_at_meridian(poly: PackedVector2Array, code: String) -> Array:
+	var has_wrap := false
+	for i in range(poly.size()):
+		if absf(poly[(i + 1) % poly.size()].x - poly[i].x) > 180.0:
+			has_wrap = true
+			break
+	if not has_wrap:
+		return [poly]
+	if code.begins_with("ATA"):
+		var max_diff := 0.0
+		for i in range(poly.size() - 1):
+			max_diff = maxf(max_diff, absf(poly[i + 1].x - poly[i].x))
+		if max_diff < 180.0:
+			var fixed := PackedVector2Array()
+			for pt in poly:
+				fixed.append(pt)
+			fixed.append(Vector2(180.0, -90.0))
+			fixed.append(Vector2(-180.0, -90.0))
+			return [fixed]
+	var unrolled := PackedVector2Array()
+	unrolled.append(poly[0])
+	var offset := 0.0
+	for i in range(1, poly.size()):
+		var diff := poly[i].x - poly[i - 1].x
+		if diff > 180.0:
+			offset -= 360.0
+		elif diff < -180.0:
+			offset += 360.0
+		unrolled.append(Vector2(poly[i].x + offset, poly[i].y))
+	var min_x := 9999.0
+	var max_x := -9999.0
+	for pt in unrolled:
+		if pt.x < min_x: min_x = pt.x
+		if pt.x > max_x: max_x = pt.x
+	var grid_shift := roundf((180.0 - (min_x + max_x) * 0.5) / 360.0) * 360.0
+	var shifted := PackedVector2Array()
+	for pt in unrolled:
+		shifted.append(Vector2(pt.x + grid_shift, pt.y))
+	var box1 := PackedVector2Array([Vector2(0.001, -100), Vector2(180, -100), Vector2(180, 100), Vector2(0.001, 100)])
+	var box2 := PackedVector2Array([Vector2(180, -100), Vector2(359.999, -100), Vector2(359.999, 100), Vector2(180, 100)])
+	var results: Array = []
+	for p: PackedVector2Array in Geometry2D.intersect_polygons(shifted, box1):
+		if p.size() >= 3:
+			results.append(_normalize_lon(p, grid_shift))
+	for p: PackedVector2Array in Geometry2D.intersect_polygons(shifted, box2):
+		if p.size() >= 3:
+			results.append(_normalize_lon(p, grid_shift))
+	return results
+
+func _normalize_lon(poly: PackedVector2Array, grid_shift: float) -> PackedVector2Array:
+	var mapped := PackedVector2Array()
+	var sum_x := 0.0
+	for pt in poly:
+		var mx := pt.x - grid_shift
+		mapped.append(Vector2(mx, pt.y))
+		sum_x += mx
+	var avg_x := sum_x / maxf(1.0, float(mapped.size()))
+	var shift := 0.0
+	if avg_x < -180.0:
+		shift = 360.0
+	elif avg_x > 180.0:
+		shift = -360.0
+	if shift == 0.0:
+		return mapped
+	var out := PackedVector2Array()
+	for pt in mapped:
+		out.append(Vector2(pt.x + shift, pt.y))
+	return out

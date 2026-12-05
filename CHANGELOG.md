@@ -2,6 +2,14 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.27] - 2026-12-05
+
+### Changed
+- **Subpixel-Perfect Native 3D Vector Globe Renderer** ([globe_vector_map.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/globe_vector_map.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd)):
+  - Added `GlobeVectorMap` mounted directly on `GlobeMeshInstance`, projecting ear-clipped and spherically subdivided country triangles (`MAX_TRI_EDGE_DEG = 2.6°`, `R_LAND = 1.0014`) and camera-distance-adaptive tangent-plane border ribbons (`MAX_SEG_DEG = 1.8°`, `fwidth()` subpixel AA) onto the 3D sphere so coastlines, country fills, country borders, subnational subdivisions, and hover/selection outlines render vector-sharp at any zoom with zero `8192x4096` texel pixelation.
+  - Replaced the pixelated `albedo_texture` globe shader in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd) with an analytic Ocean Sphere Vector Shader (deep slate-navy ocean, `fwidth()`-antialiased 15° lat/lon graticule, Rayleigh limb scattering, twilight band, soft `ROUGHNESS = 0.72` / `SPECULAR = 0.14` eliminating white specular glare), while compositing dynamic `overlay_texture` combat sweeps and arrows cleanly on both ocean and land.
+  - Disabled static `8192x4096` `MapViewport` redraws and static hover/selection raster draws in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd) (now handled by `GlobeVectorMap` in 0.01ms palette updates).
+
 ## [2.0.0-alpha.26] - 2026-12-05
 
 ### Changed
@@ -25,6 +33,14 @@ All notable changes to the **Strategic World Conquest** project will be document
   - Consolidated small adjacent real provinces/counties together (`MIN_TRUE_AREA = 3.5` deg², `SOFT_MAX_MERGED_AREA = 12.0`, `MAX_REGIONS_PER_COUNTRY = 22` mergeable cap) into **`947` real macro-regions** (e.g., `ROU: 3`, `DEU: 4`, `POL: 4`, `JPN: 5`, `ITA: 6`, `ESP: 7`, `TUR: 11`, `CHN: 23`, `USA: 26`, `RUS: 26`; `BEL` and `CHE` remain 1 clean region).
 
 ## [2.0.0-alpha.24] - 2026-12-05
+
+### Added
+- **Upgraded 3D Globe Visuals, Dual-Layer Atmosphere, Deep Space Skybox & UITheme Globe Labels** ([main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd)):
+  - Removed the debug meridian/pole pins (`N`, `S`, `GMT 0`, `90 E`, `90 W`) from the 3D globe.
+  - Replaced the blocky skybox shader with a spherical multi-octave deep-space `Starfield` shader featuring circular anti-aliased spectral stars, smooth twinkling, a tilted Milky Way dust nebula aligned with `UITheme` deep-navy hues, and a configured `WorldEnvironment`.
+  - Upgraded the atmosphere into an analytic outer halo (`AtmosphereGlow`, `radius = 1.085`, `cull_front`, `blend_add`) with zero hard outer edges plus surface Rayleigh limb scattering, twilight terminator tinting, and deep-ocean depth shading inside `globe_shader`.
+  - Increased 3D `Label3D` raster resolution (`CountryLabels`: `font_size = 32`, `pixel_size = 0.00055`; `FloatingLabels`: `font_size = 36`, `pixel_size = 0.00085`) and aligned label tints/outlines with `UITheme`.
+  - Replaced the previous screen-space projected `_GlobeCapitalsOverlay` with 3D world-locked `CapitalDots` (`MultiMeshInstance3D` batch on `globe_mesh`) and high-DPI `CapitalLabels` (`Label3D` at `font_size = 28`, `pixel_size = 0.00042`, `outline_size = 8`) anchored directly onto `globe_mesh` so capitals stay locked to exact coordinates during camera movement and hide automatically during 2D/3D transitions, alongside high-DPI `CountryLabels` / `FloatingLabels` (`UITheme` colors/outlines) and `UITheme` pills in `Map2D` and `VectorMap2D`.
 
 ### Changed
 - **GPU-Batched 2D Vector Plan Renderer & Lazy Subnational Build** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd)):

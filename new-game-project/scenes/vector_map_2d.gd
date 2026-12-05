@@ -1309,9 +1309,17 @@ class _VectorPlanTextOverlay extends Control:
 	var _cap_cache: Dictionary = {} # code -> Vector2
 	var _sub_cache: Dictionary = {} # sub_code -> { "name": String, "sz": Vector2 }
 	var _pill_cache: Dictionary = {} # zoom_str -> Vector2
+	var _sb_troop: StyleBoxFlat
+	var _sb_cap: StyleBoxFlat
+	var _sb_cap_active: StyleBoxFlat
+	var _sb_info: StyleBoxFlat
 
 	func _init(owner_map: VectorMap2D) -> void:
 		_owner_map = owner_map
+		_sb_troop = UITheme.make_stylebox(Color(UITheme.COLOR_BG_DEEP.r, UITheme.COLOR_BG_DEEP.g, UITheme.COLOR_BG_DEEP.b, 0.80), UITheme.COLOR_BORDER_SUBTLE, 1, UITheme.RADIUS_SM, 6, 2)
+		_sb_cap = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_SUBTLE, 1, UITheme.RADIUS_SM, 6, 2)
+		_sb_cap_active = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_GOLD, 1, UITheme.RADIUS_SM, 6, 2)
+		_sb_info = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_ACCENT, 1, UITheme.RADIUS_SM, 9, 4)
 
 	func clear_text_caches() -> void:
 		_troop_cache.clear()
@@ -1343,7 +1351,7 @@ class _VectorPlanTextOverlay extends Control:
 		# 1. Subnational region names when Borders toggle is active and zoomed in enough to read
 		var show_sub_names: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2
 		if show_sub_names:
-			var sub_font_size := 11
+			var sub_font_size := UITheme.FONT_SMALL
 			for sub_code: String in _owner_map.sub_merc_center.keys():
 				var sub_info: Dictionary = GameState.subnational_regions.get(sub_code, {})
 				var parent_c: String = sub_info.get("parent_country", "")
@@ -1374,13 +1382,14 @@ class _VectorPlanTextOverlay extends Control:
 						cached_sub = { "name": label_txt, "sz": sub_sz }
 						_sub_cache[sub_code] = cached_sub
 					var tp := sp - Vector2((cached_sub["sz"] as Vector2).x * 0.5, 0)
-					draw_string(font, tp + Vector2(1, 1), cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(0, 0, 0, 0.75))
-					draw_string(font, tp, cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(0.88, 0.92, 0.98, 0.85))
+					draw_string(font, tp + Vector2(1, 1), cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.85))
+					draw_string(font, tp, cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, UITheme.COLOR_TEXT_SECONDARY)
 
-		# 2. Country troop labels & capital markers
-		var troop_font_size := 13
+		# 2. Country troop labels & capital markers (aligned to UITheme)
+		var troop_font_size := UITheme.FONT_BODY
 		var troop_ascent_off := font.get_ascent(troop_font_size) * 0.35
-		var cap_font_size := 11
+		var cap_font_size := UITheme.FONT_TINY
+		var cap_ascent := font.get_ascent(cap_font_size)
 		for code: String in _owner_map.country_merc_center.keys():
 			var c_data: Dictionary = GameState.countries[code]
 			var center_merc: Vector2 = _owner_map.country_merc_center[code]
@@ -1405,18 +1414,19 @@ class _VectorPlanTextOverlay extends Control:
 						else:
 							sz = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, troop_font_size)
 							_troop_cache[code] = { "txt": txt, "sz": sz }
-						var pill := Rect2(sp - Vector2(sz.x * 0.5 + 5.0, sz.y * 0.5 + 2.0), Vector2(sz.x + 10.0, sz.y + 4.0))
-						draw_rect(pill, Color(0.05, 0.08, 0.14, 0.72), true)
-						var t_col := Color.WHITE if is_vis else Color(0.65, 0.72, 0.82, 0.8)
+						var pill := Rect2(sp - Vector2(sz.x * 0.5 + 6.0, sz.y * 0.5 + 2.0), Vector2(sz.x + 12.0, sz.y + 4.0))
+						draw_style_box(_sb_troop, pill)
+						var t_col := UITheme.COLOR_TEXT_PRIMARY if is_vis else Color(UITheme.COLOR_TEXT_MUTED.r, UITheme.COLOR_TEXT_MUTED.g, UITheme.COLOR_TEXT_MUTED.b, 0.8)
 						draw_string(font, Vector2(sp.x - sz.x * 0.5, sp.y + troop_ascent_off), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, troop_font_size, t_col)
 
 				if has_cap:
 					var cap_wp := Vector2(cap_merc.x + offset_x, cap_merc.y)
 					if view_rect.has_point(cap_wp):
 						var cap_sp := (cap_wp - cam_pos) * zoom + half_vp
-						draw_circle(cap_sp, 4.0, Color(1.0, 0.88, 0.2, 0.95))
-						draw_arc(cap_sp, 4.5, 0.0, TAU, 16, Color(0.1, 0.1, 0.1, 0.9), 1.2, true)
-						if zoom >= 0.65 or code == hovered_c:
+						var is_hov := (code == hovered_c)
+						draw_circle(cap_sp, 4.4 if is_hov else 3.4, UITheme.COLOR_ANCHOR_SLATE)
+						draw_circle(cap_sp, 3.0 if is_hov else 2.2, UITheme.COLOR_TEXT_GOLD)
+						if zoom >= 0.65 or is_hov:
 							var cname: String = GameState.capital_cities[code]["city"]
 							var csz: Vector2
 							if _cap_cache.has(code):
@@ -1424,9 +1434,12 @@ class _VectorPlanTextOverlay extends Control:
 							else:
 								csz = font.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size)
 								_cap_cache[code] = csz
-							var cpos := cap_sp + Vector2(-csz.x * 0.5, -8.0)
-							draw_string(font, cpos + Vector2(1, 1), cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size, Color(0, 0, 0, 0.85))
-							draw_string(font, cpos, cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size, Color(1.0, 0.95, 0.75, 0.95))
+							var pill_w := csz.x + 12.0
+							var pill_h := csz.y + 4.0
+							var cap_rect := Rect2(Vector2(cap_sp.x - pill_w * 0.5, cap_sp.y - pill_h - 6.0), Vector2(pill_w, pill_h))
+							draw_style_box(_sb_cap_active if is_hov else _sb_cap, cap_rect)
+							var cap_col := UITheme.COLOR_TEXT_GOLD if is_hov else UITheme.COLOR_TEXT_PRIMARY
+							draw_string(font, Vector2(cap_rect.position.x + 6.0, cap_rect.position.y + 2.0 + cap_ascent), cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size, cap_col)
 
 		# 3. Subtle 2D Plan mode indicator pill at top-left below TopBar
 		var info_txt := "2D Vector Plan (Zoom: %.1fx) • Right-drag to pan • Scroll out or [M] for 3D Globe" % zoom
@@ -1434,11 +1447,10 @@ class _VectorPlanTextOverlay extends Control:
 		if _pill_cache.has(info_txt):
 			info_sz = _pill_cache[info_txt]
 		else:
-			info_sz = font.get_string_size(info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			info_sz = font.get_string_size(info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, UITheme.FONT_SMALL)
 			if _pill_cache.size() > 64:
 				_pill_cache.clear()
 			_pill_cache[info_txt] = info_sz
 		var pill_rect := Rect2(Vector2(14, 100), Vector2(info_sz.x + 18, 22))
-		draw_rect(pill_rect, Color(0.05, 0.08, 0.14, 0.72), true)
-		draw_rect(pill_rect, Color(0.25, 0.45, 0.75, 0.45), false, 1.0)
-		draw_string(font, Vector2(23, 115), info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.82, 0.90, 1.0, 0.92))
+		draw_style_box(_sb_info, pill_rect)
+		draw_string(font, Vector2(23, 115), info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, UITheme.FONT_SMALL, UITheme.COLOR_TEXT_PRIMARY)

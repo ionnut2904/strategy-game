@@ -50,7 +50,14 @@ var _camera_node: Camera3D = null
 var dirty_country_labels = {}
 var _dirty_labels_pending_flush: bool = false
 var _label_normals: Dictionary = {} # code -> Vector3 unit sphere local normal
+var _capital_normals: Dictionary = {} # code -> Vector3 unit sphere local normal
+var _capital_labels: Dictionary = {} # code -> Label3D
+var _capital_order: Array[String] = []
+var _capital_dots_mm: MultiMeshInstance3D = null
+var _capital_labels_container: Node3D = null
 var _last_label_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
+var _last_cap_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
+var _cap_overlay_dirty: bool = true
 var _cooldown_hud_timer: float = 0.0
 const FLOATING_LABEL_POOL_SIZE: int = 20
 var _floating_label_pool: Array[Label3D] = []
@@ -59,6 +66,7 @@ var _floating_pool_cursor: int = 0
 var _defer_leaderboard_update: bool = false
 var _leaderboard_dirty: bool = false
 var vector_map_2d: VectorMap2D = null
+var globe_vector_map: GlobeVectorMap = null
 var _plan_transition_tween: Tween = null
 
 func _ready():
@@ -75,12 +83,20 @@ func _ready():
 	
 	# Rotate the globe by 180 degrees (PI) to center on GMT 0
 	globe_mesh.rotation.y = PI
+
+	# Setup subpixel-perfect 3D vector countries & borders directly on the sphere
+	globe_vector_map = GlobeVectorMap.new()
+	globe_vector_map.name = "GlobeVectorMap"
+	globe_mesh.add_child(globe_vector_map)
+	var init_light_dir: Vector3 = $DirectionalLight3D.global_transform.basis.z.normalized()
+	var init_ov_tex: Texture2D = map_2d.get_overlay_texture() if map_2d and map_2d.has_method("get_overlay_texture") else null
+	globe_vector_map.setup(self, map_2d, init_light_dir, init_ov_tex)
+	if map_viewport:
+		map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	
-	# Create visual pins for N, S, GMT 0, 90E, 90W
-	_create_debug_pins()
-	
-	# Setup v0.2 features
+	# Setup v0.2 features & native screen-space capital badge overlay
 	_create_country_labels()
+	_create_globe_capitals_overlay()
 	_create_floating_label_pool()
 	
 	# Setup 2D Vector Plan Mode renderer (subpixel-perfect native vector view)
@@ -202,6 +218,7 @@ func _process(delta):
 
 		# Dynamic reactive visibility culling & update of visible 3D troop labels
 		_update_labels_and_dirty()
+	_update_globe_capitals_overlay()
 
 func process_game_loop(delta: float):
 	if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
@@ -415,21 +432,158 @@ func _create_country_labels():
 		
 		var label = Label3D.new()
 		label.text = str(c["army_strength"])
-		label.position = pos * 1.02 # Slightly above the globe surface to avoid clipping
+		label.position = pos * 1.022 # Slightly above the globe surface to avoid clipping
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 12
-		label.pixel_size = 0.0015 # Make labels much smaller and cleaner!
-		label.outline_size = 3
-		label.outline_modulate = Color.BLACK
+		label.font_size = 32
+		label.pixel_size = 0.00055
+		label.outline_size = 9
+		label.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
+		label.render_priority = 5
 		
 		var faction = GameState.FACTIONS[c["owner"]]
-		label.modulate = faction["color"].lightened(0.25)
+		label.modulate = UITheme.COLOR_TEXT_PRIMARY.lerp(faction["color"].lightened(0.45), 0.30)
 		
 		container.add_child(label)
 		country_labels[code] = label
 		_label_normals[code] = pos
 		
 	update_troop_labels_mode()
+
+func _create_globe_capitals_overlay() -> void:
+	_capital_normals.clear()
+	_capital_labels.clear()
+	_capital_order.clear()
+
+	_capital_labels_container = Node3D.new()
+	_capital_labels_container.name = "CapitalLabels"
+	_capital_labels_container.visible = false
+	globe_mesh.add_child(_capital_labels_container)
+
+	var dot_mm := MultiMesh.new()
+	dot_mm.transform_format = MultiMesh.TRANSFORM_3D
+	dot_mm.use_colors = true
+	var disc_mesh := CylinderMesh.new()
+	disc_mesh.top_radius = 0.0046
+	disc_mesh.bottom_radius = 0.0046
+	disc_mesh.height = 0.0014
+	disc_mesh.radial_segments = 16
+	dot_mm.mesh = disc_mesh
+
+	var dot_mat := StandardMaterial3D.new()
+	dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dot_mat.vertex_color_use_as_albedo = true
+	dot_mat.render_priority = 4
+
+	_capital_dots_mm = MultiMeshInstance3D.new()
+	_capital_dots_mm.name = "CapitalDots"
+	_capital_dots_mm.multimesh = dot_mm
+	_capital_dots_mm.material_override = dot_mat
+	_capital_dots_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_capital_dots_mm.visible = false
+	globe_mesh.add_child(_capital_dots_mm)
+
+	for code: String in GameState.capital_cities.keys():
+		var cap: Dictionary = GameState.capital_cities[code]
+		var city_name: String = cap.get("city", "N/A")
+		if city_name == "N/A":
+			continue
+		var normal := lat_lon_to_point(float(cap["lon"]), float(cap["lat"])).normalized()
+		_capital_normals[code] = normal
+		_capital_order.append(code)
+
+		var lbl := Label3D.new()
+		lbl.text = city_name
+		lbl.position = normal * 1.008
+		lbl.offset = Vector2(0, 14)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.font_size = 28
+		lbl.pixel_size = 0.00042
+		lbl.outline_size = 8
+		lbl.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
+		lbl.modulate = UITheme.COLOR_TEXT_PRIMARY
+		lbl.render_priority = 5
+		lbl.visible = false
+		_capital_labels_container.add_child(lbl)
+		_capital_labels[code] = lbl
+
+	dot_mm.instance_count = _capital_order.size()
+	for i in range(_capital_order.size()):
+		dot_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+		dot_mm.set_instance_color(i, UITheme.COLOR_TEXT_GOLD)
+
+func _update_globe_capitals_overlay() -> void:
+	if not _capital_labels_container or not _capital_dots_mm:
+		return
+	var transitioning_2d := vector_map_2d != null and (vector_map_2d.is_active or vector_map_2d._transitioning_out)
+	var show_all: bool = map_2d != null and map_2d.show_all_capitals
+	var hovered_c: String = last_hovered_country
+	var has_target: bool = show_all or hovered_c != "" or not selected_countries.is_empty()
+	var should_show := GameState.current_phase != "menu" and not transitioning_2d and has_target
+
+	if _capital_labels_container.visible != should_show:
+		_capital_labels_container.visible = should_show
+		_capital_dots_mm.visible = should_show
+		_cap_overlay_dirty = true
+	if not should_show:
+		return
+
+	if not _camera_node:
+		_camera_node = get_viewport().get_camera_3d()
+	if not _camera_node:
+		return
+
+	var cam_local_pos: Vector3 = globe_mesh.to_local(_camera_node.global_position)
+	if cam_local_pos.distance_squared_to(_last_cap_cam_local_pos) <= 0.00001 and not _cap_overlay_dirty:
+		return
+	_last_cap_cam_local_pos = cam_local_pos
+	_cap_overlay_dirty = false
+
+	var cam_dist := cam_local_pos.length()
+	var cam_dir := cam_local_pos / maxf(cam_dist, 0.001)
+	var min_dot := clampf((1.0 / maxf(cam_dist, 1.05)) - 0.18, -0.05, 0.50)
+
+	var use_fow := GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"
+	var visible_dict := {}
+	if use_fow:
+		visible_dict = GameRules.get_visible_countries(MultiplayerManager.local_faction)
+
+	var dot_mm := _capital_dots_mm.multimesh
+	var zoom_scale := clampf(cam_dist / 2.2, 0.55, 1.35)
+	for i in range(_capital_order.size()):
+		var code := _capital_order[i]
+		var lbl: Label3D = _capital_labels[code]
+		var is_highlighted := (code == hovered_c) or selected_countries.has(code)
+		var is_vis_fow := visible_dict.is_empty() or visible_dict.has(code)
+		var allowed := (show_all or is_highlighted) and is_vis_fow
+
+		if not allowed:
+			lbl.visible = false
+			dot_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+			continue
+
+		var normal: Vector3 = _capital_normals[code]
+		if normal.dot(cam_dir) < min_dot:
+			lbl.visible = false
+			dot_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+			continue
+
+		var c_data: Dictionary = GameState.countries.get(code, {})
+		var is_owned: bool = c_data.get("owner", "neutral") != "neutral"
+
+		var ref := Vector3.RIGHT if absf(normal.x) < 0.9 else Vector3.FORWARD
+		var x_axis := normal.cross(ref).normalized()
+		var z_axis := x_axis.cross(normal).normalized()
+		var s := zoom_scale * (1.25 if is_highlighted else 0.92)
+		var basis := Basis(x_axis * s, normal, z_axis * s)
+		dot_mm.set_instance_transform(i, Transform3D(basis, normal * 1.0034))
+		dot_mm.set_instance_color(i, UITheme.COLOR_TEXT_GOLD if (is_highlighted or is_owned) else UITheme.COLOR_TEXT_SECONDARY)
+
+		var show_name := is_highlighted or is_owned or cam_dist <= 2.35
+		lbl.visible = show_name
+		if show_name:
+			var target_col := UITheme.COLOR_TEXT_GOLD if is_highlighted else UITheme.COLOR_TEXT_PRIMARY
+			if lbl.modulate != target_col:
+				lbl.modulate = target_col
 
 func update_country_label(code: String):
 	dirty_country_labels[code] = true
@@ -458,14 +612,15 @@ func _real_update_country_label(code: String):
 		label.text = new_text
 		
 	var faction = GameState.FACTIONS[c["owner"]]
-	var target_modulate = Color.WHITE
+	var base_tint := UITheme.COLOR_TEXT_PRIMARY.lerp(faction["color"].lightened(0.45), 0.30)
+	if c["owner"] == "neutral":
+		base_tint = Color(0.84, 0.89, 0.96, 0.95)
+	var target_modulate = base_tint
 	if not is_code_visible:
-		target_modulate = Color(0.4, 0.45, 0.55, 0.7) # Fog of war shrouded label tint
+		target_modulate = Color(UITheme.COLOR_TEXT_MUTED.r, UITheme.COLOR_TEXT_MUTED.g, UITheme.COLOR_TEXT_MUTED.b, 0.72)
 	elif GameRules.is_on_cooldown(code):
-		target_modulate = faction["color"].darkened(0.3)
-		target_modulate.a = 0.6
-	else:
-		target_modulate = faction["color"].lightened(0.25)
+		target_modulate = base_tint.lerp(UITheme.COLOR_TEXT_SECONDARY, 0.45)
+		target_modulate.a = 0.70
 		
 	if label.modulate != target_modulate:
 		label.modulate = target_modulate
@@ -484,15 +639,16 @@ func spawn_labels_for_new_country(code: String):
 	if container:
 		var label = Label3D.new()
 		label.text = str(c["army_strength"])
-		label.position = pos * 1.02 # Slightly above the globe surface
+		label.position = pos * 1.022 # Slightly above the globe surface
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 12
-		label.pixel_size = 0.0015
-		label.outline_size = 3
-		label.outline_modulate = Color.BLACK
+		label.font_size = 32
+		label.pixel_size = 0.00055
+		label.outline_size = 9
+		label.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
+		label.render_priority = 5
 		
 		var faction = GameState.FACTIONS[c["owner"]]
-		label.modulate = faction["color"].lightened(0.25)
+		label.modulate = UITheme.COLOR_TEXT_PRIMARY.lerp(faction["color"].lightened(0.45), 0.30)
 		
 		container.add_child(label)
 		country_labels[code] = label
@@ -605,10 +761,11 @@ func _create_floating_label_pool():
 	for i in range(FLOATING_LABEL_POOL_SIZE):
 		var label = Label3D.new()
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 16
-		label.pixel_size = 0.002
-		label.outline_size = 4
-		label.outline_modulate = Color.BLACK
+		label.font_size = 36
+		label.pixel_size = 0.00085
+		label.outline_size = 10
+		label.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
+		label.render_priority = 6
 		label.visible = false
 		container.add_child(label)
 		_floating_label_pool.append(label)
@@ -749,6 +906,7 @@ func _on_globe_input_event(_camera, event, click_position, _normal, _shape_idx):
 					
 			if redraw_needed:
 				map_2d.queue_highlight_redraw()
+				_cap_overlay_dirty = true
 				update_hud()
 
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -765,6 +923,7 @@ func _on_globe_mouse_exited():
 		map_2d.set_hovered_country("")
 		map_2d.hovered_subnational_id = ""
 		map_2d.queue_highlight_redraw()
+		_cap_overlay_dirty = true
 		update_hud()
 
 func select_country(code: String):
@@ -1057,12 +1216,24 @@ func _set_3d_world_active(active: bool) -> void:
 	if labels_container:
 		labels_container.process_mode = p_mode
 	set_country_labels_visible(active)
+	if _capital_labels_container:
+		_capital_labels_container.process_mode = p_mode
+		if not active:
+			_capital_labels_container.visible = false
+	if _capital_dots_mm:
+		_capital_dots_mm.process_mode = p_mode
+		if not active:
+			_capital_dots_mm.visible = false
+	_cap_overlay_dirty = true
 	var float_container: Node = globe_mesh.get_node_or_null("FloatingLabels")
 	if float_container:
 		float_container.process_mode = p_mode
 		float_container.visible = active
 	globe_mesh.process_mode = p_mode
 	globe_mesh.visible = active
+	if globe_vector_map:
+		globe_vector_map.process_mode = p_mode
+		globe_vector_map.visible = active
 	var dir_light := get_node_or_null("DirectionalLight3D")
 	if dir_light:
 		dir_light.process_mode = p_mode
@@ -1117,6 +1288,8 @@ func enter_2d_plan_mode(center_lon_lat: Vector2, target_2d_zoom: float = -1.0, s
 
 	vector_map_2d.enter_mode(center_lon_lat, resolved_target, resolved_start, handoff_zoom, cursor_screen_pos)
 	vector_map_2d.set_transition_alpha(start_alpha)
+	_update_globe_capitals_overlay()
+	set_country_labels_visible(false)
 
 	_plan_transition_tween = create_tween()
 	_plan_transition_tween.set_trans(Tween.TRANS_CUBIC)
@@ -1207,6 +1380,7 @@ func _on_exit_2d_plan_requested(center_lon_lat: Vector2) -> void:
 
 func update_hud():
 	hud.update_hud(last_hovered_country, selected_countries, GameState.current_phase, map_2d.hovered_subnational_id, pending_target_code)
+	_cap_overlay_dirty = true
 
 func _on_action_button_pressed():
 	SoundManager.play_click_sound()
@@ -1283,202 +1457,85 @@ func lat_lon_to_point(lon: float, lat: float) -> Vector3:
 		-cos(lon_rad) * cos(lat_rad)
 	)
 
-func _create_debug_pins():
-	var pin_data = [
-		{"name": "N", "coords": Vector2(0, 90), "color": Color(1, 0.2, 0.2)}, # Red
-		{"name": "S", "coords": Vector2(0, -90), "color": Color(0.2, 0.2, 1)}, # Blue
-		{"name": "GMT 0", "coords": Vector2(0, 0), "color": Color(0.2, 1, 0.2)}, # Green
-		{"name": "90 E", "coords": Vector2(90, 0), "color": Color(1, 1, 0.2)}, # Yellow
-		{"name": "90 W", "coords": Vector2(-90, 0), "color": Color(1, 0.2, 1)}, # Magenta
-	]
-	
-	for data in pin_data:
-		var pos = lat_lon_to_point(data["coords"].x, data["coords"].y)
-		
-		# Create sphere mesh for pin
-		var mesh_instance = MeshInstance3D.new()
-		var sphere_mesh = SphereMesh.new()
-		sphere_mesh.radius = 0.03
-		sphere_mesh.height = 0.06
-		mesh_instance.mesh = sphere_mesh
-		
-		# Create material
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = data["color"]
-		mat.emission_enabled = true
-		mat.emission = data["color"]
-		mat.emission_energy_multiplier = 1.0
-		mesh_instance.material_override = mat
-		
-		# Place pin slightly above sphere surface
-		mesh_instance.position = pos * 1.03
-		globe_mesh.add_child(mesh_instance)
-		
-		# Create Label3D
-		var label = Label3D.new()
-		label.text = data["name"]
-		label.position = pos * 1.12
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 24
-		label.outline_render_priority = 1
-		label.modulate = data["color"]
-		globe_mesh.add_child(label)
+# --- Visual Setup & Update (WorldEnvironment, Starfield, Dual-Layer Atmosphere, Globe Shader) ---
 
-# --- v0.5 Visuals Setup & Update (Starfield, Atmosphere, Night Shader) ---
+func _setup_world_environment() -> void:
+	if get_node_or_null("WorldEnvironment"):
+		return
+	var world_env := WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.010, 0.016, 0.032)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.18, 0.28, 0.44)
+	env.ambient_light_energy = 0.30
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.20
+	env.glow_strength = 0.65
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.08
+	world_env.environment = env
+	add_child(world_env)
 
 func _setup_v05_visuals():
-	# 1. Custom Globe Shader (day albedo, night-time mask, and glowing gold city lights on land)
+	_setup_world_environment()
+
+	# 1. Ocean Sphere Vector Shader (crisp analytic graticule + Rayleigh limb + zero sun-spot glare)
 	var globe_shader = Shader.new()
 	globe_shader.code = """
 	shader_type spatial;
 
-	uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic;
 	uniform sampler2D overlay_texture : filter_linear_mipmap_anisotropic;
 	uniform vec3 light_direction;
-	uniform vec3 night_color : source_color = vec3(0.01, 0.02, 0.04);
-	uniform vec3 city_lights_color : source_color = vec3(1.0, 0.7, 0.2);
+	uniform vec3 night_color : source_color = vec3(0.012, 0.022, 0.046);
 
 	varying vec3 v_world_normal;
-	varying vec3 v_world_tangent;
-	varying vec3 v_world_binormal;
-
-	// Simple procedural noise for city lights
-	float hash2(vec2 p) {
-		return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-	}
-
-	float noise2(vec2 p) {
-		vec2 i = floor(p);
-		vec2 f = fract(p);
-		vec2 u = f * f * (3.0 - 2.0 * f);
-		return mix(mix(hash2(i + vec2(0.0, 0.0)), hash2(i + vec2(1.0, 0.0)), u.x),
-				   mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
-	}
-
-	float get_height(vec2 uv, sampler2D tex) {
-		vec4 color = texture(tex, uv, -0.55);
-		vec3 ocean_color = vec3(0.06, 0.10, 0.16);
-		
-		// Smoothly fade height to 0 near the ocean to prevent coastal spikes
-		float dist_to_ocean = distance(color.rgb, ocean_color);
-		float ocean_mask = smoothstep(0.026, 0.040, dist_to_ocean);
-		if (ocean_mask < 0.001) {
-			return 0.0;
-		}
-		
-		float l_curr = dot(color.rgb, vec3(0.299, 0.587, 0.114));
-		float max_c = max(color.r, max(color.g, color.b));
-		if (max_c < 0.01) {
-			return 0.0;
-		}
-		vec3 base_color = color.rgb / max_c;
-		float l_base = dot(base_color, vec3(0.299, 0.587, 0.114));
-		if (l_base < 0.01) {
-			return 0.0;
-		}
-		float factor = l_curr / l_base;
-		return smoothstep(0.0, 1.0, factor) * ocean_mask;
-	}
 
 	void vertex() {
 		v_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
-		v_world_tangent = MODEL_NORMAL_MATRIX * TANGENT;
-		v_world_binormal = MODEL_NORMAL_MATRIX * BINORMAL;
 	}
 
 	void fragment() {
-		// Tight 2.8px step keeps country relief beveled & crisp without muddy halos
-		vec2 eps = vec2(2.8 / 8192.0, 2.8 / 4096.0);
-		float h_left = get_height(UV - vec2(eps.x, 0.0), albedo_texture);
-		float h_right = get_height(UV + vec2(eps.x, 0.0), albedo_texture);
-		float h_top = get_height(UV - vec2(0.0, eps.y), albedo_texture);
-		float h_bottom = get_height(UV + vec2(0.0, eps.y), albedo_texture);
-		
-		float dh_dx = h_right - h_left;
-		float dh_dy = h_bottom - h_top;
-		
-		// Emboss strength for tactile, bulky country plates
-		float bump_strength = 0.45;
-		
-		// Clamp gradient to prevent spikes on sharp UI elements and text
-		float grad_len = length(vec2(dh_dx, dh_dy));
-		if (grad_len > 0.30) {
-			float scale = 0.30 / grad_len;
-			dh_dx *= scale;
-			dh_dy *= scale;
-		}
-		
-		vec3 tangent_normal = normalize(vec3(-dh_dx * bump_strength, -dh_dy * bump_strength, 1.0));
-		
-		// Perturb view-space normal for Godot's built-in PBR shading and reflections
-		NORMAL = normalize(TANGENT * tangent_normal.x + BINORMAL * tangent_normal.y + NORMAL * tangent_normal.z);
-		
-		// Perturb world-space normal for manual day/night transition lighting
-		vec3 normal = normalize(
-			normalize(v_world_tangent) * tangent_normal.x +
-			normalize(v_world_binormal) * tangent_normal.y +
-			normalize(v_world_normal) * tangent_normal.z
-		);
+		float lat_band = 1.0 - abs(UV.y * 2.0 - 1.0);
+		vec3 day_col = mix(vec3(0.042, 0.072, 0.125), vec3(0.065, 0.115, 0.190), lat_band * 0.75);
 
-		// Slight negative LOD bias (-0.55) keeps 8K borders tack-sharp at oblique globe angles
-		vec4 day_color = texture(albedo_texture, UV, -0.55);
-		
-		// Detect land from static base map before compositing dynamic overlays
-		vec3 ocean_color = vec3(0.06, 0.10, 0.16);
-		float dist_to_ocean = distance(day_color.rgb, ocean_color);
-		bool is_land = dist_to_ocean > 0.028;
-		
-		// Subtle border crease ambient occlusion on land for bulkier, crisp relief
-		if (is_land) {
-			day_color.rgb *= (1.0 - clamp(grad_len * 0.28, 0.0, 0.12));
-		}
-		
-		// Composite dynamic overlay (premultiplied RGB + alpha from OverlayViewport)
+		// Subpixel anti-aliased 15 deg lat/lon tactical graticule
+		float lon_deg = (UV.x - 0.5) * 360.0;
+		float lat_deg = (0.5 - UV.y) * 180.0;
+		float gx = abs(fract(lon_deg / 15.0 + 0.5) - 0.5) * 15.0;
+		float gy = abs(fract(lat_deg / 15.0 + 0.5) - 0.5) * 15.0;
+		float px_x = gx / max(min(fwidth(lon_deg), 2.0), 0.001);
+		float px_y = gy / max(fwidth(lat_deg), 0.001);
+		float grid_a = clamp(1.0 - min(px_x, px_y), 0.0, 1.0) * 0.22 * smoothstep(78.0, 62.0, abs(lat_deg));
+		day_col = mix(day_col, vec3(0.16, 0.25, 0.38), grid_a);
+
 		vec4 ov = texture(overlay_texture, UV, -0.35);
-		day_color.rgb = day_color.rgb * (1.0 - ov.a) + ov.rgb;
-		
-		// Compute day/night transition factor (using light_direction vector)
-		float l_dot = dot(normal, normalize(light_direction));
-		
-		// Smooth transition between day and night
-		float day_fraction = smoothstep(-0.15, 0.15, l_dot);
-		
-		// Generate city lights on land (only on the night-side to maximize performance!)
-		float lights = 0.0;
-		if (is_land && day_fraction < 0.99) {
-			vec2 city_uv = UV * 400.0;
-			float n1 = noise2(city_uv);
-			float n2 = noise2(city_uv * 2.5);
-			if (n1 * n2 > 0.48) {
-				lights = smoothstep(0.48, 0.6, n1 * n2);
-			}
-			// Twinkle variation
-			lights *= (0.7 + 0.3 * sin(UV.x * 1000.0 + UV.y * 1000.0));
-		}
-		
-		vec3 night_land_color = night_color;
-		if (is_land && day_fraction < 0.99) {
-			night_land_color += city_lights_color * lights * 1.5;
-		}
-		
-		vec3 final_color = mix(night_land_color, day_color.rgb, day_fraction);
-		
+		day_col = day_col * (1.0 - ov.a) + ov.rgb;
+
+		vec3 l_dir = normalize(light_direction);
+		float l_dot = dot(normalize(v_world_normal), l_dir);
+		float day_fraction = smoothstep(-0.18, 0.18, l_dot);
+
+		float view_rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 3.4);
+		float sunset_band = pow(clamp(1.0 - abs(l_dot) * 4.2, 0.0, 1.0), 2.0);
+		vec3 rayleigh_col = mix(vec3(0.06, 0.14, 0.34), vec3(0.28, 0.58, 1.0), day_fraction);
+		rayleigh_col += vec3(0.55, 0.26, 0.10) * sunset_band * 0.45;
+
+		vec3 final_color = mix(night_color, day_col, day_fraction);
+		final_color = mix(final_color, rayleigh_col, view_rim * mix(0.28, 0.56, day_fraction));
+
 		ALBEDO = final_color;
-		
-		float night_fraction = 1.0 - day_fraction;
-		if (is_land) {
-			EMISSION = city_lights_color * lights * 2.0 * night_fraction;
-		}
-		
-		METALLIC = 0.04;
-		ROUGHNESS = is_land ? 0.58 : 0.24;
-		SPECULAR = is_land ? 0.25 : 0.65;
+		EMISSION = rayleigh_col * view_rim * 0.18;
+		METALLIC = 0.02;
+		ROUGHNESS = 0.72;
+		SPECULAR = 0.14;
 	}
 	"""
 	
 	var globe_mat = ShaderMaterial.new()
 	globe_mat.shader = globe_shader
-	globe_mat.set_shader_parameter("albedo_texture", map_viewport.get_texture())
 	if map_2d and map_2d.has_method("get_overlay_texture"):
 		var ov_tex = map_2d.get_overlay_texture()
 		if ov_tex:
@@ -1488,47 +1545,53 @@ func _setup_v05_visuals():
 	globe_mat.set_shader_parameter("light_direction", light_dir)
 	globe_mesh.material_override = globe_mat
 
-	# 2. Atmospheric Glow Mesh (slightly larger sphere, fresnel translucent glow)
+	# 2. Analytic Outer Atmospheric Halo (smooth distance-to-limb falloff, zero hard outer edge)
 	var atmosphere = MeshInstance3D.new()
 	atmosphere.name = "AtmosphereGlow"
 	var sphere_mesh_at = SphereMesh.new()
-	sphere_mesh_at.radius = 1.025
-	sphere_mesh_at.height = 2.05
-	sphere_mesh_at.radial_segments = 64
-	sphere_mesh_at.rings = 32
+	sphere_mesh_at.radius = 1.085
+	sphere_mesh_at.height = 2.17
+	sphere_mesh_at.radial_segments = 96
+	sphere_mesh_at.rings = 48
 	atmosphere.mesh = sphere_mesh_at
 	
 	var at_shader = Shader.new()
 	at_shader.code = """
 	shader_type spatial;
-	render_mode unshaded, blend_mix, depth_draw_never, cull_back;
+	render_mode unshaded, blend_add, depth_draw_never, cull_front;
 	
-	uniform vec4 glow_color : source_color = vec4(0.1, 0.35, 0.8, 1.0);
-	uniform float glow_intensity : hint_range(0.0, 10.0) = 1.6;
-	uniform float fresnel_power : hint_range(0.1, 10.0) = 4.5;
+	uniform vec4 glow_color : source_color = vec4(0.26, 0.58, 1.0, 1.0);
+	uniform vec4 night_glow_color : source_color = vec4(0.08, 0.18, 0.44, 1.0);
+	uniform float glow_intensity : hint_range(0.0, 5.0) = 1.45;
 	uniform vec3 light_direction;
 	
 	varying vec3 v_world_normal;
+	varying vec3 v_obj_pos;
+	varying vec3 v_cam_local;
 	
 	void vertex() {
 		v_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
+		v_obj_pos = VERTEX;
+		v_cam_local = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	}
 	
 	void fragment() {
-		vec3 normal = normalize(NORMAL);
-		vec3 view_dir = normalize(VIEW);
-		
-		float fresnel = 1.0 - max(dot(normal, view_dir), 0.0);
-		fresnel = pow(fresnel, fresnel_power);
+		vec3 rd = normalize(v_obj_pos - v_cam_local);
+		float b = length(cross(v_cam_local, rd));
+		float t = clamp((1.085 - b) / 0.085, 0.0, 1.0);
+		float halo = pow(t, 2.45);
 		
 		vec3 world_normal = normalize(v_world_normal);
 		float l_dot = dot(world_normal, normalize(light_direction));
-		float light_factor = smoothstep(-0.4, 0.4, l_dot);
+		float day_factor = smoothstep(-0.35, 0.35, l_dot);
+		float sunset_factor = pow(clamp(1.0 - abs(l_dot) * 2.8, 0.0, 1.0), 2.0);
 		
-		float final_glow = fresnel * glow_intensity * (0.2 + 0.8 * light_factor);
+		vec3 col = mix(night_glow_color.rgb, glow_color.rgb, day_factor);
+		col += vec3(0.45, 0.22, 0.08) * sunset_factor * 0.45;
+		float alpha = halo * glow_intensity * mix(0.20, 1.0, day_factor);
 		
-		ALBEDO = glow_color.rgb;
-		ALPHA = final_glow * glow_color.a;
+		ALBEDO = col;
+		ALPHA = clamp(alpha, 0.0, 1.0);
 	}
 	"""
 	var at_mat = ShaderMaterial.new()
@@ -1539,43 +1602,111 @@ func _setup_v05_visuals():
 	globe_mesh.add_child(atmosphere)
 	_atmosphere_node = atmosphere
 
-	# 3. Starfield Skybox Background Mesh
+	# 3. High-Quality Deep Space Skybox (spherical multi-layer stars + UITheme indigo Milky Way)
 	var starfield = MeshInstance3D.new()
 	starfield.name = "Starfield"
 	var sphere_sf = SphereMesh.new()
-	sphere_sf.radius = 45.0
-	sphere_sf.height = 90.0
-	sphere_sf.radial_segments = 64
-	sphere_sf.rings = 32
+	sphere_sf.radius = 60.0
+	sphere_sf.height = 120.0
+	sphere_sf.radial_segments = 48
+	sphere_sf.rings = 24
 	starfield.mesh = sphere_sf
 	
 	var starfield_shader = Shader.new()
 	starfield_shader.code = """
 	shader_type spatial;
-	render_mode unshaded, cull_front;
+	render_mode unshaded, cull_front, depth_draw_never;
 	
-	float hash(vec3 p) {
+	varying vec3 v_dir;
+	
+	void vertex() {
+		v_dir = VERTEX;
+	}
+	
+	vec3 hash33(vec3 p) {
 		p = fract(p * vec3(443.8975, 397.2973, 491.1871));
-		p += dot(p.xyz, p.yzx + 19.19);
-		return fract(p.x * p.y * p.z);
+		p += dot(p, p.yzx + 19.19);
+		return fract((p.xxy + p.yxx) * p.zyx);
+	}
+	
+	float noise3(vec3 p) {
+		vec3 i = floor(p);
+		vec3 f = fract(p);
+		vec3 u = f * f * (3.0 - 2.0 * f);
+		float n000 = hash33(i + vec3(0.0, 0.0, 0.0)).x;
+		float n100 = hash33(i + vec3(1.0, 0.0, 0.0)).x;
+		float n010 = hash33(i + vec3(0.0, 1.0, 0.0)).x;
+		float n110 = hash33(i + vec3(1.0, 1.0, 0.0)).x;
+		float n001 = hash33(i + vec3(0.0, 0.0, 1.0)).x;
+		float n101 = hash33(i + vec3(1.0, 0.0, 1.0)).x;
+		float n011 = hash33(i + vec3(0.0, 1.0, 1.0)).x;
+		float n111 = hash33(i + vec3(1.0, 1.0, 1.0)).x;
+		return mix(
+			mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+			mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+			u.z
+		);
+	}
+	
+	float fbm3(vec3 p) {
+		float v = 0.0;
+		float a = 0.5;
+		for (int i = 0; i < 3; i++) {
+			v += a * noise3(p);
+			p = p * 2.07 + vec3(13.1, 7.7, 5.3);
+			a *= 0.5;
+		}
+		return v;
+	}
+	
+	vec3 star_layer(vec3 dir, float scale, float threshold, float size_px) {
+		vec3 p = dir * scale;
+		vec3 cell = floor(p);
+		vec3 local = fract(p) - 0.5;
+		vec3 rnd = hash33(cell);
+		if (rnd.x < threshold) {
+			return vec3(0.0);
+		}
+		vec3 off = (rnd - 0.5) * 0.62;
+		float d = length(local - off);
+		float twinkle = 0.80 + 0.20 * sin(TIME * (1.2 + rnd.y * 2.4) + rnd.z * 62.8318);
+		float mag = (rnd.x - threshold) / (1.0 - threshold);
+		float r = mix(size_px * 0.45, size_px, mag);
+		float core = smoothstep(r, r * 0.08, d);
+		float halo = exp(-d * (3.5 / max(r, 0.01))) * 0.20 * mag;
+		float bright = (core + halo) * twinkle * (0.45 + 0.55 * mag);
+		vec3 tint = vec3(0.95, 0.97, 1.0);
+		if (rnd.y < 0.28) {
+			tint = vec3(0.72, 0.86, 1.15);
+		} else if (rnd.y > 0.76) {
+			tint = vec3(1.12, 0.94, 0.72);
+		}
+		return tint * bright;
 	}
 	
 	void fragment() {
-		vec3 pos = VERTEX * 2.5;
-		float n = hash(floor(pos));
-		vec3 color = vec3(0.0);
-		if (n > 0.993) {
-			float intensity = hash(floor(pos) + vec3(1.0));
-			intensity *= (0.5 + 0.5 * sin(TIME * 1.5 + n * 10.0));
-			color = vec3(intensity);
-			float color_rand = hash(floor(pos) - vec3(2.0));
-			if (color_rand < 0.25) {
-				color *= vec3(0.8, 0.95, 1.25);
-			} else if (color_rand > 0.75) {
-				color *= vec3(1.25, 0.95, 0.8);
-			}
-		}
-		ALBEDO = color;
+		vec3 dir = normalize(v_dir);
+		
+		// Deep space base aligned with UITheme palette
+		vec3 space_bg = vec3(0.012, 0.020, 0.038);
+		
+		// Subtle tilted Milky Way band & cosmic dust nebula
+		float gal_lat = dot(dir, normalize(vec3(0.42, 0.82, 0.38)));
+		float band = exp(-gal_lat * gal_lat * 10.5);
+		float neb1 = fbm3(dir * 3.4);
+		float neb2 = fbm3(dir * 7.2 + vec3(4.2, 1.8, 9.1));
+		float dust = smoothstep(0.28, 0.78, neb1 * 0.7 + neb2 * 0.3);
+		vec3 nebula_col = mix(vec3(0.022, 0.044, 0.095), vec3(0.065, 0.125, 0.245), dust);
+		nebula_col += vec3(0.045, 0.038, 0.082) * smoothstep(0.55, 0.90, neb2);
+		space_bg += nebula_col * band * 0.75;
+		
+		// Three crisp circular star octaves
+		vec3 stars = vec3(0.0);
+		stars += star_layer(dir, 145.0, 0.885, 0.15) * (0.65 + 0.35 * band);
+		stars += star_layer(dir + vec3(0.37, 0.71, 0.19), 78.0, 0.945, 0.14);
+		stars += star_layer(dir + vec3(0.83, 0.11, 0.61), 36.0, 0.976, 0.13);
+		
+		ALBEDO = space_bg + stars;
 	}
 	"""
 	var sf_mat = ShaderMaterial.new()
@@ -1805,6 +1936,8 @@ func _sync_split_map_cleanup() -> void:
 		map_2d.scale_polygons()
 	if vector_map_2d:
 		vector_map_2d.mark_geometry_dirty()
+	if globe_vector_map:
+		globe_vector_map.mark_geometry_dirty()
 
 func on_game_loaded():
 	_sync_split_map_cleanup()
