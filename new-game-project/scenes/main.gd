@@ -438,7 +438,8 @@ func _create_country_labels():
 		label.pixel_size = 0.00055
 		label.outline_size = 9
 		label.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
-		label.render_priority = 5
+		label.render_priority = 11
+		label.sorting_offset = 8.0
 		
 		var faction = GameState.FACTIONS[c["owner"]]
 		label.modulate = UITheme.COLOR_TEXT_PRIMARY.lerp(faction["color"].lightened(0.45), 0.30)
@@ -471,14 +472,17 @@ func _create_globe_capitals_overlay() -> void:
 
 	var dot_mat := StandardMaterial3D.new()
 	dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dot_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dot_mat.no_depth_test = true
 	dot_mat.vertex_color_use_as_albedo = true
-	dot_mat.render_priority = 4
+	dot_mat.render_priority = 12
 
 	_capital_dots_mm = MultiMeshInstance3D.new()
 	_capital_dots_mm.name = "CapitalDots"
 	_capital_dots_mm.multimesh = dot_mm
 	_capital_dots_mm.material_override = dot_mat
 	_capital_dots_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_capital_dots_mm.sorting_offset = 10.0
 	_capital_dots_mm.visible = false
 	globe_mesh.add_child(_capital_dots_mm)
 
@@ -493,15 +497,17 @@ func _create_globe_capitals_overlay() -> void:
 
 		var lbl := Label3D.new()
 		lbl.text = city_name
-		lbl.position = normal * 1.008
+		lbl.position = normal * 1.010
 		lbl.offset = Vector2(0, 14)
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
 		lbl.font_size = 28
 		lbl.pixel_size = 0.00042
 		lbl.outline_size = 8
 		lbl.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
 		lbl.modulate = UITheme.COLOR_TEXT_PRIMARY
-		lbl.render_priority = 5
+		lbl.render_priority = 14
+		lbl.sorting_offset = 11.0
 		lbl.visible = false
 		_capital_labels_container.add_child(lbl)
 		_capital_labels[code] = lbl
@@ -540,7 +546,7 @@ func _update_globe_capitals_overlay() -> void:
 
 	var cam_dist := cam_local_pos.length()
 	var cam_dir := cam_local_pos / maxf(cam_dist, 0.001)
-	var min_dot := clampf((1.0 / maxf(cam_dist, 1.05)) - 0.18, -0.05, 0.50)
+	var min_dot := clampf((1.0 / maxf(cam_dist, 1.02)) + 0.02, 0.02, 0.85)
 
 	var use_fow := GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"
 	var visible_dict := {}
@@ -575,7 +581,7 @@ func _update_globe_capitals_overlay() -> void:
 		var z_axis := x_axis.cross(normal).normalized()
 		var s := zoom_scale * (1.25 if is_highlighted else 0.92)
 		var basis := Basis(x_axis * s, normal, z_axis * s)
-		dot_mm.set_instance_transform(i, Transform3D(basis, normal * 1.0034))
+		dot_mm.set_instance_transform(i, Transform3D(basis, normal * 1.0055))
 		dot_mm.set_instance_color(i, UITheme.COLOR_TEXT_GOLD if (is_highlighted or is_owned) else UITheme.COLOR_TEXT_SECONDARY)
 
 		var show_name := is_highlighted or is_owned or cam_dist <= 2.35

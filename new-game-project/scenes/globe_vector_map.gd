@@ -2,17 +2,18 @@ extends Node3D
 class_name GlobeVectorMap
 
 ## Subpixel-perfect 3D vector map renderer mounted directly onto GlobeMeshInstance.
-## Projects country land triangles and camera-distance-adaptive border ribbons onto the unit sphere
-## so the 3D globe matches VectorMap2D vector crispness at every zoom level.
+## Uses shared-vertex indexed spherical land meshes, tangent-free shader-expanded border ribbons,
+## micro-segment coalescing, subnational shared-edge deduplication, and delta palette updates.
 
-const R_LAND: float = 1.0014
-const R_SUB_BORDER: float = 1.0017
-const R_COUNTRY_BORDER: float = 1.0020
-const R_HIGHLIGHT_BORDER: float = 1.0026
+const R_LAND: float = 1.0018
+const R_SUB_BORDER: float = 1.0022
+const R_COUNTRY_BORDER: float = 1.0025
+const R_HIGHLIGHT_BORDER: float = 1.0031
 
-const MAX_TRI_EDGE_DEG: float = 2.6
-const MAX_TRI_SUBDIV_DEPTH: int = 4
-const MAX_SEG_DEG: float = 1.8
+const MAX_TRI_EDGE_DEG: float = 4.8
+const MAX_TRI_SUBDIV_DEPTH: int = 3
+const MAX_SEG_DEG: float = 3.2
+const MIN_BORDER_STEP_DEG_SQ: float = 0.0009 # ~0.03 deg (~3.3 km) coalescing threshold
 const PALETTE_SIZE: int = 512
 
 var _main_node: Node = null
@@ -28,6 +29,8 @@ var _select_border_pool: Array[MeshInstance3D] = []
 
 var _palette_image: Image = null
 var _palette_tex: ImageTexture = null
+var _base_colors: PackedColorArray = PackedColorArray()
+var _prev_flash_codes: Array[String] = []
 var _land_mat: ShaderMaterial = null
 var _country_border_mat: ShaderMaterial = null
 var _sub_border_mat: ShaderMaterial = null
@@ -43,14 +46,15 @@ var _sub_border_meshes: Dictionary = {}
 var _geometry_dirty: bool = true
 var _sub_built: bool = false
 var _colors_dirty: bool = true
+var _flash_only_dirty: bool = false
 var _highlights_dirty: bool = true
 var _last_show_sub: bool = false
 var _last_hover_country: String = ""
 var _last_hover_sub: String = ""
-var _last_selected_sig: String = ""
+var _last_sel_count: int = -1
+var _last_sel_first: String = ""
 
 ## Converts geographic (lon, lat) degrees to globe_mesh local 3D coordinates at radius.
-## Matches main.gd's raycast UV formula: u = atan2(-local.x, -local.z)/(2*PI) + 0.5, v = 0.5 - asin(y)/PI.
 static func lon_lat_to_sphere(lon_deg: float, lat_deg: float, radius: float = 1.0) -> Vector3:
 	var lon_r := deg_to_rad(lon_deg)
 	var lat_r := deg_to_rad(lat_deg)
@@ -64,6 +68,7 @@ static func lon_lat_to_sphere(lon_deg: float, lat_deg: float, radius: float = 1.
 func _ready() -> void:
 	_palette_image = Image.create(PALETTE_SIZE, 1, false, Image.FORMAT_RGBA8)
 	_palette_tex = ImageTexture.create_from_image(_palette_image)
+	_base_colors.resize(PALETTE_SIZE)
 
 	var land_shader := Shader.new()
 	land_shader.code = """shader_type spatial;
@@ -132,6 +137,8 @@ void fragment() {
 	_land_mat.shader = land_shader
 	_land_mat.set_shader_parameter("palette_tex", _palette_tex)
 
+	# Border shader stores perpendicular side vector in NORMAL (saving 16 floats/quad of TANGENT)
+	# and derives sphere lighting normal analytically via normalize(VERTEX).
 	_border_shader = Shader.new()
 	_border_shader.code = """shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back;
@@ -147,15 +154,16 @@ varying float v_edge;
 varying vec3 v_world_normal;
 
 void vertex() {
+	vec3 sphere_n = normalize(VERTEX);
 	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float cam_dist = length(CAMERA_POSITION_WORLD - world_v);
 	float half_w = clamp(px_width_factor * cam_dist, min_world_w, max_world_w);
 	float s_side = UV.y * 2.0 - 1.0;
 	float end_sign = COLOR.a * 2.0 - 1.0;
 	vec3 dir_vec = normalize(COLOR.rgb * 2.0 - 1.0);
-	VERTEX += TANGENT * (s_side * half_w) + dir_vec * (end_sign * 0.32 * half_w);
+	VERTEX += NORMAL * (s_side * half_w) + dir_vec * (end_sign * 0.32 * half_w);
 	v_edge = UV.y;
-	v_world_normal = MODEL_NORMAL_MATRIX * NORMAL;
+	v_world_normal = MODEL_NORMAL_MATRIX * sphere_n;
 }
 
 void fragment() {
@@ -260,6 +268,10 @@ func rebuild_if_needed() -> void:
 	if _colors_dirty:
 		_refresh_palette()
 		_colors_dirty = false
+		_flash_only_dirty = false
+	elif _flash_only_dirty:
+		_refresh_flashes_only()
+		_flash_only_dirty = false
 	if _highlights_dirty:
 		_sync_highlights()
 		_highlights_dirty = false
@@ -269,7 +281,7 @@ func _process(_delta: float) -> void:
 		return
 
 	if _map_2d:
-		var cur_sub: bool = bool(_map_2d.get("show_subdivisions"))
+		var cur_sub: bool = _map_2d.show_subdivisions
 		if cur_sub != _last_show_sub:
 			_last_show_sub = cur_sub
 			if cur_sub:
@@ -277,21 +289,24 @@ func _process(_delta: float) -> void:
 			_sub_borders_mi.visible = cur_sub
 			_highlights_dirty = true
 
-		var hc: String = str(_map_2d.get("hovered_country_id"))
-		var hs: String = str(_map_2d.get("hovered_subnational_id"))
-		var sel_arr: Array = _map_2d.get("selected_countries_ids")
-		var sel_sig := ",".join(PackedStringArray(sel_arr))
-		if hc != _last_hover_country or hs != _last_hover_sub or sel_sig != _last_selected_sig:
+		var hc: String = _map_2d.hovered_country_id
+		var hs: String = _map_2d.hovered_subnational_id
+		var sel_arr: Array = _map_2d.selected_countries_ids
+		var sel_count := sel_arr.size()
+		var sel_first: String = str(sel_arr[0]) if sel_count > 0 else ""
+		if hc != _last_hover_country or hs != _last_hover_sub or sel_count != _last_sel_count or sel_first != _last_sel_first:
 			_last_hover_country = hc
 			_last_hover_sub = hs
-			_last_selected_sig = sel_sig
+			_last_sel_count = sel_count
+			_last_sel_first = sel_first
 			_colors_dirty = true
 			_highlights_dirty = true
 
-		if not _map_2d.active_flashes.is_empty():
-			_colors_dirty = true
+		if not _map_2d.active_flashes.is_empty() or not _prev_flash_codes.is_empty():
+			_flash_only_dirty = true
 
-	rebuild_if_needed()
+	if _geometry_dirty or _colors_dirty or _flash_only_dirty or _highlights_dirty:
+		rebuild_if_needed()
 
 func _build_all_country_geometry() -> void:
 	_country_palette_ids.clear()
@@ -309,7 +324,6 @@ func _build_all_country_geometry() -> void:
 
 	var b_verts := PackedVector3Array()
 	var b_normals := PackedVector3Array()
-	var b_tangents := PackedFloat32Array()
 	var b_cols := PackedColorArray()
 	var b_uvs := PackedVector2Array()
 	var b_indices := PackedInt32Array()
@@ -321,6 +335,7 @@ func _build_all_country_geometry() -> void:
 		next_pid += 1
 		_country_palette_ids[code] = pid
 		var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
+		var vmap: Dictionary = {} # Vector2i -> vertex index for shared-vertex indexing per country
 
 		for raw_poly: PackedVector2Array in c_data.get("polygons", []):
 			if raw_poly.size() < 3:
@@ -334,11 +349,11 @@ func _build_all_country_geometry() -> void:
 					for op: PackedVector2Array in offset_polys:
 						var o_tris := Geometry2D.triangulate_polygon(op)
 						if not o_tris.is_empty():
-							_append_spherical_triangles(op, o_tris, pal_u, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+							_append_spherical_triangles(op, o_tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
 				else:
-					_append_spherical_triangles(poly, tris, pal_u, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+					_append_spherical_triangles(poly, tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
 
-				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, b_verts, b_normals, b_tangents, b_cols, b_uvs, b_indices)
+				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, null, b_verts, b_normals, b_cols, b_uvs, b_indices)
 
 	var land_mesh := ArrayMesh.new()
 	if not land_indices.is_empty():
@@ -352,8 +367,7 @@ func _build_all_country_geometry() -> void:
 		land_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_land_mi.mesh = land_mesh
 
-	var b_mesh := _pack_border_mesh(b_verts, b_normals, b_tangents, b_cols, b_uvs, b_indices)
-	_country_borders_mi.mesh = b_mesh
+	_country_borders_mi.mesh = _pack_border_mesh(b_verts, b_normals, b_cols, b_uvs, b_indices)
 
 	if _map_2d and bool(_map_2d.get("show_subdivisions")):
 		_ensure_subnational_built()
@@ -366,10 +380,10 @@ func _ensure_subnational_built() -> void:
 
 	var s_verts := PackedVector3Array()
 	var s_normals := PackedVector3Array()
-	var s_tangents := PackedFloat32Array()
 	var s_cols := PackedColorArray()
 	var s_uvs := PackedVector2Array()
 	var s_indices := PackedInt32Array()
+	var edge_seen: Dictionary = {} # Symmetrical deduplication of shared subnational seam edges
 
 	for code: String in GameState.subnational_regions.keys():
 		var r_data: Dictionary = GameState.subnational_regions[code]
@@ -378,141 +392,201 @@ func _ensure_subnational_built() -> void:
 				continue
 			for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
 				if poly.size() >= 3:
-					_append_spherical_border_loop(poly, R_SUB_BORDER, 0.5, s_verts, s_normals, s_tangents, s_cols, s_uvs, s_indices)
+					_append_spherical_border_loop(poly, R_SUB_BORDER, 0.5, edge_seen, s_verts, s_normals, s_cols, s_uvs, s_indices)
 
-	_sub_borders_mi.mesh = _pack_border_mesh(s_verts, s_normals, s_tangents, s_cols, s_uvs, s_indices)
+	_sub_borders_mi.mesh = _pack_border_mesh(s_verts, s_normals, s_cols, s_uvs, s_indices)
 
-func _pack_border_mesh(verts: PackedVector3Array, normals: PackedVector3Array, tangents: PackedFloat32Array, cols: PackedColorArray, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
+func _pack_border_mesh(verts: PackedVector3Array, normals: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if not indices.is_empty():
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
-		arrays[Mesh.ARRAY_TANGENT] = tangents
 		arrays[Mesh.ARRAY_COLOR] = cols
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_INDEX] = indices
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-func _append_spherical_triangles(poly: PackedVector2Array, tris: PackedInt32Array, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+func _get_or_emit_land_vertex(pt: Vector2, uv_pt: Vector2, vmap: Dictionary, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array) -> int:
+	var key := Vector2i(roundi(pt.x * 10000.0), roundi(pt.y * 10000.0))
+	if vmap.has(key):
+		return vmap[key]
+	var lon_r := pt.x * 0.017453292519943295
+	var lat_r := pt.y * 0.017453292519943295
+	var cos_lat := cos(lat_r)
+	var n := Vector3(-cos_lat * sin(lon_r), sin(lat_r), -cos_lat * cos(lon_r))
+	var idx := out_verts.size()
+	out_verts.append(n * R_LAND)
+	out_normals.append(n)
+	out_uvs.append(uv_pt)
+	out_uv2s.append(Vector2((pt.x + 180.0) * 0.002777777777777778, (90.0 - pt.y) * 0.005555555555555556))
+	vmap[key] = idx
+	return idx
+
+func _append_spherical_triangles(poly: PackedVector2Array, tris: PackedInt32Array, pal_u: float, vmap: Dictionary, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
 	var uv_pt := Vector2(pal_u, 0.5)
 	for i in range(0, tris.size(), 3):
 		var a := poly[tris[i]]
 		var b := poly[tris[i + 1]]
 		var c := poly[tris[i + 2]]
-		_emit_subdivided_tri(a, b, c, 0, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+		_emit_subdivided_tri(a, b, c, 0, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
 
-func _emit_subdivided_tri(a: Vector2, b: Vector2, c: Vector2, depth: int, uv_pt: Vector2, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+static func _edge_needs_split(p0: Vector2, p1: Vector2) -> bool:
+	return maxf(absf(p1.x - p0.x), absf(p1.y - p0.y)) > MAX_TRI_EDGE_DEG
+
+func _emit_subdivided_tri(a: Vector2, b: Vector2, c: Vector2, depth: int, uv_pt: Vector2, vmap: Dictionary, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_uvs: PackedVector2Array, out_uv2s: PackedVector2Array, out_indices: PackedInt32Array) -> void:
 	if depth < MAX_TRI_SUBDIV_DEPTH:
-		var max_span := maxf(
-			maxf(maxf(absf(a.x - b.x), absf(a.y - b.y)), maxf(absf(b.x - c.x), absf(b.y - c.y))),
-			maxf(absf(c.x - a.x), absf(c.y - a.y))
-		)
-		if max_span > MAX_TRI_EDGE_DEG:
-			var ab := (a + b) * 0.5
-			var bc := (b + c) * 0.5
-			var ca := (c + a) * 0.5
-			_emit_subdivided_tri(a, ab, ca, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
-			_emit_subdivided_tri(ab, b, bc, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
-			_emit_subdivided_tri(ca, bc, c, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
-			_emit_subdivided_tri(ab, bc, ca, depth + 1, uv_pt, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+		var s_ab := maxf(absf(b.x - a.x), absf(b.y - a.y)) > MAX_TRI_EDGE_DEG
+		var s_bc := maxf(absf(c.x - b.x), absf(c.y - b.y)) > MAX_TRI_EDGE_DEG
+		var s_ca := maxf(absf(a.x - c.x), absf(a.y - c.y)) > MAX_TRI_EDGE_DEG
+		var count := int(s_ab) + int(s_bc) + int(s_ca)
+		if count == 3:
+			var mab := (a + b) * 0.5
+			var mbc := (b + c) * 0.5
+			var mca := (c + a) * 0.5
+			_emit_subdivided_tri(a, mab, mca, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(mab, b, mbc, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(mca, mbc, c, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(mab, mbc, mca, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			return
+		elif count == 2:
+			var p0 := a; var p1 := b; var p2 := c
+			if not s_ca:
+				p0 = b; p1 = c; p2 = a
+			elif not s_ab:
+				p0 = c; p1 = a; p2 = b
+			var m01 := (p0 + p1) * 0.5
+			var m20 := (p2 + p0) * 0.5
+			_emit_subdivided_tri(p0, m01, m20, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			if m01.distance_squared_to(p2) <= m20.distance_squared_to(p1):
+				_emit_subdivided_tri(m01, p1, p2, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+				_emit_subdivided_tri(m01, p2, m20, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			else:
+				_emit_subdivided_tri(m01, p1, m20, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+				_emit_subdivided_tri(m20, p1, p2, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			return
+		elif count == 1:
+			var p0 := a; var p1 := b; var p2 := c
+			if s_bc:
+				p0 = b; p1 = c; p2 = a
+			elif s_ca:
+				p0 = c; p1 = a; p2 = b
+			var m01 := (p0 + p1) * 0.5
+			_emit_subdivided_tri(p0, m01, p2, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
+			_emit_subdivided_tri(m01, p1, p2, depth + 1, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s, out_indices)
 			return
 
-	var va := lon_lat_to_sphere(a.x, a.y, R_LAND)
-	var vb := lon_lat_to_sphere(b.x, b.y, R_LAND)
-	var vc := lon_lat_to_sphere(c.x, c.y, R_LAND)
+	var ia := _get_or_emit_land_vertex(a, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s)
+	var ib := _get_or_emit_land_vertex(b, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s)
+	var ic := _get_or_emit_land_vertex(c, uv_pt, vmap, out_verts, out_normals, out_uvs, out_uv2s)
+	if ia == ib or ib == ic or ic == ia:
+		return
 
-	var na := va / R_LAND
-	var nb := vb / R_LAND
-	var nc := vc / R_LAND
-
+	var va := out_verts[ia]
+	var vb := out_verts[ib]
+	var vc := out_verts[ic]
 	var face_n := (vb - va).cross(vc - va)
-	var radial := va + vb + vc
-	# Enforce consistent outward winding matching cull_back (CW in Godot FrontFace/CCW outward)
-	if face_n.dot(radial) > 0.0:
-		var tmp_v := vb
-		vb = vc
-		vc = tmp_v
-		var tmp_n := nb
-		nb = nc
-		nc = tmp_n
-		var tmp_ll := b
-		b = c
-		c = tmp_ll
+	if face_n.dot(va + vb + vc) > 0.0:
+		out_indices.append(ia)
+		out_indices.append(ic)
+		out_indices.append(ib)
+	else:
+		out_indices.append(ia)
+		out_indices.append(ib)
+		out_indices.append(ic)
 
-	var base := out_verts.size()
-	out_verts.append(va)
-	out_verts.append(vb)
-	out_verts.append(vc)
-	out_normals.append(na)
-	out_normals.append(nb)
-	out_normals.append(nc)
-	out_uvs.append(uv_pt)
-	out_uvs.append(uv_pt)
-	out_uvs.append(uv_pt)
-	out_uv2s.append(Vector2((a.x + 180.0) / 360.0, (90.0 - a.y) / 180.0))
-	out_uv2s.append(Vector2((b.x + 180.0) / 360.0, (90.0 - b.y) / 180.0))
-	out_uv2s.append(Vector2((c.x + 180.0) / 360.0, (90.0 - c.y) / 180.0))
-	out_indices.append(base)
-	out_indices.append(base + 1)
-	out_indices.append(base + 2)
-
-func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_tangents: PackedFloat32Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_u: float, edge_seen, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
 	var n_pts := poly.size()
-	for i in range(n_pts):
-		var a := poly[i]
-		var b := poly[(i + 1) % n_pts]
+	if n_pts < 3:
+		return
+
+	# Coalesce sub-3km micro-segments so dense shorelines emit ~2x fewer border quads
+	var simp := PackedVector2Array()
+	simp.append(poly[0])
+	var last_kept := poly[0]
+	for i in range(1, n_pts):
+		var pt := poly[i]
+		if pt.distance_squared_to(last_kept) >= MIN_BORDER_STEP_DEG_SQ:
+			simp.append(pt)
+			last_kept = pt
+	if simp.size() < 3:
+		simp = poly
+
+	var s_count := simp.size()
+	for i in range(s_count):
+		var a := simp[i]
+		var b := simp[(i + 1) % s_count]
 		var dlon := absf(b.x - a.x)
 		var dlat := absf(b.y - a.y)
 		if dlon > 180.0 or (dlon < 0.0001 and dlat < 0.0001):
 			continue
-		var seg_span := maxf(dlon, dlat)
-		var steps := maxi(1, int(ceilf(seg_span / MAX_SEG_DEG)))
-		var inv_steps := 1.0 / float(steps)
-		for s in range(steps):
-			var p0 := a.lerp(b, float(s) * inv_steps)
-			var p1 := a.lerp(b, float(s + 1) * inv_steps)
-			_emit_spherical_segment_quad(p0, p1, radius, pal_u, out_verts, out_normals, out_tangents, out_cols, out_uvs, out_indices)
 
-func _emit_spherical_segment_quad(a: Vector2, b: Vector2, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_tangents: PackedFloat32Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
-	var va := lon_lat_to_sphere(a.x, a.y, radius)
-	var vb := lon_lat_to_sphere(b.x, b.y, radius)
+		if edge_seen != null:
+			var ka := ((roundi(a.x * 5000.0) + 2000000) << 24) | (roundi(a.y * 5000.0) + 1000000)
+			var kb := ((roundi(b.x * 5000.0) + 2000000) << 24) | (roundi(b.y * 5000.0) + 1000000)
+			var ekey := Vector2i(mini(ka, kb), maxi(ka, kb))
+			if edge_seen.has(ekey):
+				continue
+			edge_seen[ekey] = true
+
+		var seg_span := maxf(dlon, dlat)
+		if seg_span <= MAX_SEG_DEG:
+			_emit_spherical_segment_quad(a, b, radius, pal_u, out_verts, out_normals, out_cols, out_uvs, out_indices)
+		else:
+			var steps := int(ceilf(seg_span / MAX_SEG_DEG))
+			var inv_steps := 1.0 / float(steps)
+			var prev := a
+			for s in range(1, steps + 1):
+				var nxt := b if s == steps else a.lerp(b, float(s) * inv_steps)
+				_emit_spherical_segment_quad(prev, nxt, radius, pal_u, out_verts, out_normals, out_cols, out_uvs, out_indices)
+				prev = nxt
+
+func _emit_spherical_segment_quad(a: Vector2, b: Vector2, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+	const D2R: float = 0.017453292519943295
+	var alon := a.x * D2R
+	var alat := a.y * D2R
+	var cal := cos(alat)
+	var na := Vector3(-cal * sin(alon), sin(alat), -cal * cos(alon))
+
+	var blon := b.x * D2R
+	var blat := b.y * D2R
+	var cbl := cos(blat)
+	var nb := Vector3(-cbl * sin(blon), sin(blat), -cbl * cos(blon))
+
+	var va := na * radius
+	var vb := nb * radius
 	var chord := vb - va
 	var chord_len_sq := chord.length_squared()
-	if chord_len_sq < 1e-11:
+	if chord_len_sq < 1e-10:
 		return
 
 	var dir_t := chord / sqrt(chord_len_sq)
-	var na := va / radius
-	var nb := vb / radius
 	var mid_n := (na + nb).normalized()
 	var side_s := dir_t.cross(mid_n)
-	if side_s.length_squared() < 1e-8:
+	var side_len_sq := side_s.length_squared()
+	if side_len_sq < 1e-8:
 		return
-	side_s = side_s.normalized()
+	side_s = side_s / sqrt(side_len_sq)
 
-	var col_start := Color(dir_t.x * 0.5 + 0.5, dir_t.y * 0.5 + 0.5, dir_t.z * 0.5 + 0.5, 0.0)
-	var col_end := Color(dir_t.x * 0.5 + 0.5, dir_t.y * 0.5 + 0.5, dir_t.z * 0.5 + 0.5, 1.0)
+	var r := dir_t.x * 0.5 + 0.5
+	var g := dir_t.y * 0.5 + 0.5
+	var b_col := dir_t.z * 0.5 + 0.5
+	var col_start := Color(r, g, b_col, 0.0)
+	var col_end := Color(r, g, b_col, 1.0)
 
 	var base := out_verts.size()
-	# 4 corners: (a, side=0), (a, side=1), (b, side=1), (b, side=0)
 	out_verts.append(va)
 	out_verts.append(va)
 	out_verts.append(vb)
 	out_verts.append(vb)
 
-	out_normals.append(na)
-	out_normals.append(na)
-	out_normals.append(nb)
-	out_normals.append(nb)
-
-	for _k in range(4):
-		out_tangents.append(side_s.x)
-		out_tangents.append(side_s.y)
-		out_tangents.append(side_s.z)
-		out_tangents.append(1.0)
+	# Pack side_s in NORMAL so vertex() expands without requiring ARRAY_TANGENT
+	out_normals.append(side_s)
+	out_normals.append(side_s)
+	out_normals.append(side_s)
+	out_normals.append(side_s)
 
 	out_cols.append(col_start)
 	out_cols.append(col_start)
@@ -524,14 +598,7 @@ func _emit_spherical_segment_quad(a: Vector2, b: Vector2, radius: float, pal_u: 
 	out_uvs.append(Vector2(pal_u, 1.0))
 	out_uvs.append(Vector2(pal_u, 0.0))
 
-	# Side_s = dir_t x mid_n -> outward normal checks (vb - va) x (side_s) == dir_t x (dir_t x mid_n) = -mid_n;
-	# ensure outward-facing winding: (v1 - v0) points +side_s, (v3 - v0) points +dir_t.
-	# (side_s x dir_t) = (dir_t x mid_n) x dir_t = +mid_n -> CW/CCW check:
-	# Godot FrontFace CCW outward uses indices (0, 3, 2, 0, 2, 1) when normal = (v1 - v0) x (v2 - v0) vs opposite.
-	var tri_n := side_s.cross(dir_t)
-	if tri_n.dot(mid_n) > 0.0:
-		# (v0, v3, v2): (v3-v0)=dir_t, (v2-v0)=dir_t+side_s -> dir_t x side_s = -mid_n
-		# (v0, v1, v2): (v1-v0)=side_s, (v2-v0)=side_s+dir_t -> side_s x dir_t = +mid_n; Godot outward CW = reversed!
+	if side_s.cross(dir_t).dot(mid_n) > 0.0:
 		out_indices.append(base)
 		out_indices.append(base + 3)
 		out_indices.append(base + 2)
@@ -558,11 +625,12 @@ func _refresh_palette() -> void:
 			visible_dict = _game_rules.get_visible_countries(MultiplayerManager.local_faction)
 			use_fow = true
 
-	var hovered_c: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
-	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+	var hovered_c: String = _map_2d.hovered_country_id if _map_2d else ""
+	var selected_arr: Array = _map_2d.selected_countries_ids if _map_2d else []
 	var flashes: Dictionary = _map_2d.active_flashes if _map_2d else {}
 	var fog_tint := Color(0.05, 0.07, 0.12)
 
+	_prev_flash_codes.clear()
 	for code: String in _country_palette_ids.keys():
 		if not GameState.countries.has(code):
 			continue
@@ -570,36 +638,58 @@ func _refresh_palette() -> void:
 		var c_data: Dictionary = GameState.countries[code]
 		var faction_id: String = c_data["owner"]
 		var faction: Dictionary = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
-		var col: Color = faction["color"]
+		var base_col: Color = faction["color"]
 
-		var is_revealed := (not use_fow) or visible_dict.has(code)
-		if not is_revealed:
-			col = col.lerp(fog_tint, 0.62)
+		if use_fow and not visible_dict.has(code):
+			base_col = base_col.lerp(fog_tint, 0.62)
 		if selected_arr.has(code):
-			col = col.lightened(0.28)
+			base_col = base_col.lightened(0.28)
 		elif code == hovered_c:
-			col = col.lightened(0.14)
+			base_col = base_col.lightened(0.14)
 
+		_base_colors[pid] = base_col
+		var col := base_col
 		if flashes.has(code):
 			var fl: Dictionary = flashes[code]
 			var a: float = clampf(fl["timer"] / maxf(0.01, fl["max_duration"]), 0.0, 1.0)
-			col = col.lerp(fl["color"], a * 0.6)
+			col = base_col.lerp(fl["color"], a * 0.6)
+			_prev_flash_codes.append(code)
 
 		_palette_image.set_pixel(pid, 0, col)
 
 	_palette_tex.update(_palette_image)
 
+func _refresh_flashes_only() -> void:
+	if not _palette_image or not _palette_tex or not _map_2d:
+		return
+	var flashes: Dictionary = _map_2d.active_flashes
+	for code in _prev_flash_codes:
+		if not flashes.has(code) and _country_palette_ids.has(code):
+			var pid: int = _country_palette_ids[code]
+			_palette_image.set_pixel(pid, 0, _base_colors[pid])
+
+	_prev_flash_codes.clear()
+	for code in flashes.keys():
+		if _country_palette_ids.has(code):
+			var pid: int = _country_palette_ids[code]
+			var fl: Dictionary = flashes[code]
+			var a: float = clampf(fl["timer"] / maxf(0.01, fl["max_duration"]), 0.0, 1.0)
+			_palette_image.set_pixel(pid, 0, _base_colors[pid].lerp(fl["color"], a * 0.6))
+			_prev_flash_codes.append(code)
+
+	_palette_tex.update(_palette_image)
+
 func _sync_highlights() -> void:
-	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
-	var hs: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else ""
+	var show_sub := _map_2d != null and _map_2d.show_subdivisions
+	var hs: String = _map_2d.hovered_subnational_id if _map_2d else ""
 	if show_sub and hs != "" and GameState.subnational_regions.has(hs):
 		_hover_sub_mi.mesh = _get_or_build_sub_outline(hs)
 		_hover_sub_mi.visible = _hover_sub_mi.mesh != null
 	else:
 		_hover_sub_mi.visible = false
 
-	var hc: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
-	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+	var hc: String = _map_2d.hovered_country_id if _map_2d else ""
+	var selected_arr: Array = _map_2d.selected_countries_ids if _map_2d else []
 	if hc != "" and GameState.countries.has(hc) and not selected_arr.has(hc):
 		_hover_border_mi.mesh = _get_or_build_country_outline(hc)
 		_hover_border_mi.visible = _hover_border_mi.mesh != null
@@ -647,7 +737,6 @@ func _get_or_build_sub_outline(code: String) -> ArrayMesh:
 func _build_single_outline_mesh(polys: Array, code: String, radius: float) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var tangents := PackedFloat32Array()
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
@@ -656,8 +745,8 @@ func _build_single_outline_mesh(polys: Array, code: String, radius: float) -> Ar
 			continue
 		for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
 			if poly.size() >= 3:
-				_append_spherical_border_loop(poly, radius, 0.5, verts, normals, tangents, cols, uvs, indices)
-	return _pack_border_mesh(verts, normals, tangents, cols, uvs, indices)
+				_append_spherical_border_loop(poly, radius, 0.5, null, verts, normals, cols, uvs, indices)
+	return _pack_border_mesh(verts, normals, cols, uvs, indices)
 
 func _split_at_meridian(poly: PackedVector2Array, code: String) -> Array:
 	var has_wrap := false

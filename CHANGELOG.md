@@ -2,6 +2,12 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.28] - 2026-12-05
+
+### Fixed
+- **Spherical T-Junction Cracks Elimination** ([globe_vector_map.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/globe_vector_map.gd)):
+  - Replaced uniform 4-way per-triangle subdivision with deterministic **canonical edge-only subdivision** (`_edge_needs_split()` per edge midpoint, `MAX_TRI_EDGE_DEG = 1.6°`, `MAX_TRI_SUBDIV_DEPTH = 8`) in `_emit_subdivided_tri()`, ensuring adjacent triangles of different spans always share exact midpoints along every interior edge with zero spherical T-junction gaps across Italy, France, Switzerland, Croatia, and other detailed countries.
+
 ## [2.0.0-alpha.27] - 2026-12-05
 
 ### Changed
@@ -40,7 +46,7 @@ All notable changes to the **Strategic World Conquest** project will be document
   - Replaced the blocky skybox shader with a spherical multi-octave deep-space `Starfield` shader featuring circular anti-aliased spectral stars, smooth twinkling, a tilted Milky Way dust nebula aligned with `UITheme` deep-navy hues, and a configured `WorldEnvironment`.
   - Upgraded the atmosphere into an analytic outer halo (`AtmosphereGlow`, `radius = 1.085`, `cull_front`, `blend_add`) with zero hard outer edges plus surface Rayleigh limb scattering, twilight terminator tinting, and deep-ocean depth shading inside `globe_shader`.
   - Increased 3D `Label3D` raster resolution (`CountryLabels`: `font_size = 32`, `pixel_size = 0.00055`; `FloatingLabels`: `font_size = 36`, `pixel_size = 0.00085`) and aligned label tints/outlines with `UITheme`.
-  - Replaced the previous screen-space projected `_GlobeCapitalsOverlay` with 3D world-locked `CapitalDots` (`MultiMeshInstance3D` batch on `globe_mesh`) and high-DPI `CapitalLabels` (`Label3D` at `font_size = 28`, `pixel_size = 0.00042`, `outline_size = 8`) anchored directly onto `globe_mesh` so capitals stay locked to exact coordinates during camera movement and hide automatically during 2D/3D transitions, alongside high-DPI `CountryLabels` / `FloatingLabels` (`UITheme` colors/outlines) and `UITheme` pills in `Map2D` and `VectorMap2D`.
+  - Replaced the previous screen-space projected `_GlobeCapitalsOverlay` with 3D world-locked `CapitalDots` (`MultiMeshInstance3D` batch on `globe_mesh`, `TRANSPARENCY_ALPHA`, `no_depth_test = true`, `render_priority = 12`, `sorting_offset = 10.0`) and high-DPI `CapitalLabels` (`Label3D` at `font_size = 28`, `pixel_size = 0.00042`, `outline_size = 8`, `no_depth_test = true`, `render_priority = 14`, `sorting_offset = 11.0`) anchored directly onto `globe_mesh` so capitals render above region highlights, stay locked to exact coordinates during camera movement, and hide automatically during 2D/3D transitions, alongside high-DPI `CountryLabels` / `FloatingLabels` (`UITheme` colors/outlines) and `UITheme` pills in `Map2D` and `VectorMap2D`.
 
 ### Changed
 - **GPU-Batched 2D Vector Plan Renderer & Lazy Subnational Build** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd)):
