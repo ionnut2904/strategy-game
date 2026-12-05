@@ -427,6 +427,13 @@ func validate_multi_attack(source_codes: Array, target_code: String) -> String:
 				
 	return ""
 
+func _deduct_source_troops(src_code: String, force: int) -> void:
+	var source = GameState.countries[src_code]
+	source["army_strength"] -= force
+	var owner: String = source["owner"]
+	if owner != "neutral" and GameState.faction_troop_counts.has(owner):
+		GameState.faction_troop_counts[owner] = max(0, GameState.faction_troop_counts[owner] - force)
+
 # Starts an overtime operation
 func start_multi_operation(source_codes: Array, target_code: String) -> Dictionary:
 	var target = GameState.countries[target_code]
@@ -441,7 +448,7 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 		for src_code in source_codes:
 			var source = GameState.countries[src_code]
 			var force = int(source["army_strength"] * ATTACK_FORCE_RATIO)
-			source["army_strength"] -= force
+			_deduct_source_troops(src_code, force)
 			set_cooldown(src_code, ATTACK_COOLDOWN)
 			
 			total_force += force
@@ -503,7 +510,7 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 			for src_code in direct_sources:
 				var source = GameState.countries[src_code]
 				var force = int(source["army_strength"] * ATTACK_FORCE_RATIO)
-				source["army_strength"] -= force
+				_deduct_source_troops(src_code, force)
 				set_cooldown(src_code, ATTACK_COOLDOWN)
 				
 				total_force += force
@@ -530,7 +537,7 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 				if best_dir != "":
 					var source = GameState.countries[ind_code]
 					var force = int(source["army_strength"] * ATTACK_FORCE_RATIO)
-					source["army_strength"] -= force
+					_deduct_source_troops(ind_code, force)
 					set_cooldown(ind_code, ATTACK_COOLDOWN)
 					
 					total_force += force
@@ -585,7 +592,7 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 				if best_dir != "":
 					var source = GameState.countries[ind_code]
 					var force = int(source["army_strength"] * ATTACK_FORCE_RATIO)
-					source["army_strength"] -= force
+					_deduct_source_troops(ind_code, force)
 					set_cooldown(ind_code, ATTACK_COOLDOWN)
 					
 					var path = [ind_code, best_dir]
@@ -617,7 +624,7 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 			for src_code in direct_sources:
 				var source = GameState.countries[src_code]
 				var force = int(source["army_strength"] * ATTACK_FORCE_RATIO)
-				source["army_strength"] -= force
+				_deduct_source_troops(src_code, force)
 				set_cooldown(src_code, ATTACK_COOLDOWN)
 				
 				total_force += force
@@ -726,7 +733,7 @@ func is_interior_province(code: String, faction_owner: String) -> bool:
 	if neighbors.is_empty():
 		return false
 	for n_code in neighbors:
-		if GameState.countries[n_code]["owner"] != faction_owner:
+		if GameState.countries.has(n_code) and GameState.countries[n_code]["owner"] != faction_owner:
 			return false
 	return true
 
@@ -741,7 +748,7 @@ func find_best_reinforce_target(source_code: String, faction_owner: String) -> S
 	
 	var valid_candidates = []
 	for n_code in neighbors:
-		if GameState.countries[n_code]["army_strength"] < 200:
+		if GameState.countries.has(n_code) and GameState.countries[n_code]["army_strength"] < 200:
 			valid_candidates.append(n_code)
 			
 	if valid_candidates.is_empty():
@@ -778,12 +785,14 @@ func get_graph_distance_to_enemy(start_code: String, faction_owner: String) -> i
 		var curr_code = current["code"]
 		var curr_dist = current["dist"]
 		
+		if not GameState.countries.has(curr_code):
+			continue
 		if GameState.countries[curr_code]["owner"] != faction_owner:
 			return curr_dist
 			
 		var neighbors = get_neighbors(curr_code)
 		for n_code in neighbors:
-			if not visited.has(n_code):
+			if GameState.countries.has(n_code) and not visited.has(n_code):
 				visited[n_code] = true
 				queue.append({"code": n_code, "dist": curr_dist + 1})
 				

@@ -59,6 +59,7 @@ var _floating_pool_cursor: int = 0
 var _defer_leaderboard_update: bool = false
 var _leaderboard_dirty: bool = false
 var vector_map_2d: VectorMap2D = null
+var _plan_transition_tween: Tween = null
 
 func _ready():
 	# Setup atmospheric glow, starfield background, and globe night shader
@@ -907,6 +908,7 @@ func claim_starting_country(code: String):
 			GameState.FACTIONS[ai]["name"] = ai_country["name"]
 			
 	GameState.update_faction_incomes()
+	GameRules.invalidate_vision_cache()
 	update_all_country_labels()
 	update_troop_labels_mode()
 			
@@ -952,8 +954,8 @@ func check_win_conditions():
 
 # UI Control functions
 func show_menu():
-	if is_2d_plan_active():
-		exit_2d_plan_mode(Vector2(0.0, 20.0), false)
+	if vector_map_2d and vector_map_2d.is_active:
+		exit_2d_plan_mode(Vector2(0.0, 20.0), false, true)
 	GameState.current_phase = "menu"
 	main_menu.show()
 	hud.hide()
@@ -979,6 +981,8 @@ func start_selection_phase():
 	for code in GameState.countries.keys():
 		GameState.countries[code]["owner"] = "neutral"
 		GameState.countries[code]["army_strength"] = randi_range(5, 20)
+	GameState.update_faction_incomes()
+	_sync_split_map_cleanup()
 	update_all_country_labels()
 	update_troop_labels_mode()
 	
@@ -1015,7 +1019,76 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func is_2d_plan_active() -> bool:
-	return vector_map_2d != null and vector_map_2d.is_active
+	return vector_map_2d != null and vector_map_2d.is_active and not vector_map_2d._transitioning_out
+
+func _kill_plan_transition_tween() -> void:
+	if _plan_transition_tween != null and _plan_transition_tween.is_valid():
+		_plan_transition_tween.kill()
+	_plan_transition_tween = null
+
+func _get_zoom_sync_k(lat_deg: float) -> float:
+	if not camera_controller or not camera_controller.camera:
+		return 0.14
+	var fov_rad: float = deg_to_rad(camera_controller.camera.fov)
+	var tan_half := tan(fov_rad * 0.5)
+	var vp_h := maxf(240.0, get_viewport().get_visible_rect().size.y)
+	var cos_lat := maxf(0.20, cos(deg_to_rad(lat_deg)))
+	return (vp_h * cos_lat) / (VectorMap2D.WORLD_SCALE * 2.0 * tan_half * (180.0 / PI))
+
+func _3d_dist_to_2d_zoom(dist_3d: float, lat_deg: float) -> float:
+	var k := _get_zoom_sync_k(lat_deg)
+	return clampf(k / maxf(0.05, dist_3d - 1.0), VectorMap2D.MIN_ZOOM, VectorMap2D.MAX_ZOOM)
+
+func _2d_zoom_to_3d_dist(zoom_2d: float, lat_deg: float) -> float:
+	var k := _get_zoom_sync_k(lat_deg)
+	return clampf(1.0 + k / maxf(0.03, zoom_2d), camera_controller.min_zoom, camera_controller.max_zoom)
+
+func _set_3d_world_active(active: bool) -> void:
+	var p_mode := Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	if map_viewport:
+		map_viewport.process_mode = p_mode
+		if not active:
+			map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if map_2d and map_2d.overlay_viewport:
+		map_2d.overlay_viewport.process_mode = p_mode
+		if not active:
+			map_2d.overlay_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var labels_container: Node = globe_mesh.get_node_or_null("CountryLabels")
+	if labels_container:
+		labels_container.process_mode = p_mode
+	set_country_labels_visible(active)
+	var float_container: Node = globe_mesh.get_node_or_null("FloatingLabels")
+	if float_container:
+		float_container.process_mode = p_mode
+		float_container.visible = active
+	globe_mesh.process_mode = p_mode
+	globe_mesh.visible = active
+	var dir_light := get_node_or_null("DirectionalLight3D")
+	if dir_light:
+		dir_light.process_mode = p_mode
+		dir_light.visible = active
+	if _atmosphere_node:
+		_atmosphere_node.process_mode = p_mode
+		_atmosphere_node.visible = active
+	if _starfield_node:
+		_starfield_node.process_mode = p_mode
+		_starfield_node.visible = active
+	click_area.process_mode = p_mode
+	click_area.input_ray_pickable = active
+	camera_controller.process_mode = p_mode
+	camera_controller.set_process_unhandled_input(active)
+	camera_controller.set_process(active)
+	if active and camera_controller.camera:
+		camera_controller.camera.make_current()
+	elif camera_controller.camera:
+		camera_controller.camera.current = false
+	if map_2d:
+		if active:
+			map_2d.trigger_redraw()
+			map_2d.queue_highlight_redraw()
+			map_2d.set_process(not GameRules.active_operations.is_empty())
+		else:
+			map_2d.set_process(false)
 
 func toggle_2d_plan_mode() -> void:
 	if is_2d_plan_active():
@@ -1023,118 +1096,99 @@ func toggle_2d_plan_mode() -> void:
 	else:
 		var center_ll := _get_3d_camera_lon_lat()
 		var cam_z: float = camera_controller.camera.position.z
-		var target_2d_zoom := clampf(1.4 / maxf(0.25, cam_z - 0.9), 0.25, 2.2)
-		enter_2d_plan_mode(center_ll, target_2d_zoom, target_2d_zoom * 0.85)
+		var match_zoom := _3d_dist_to_2d_zoom(cam_z, center_ll.y)
+		enter_2d_plan_mode(center_ll, match_zoom, match_zoom, VectorMap2D.MIN_ZOOM + 0.008)
 
-func enter_2d_plan_mode(center_lon_lat: Vector2, target_2d_zoom: float = 1.6, start_zoom: float = -1.0) -> void:
+func enter_2d_plan_mode(center_lon_lat: Vector2, target_2d_zoom: float = -1.0, start_zoom: float = -1.0, handoff_zoom: float = VectorMap2D.MIN_ZOOM + 0.008, cursor_screen_pos: Vector2 = Vector2(-1.0, -1.0)) -> void:
 	if not vector_map_2d or GameState.current_phase == "menu":
 		return
+	var was_fading := vector_map_2d.is_active
+	var start_alpha := vector_map_2d.modulate.a if was_fading else 0.0
+	_kill_plan_transition_tween()
+
 	camera_controller.dragging_camera = false
 	camera_controller.set_process_unhandled_input(false)
 	camera_controller.set_process(false)
-	camera_controller.process_mode = Node.PROCESS_MODE_DISABLED
-	if camera_controller.camera:
-		camera_controller.camera.current = false
 	click_area.input_ray_pickable = false
-	click_area.process_mode = Node.PROCESS_MODE_DISABLED
-	globe_mesh.visible = false
-	globe_mesh.process_mode = Node.PROCESS_MODE_DISABLED
-	var dir_light := get_node_or_null("DirectionalLight3D")
-	if dir_light:
-		dir_light.visible = false
-		dir_light.process_mode = Node.PROCESS_MODE_DISABLED
-	if _atmosphere_node:
-		_atmosphere_node.visible = false
-		_atmosphere_node.process_mode = Node.PROCESS_MODE_DISABLED
-	if _starfield_node:
-		_starfield_node.visible = false
-		_starfield_node.process_mode = Node.PROCESS_MODE_DISABLED
-	set_country_labels_visible(false)
-	var labels_container := globe_mesh.get_node_or_null("CountryLabels")
-	if labels_container:
-		labels_container.process_mode = Node.PROCESS_MODE_DISABLED
-	var float_container := globe_mesh.get_node_or_null("FloatingLabels")
-	if float_container:
-		float_container.visible = false
-		float_container.process_mode = Node.PROCESS_MODE_DISABLED
 
-	# Pause 8K/4K 3D globe SubViewports completely while in 2D Vector Plan Mode
-	if map_2d:
-		map_2d.set_process(false)
-		if map_2d.overlay_viewport:
-			map_2d.overlay_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-			map_2d.overlay_viewport.process_mode = Node.PROCESS_MODE_DISABLED
-	if map_viewport:
-		map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		map_viewport.process_mode = Node.PROCESS_MODE_DISABLED
+	var cam_z: float = camera_controller.camera.position.z
+	var resolved_start := start_zoom if start_zoom > 0.0 else _3d_dist_to_2d_zoom(cam_z, center_lon_lat.y)
+	var resolved_target := target_2d_zoom if target_2d_zoom > 0.0 else resolved_start
 
-	vector_map_2d.enter_mode(center_lon_lat, target_2d_zoom, start_zoom)
+	vector_map_2d.enter_mode(center_lon_lat, resolved_target, resolved_start, handoff_zoom, cursor_screen_pos)
+	vector_map_2d.set_transition_alpha(start_alpha)
+
+	_plan_transition_tween = create_tween()
+	_plan_transition_tween.set_trans(Tween.TRANS_CUBIC)
+	_plan_transition_tween.set_ease(Tween.EASE_OUT)
+	_plan_transition_tween.tween_method(vector_map_2d.set_transition_alpha, start_alpha, 1.0, 0.20)
+	_plan_transition_tween.finished.connect(func():
+		_plan_transition_tween = null
+		if is_2d_plan_active():
+			vector_map_2d.set_transition_alpha(1.0)
+			_set_3d_world_active(false)
+	)
+
 	if hud and hud.bottom_hud and hud.bottom_hud.has_method("_update_toggle_visuals"):
 		hud.bottom_hud._update_toggle_visuals()
 
-func exit_2d_plan_mode(override_lon_lat: Vector2 = Vector2(999.0, 999.0), pull_out_zoom: bool = false) -> void:
+func exit_2d_plan_mode(override_lon_lat: Vector2 = Vector2(999.0, 999.0), pull_out_zoom: bool = false, instant: bool = false) -> void:
 	if not vector_map_2d or not vector_map_2d.is_active:
 		return
-	var center_ll := vector_map_2d.exit_mode()
+	_kill_plan_transition_tween()
+
+	var cur_2d_zoom: float = vector_map_2d.camera_2d.zoom.x if vector_map_2d.camera_2d else 0.7
+	var start_alpha: float = vector_map_2d.modulate.a
+	var center_ll := vector_map_2d.begin_exit_fade()
 	if absf(override_lon_lat.x) <= 180.0 and absf(override_lon_lat.y) <= 90.0:
 		center_ll = override_lon_lat
 
-	# Resume 3D globe & SubViewports
-	if map_viewport:
-		map_viewport.process_mode = Node.PROCESS_MODE_INHERIT
-	if map_2d and map_2d.overlay_viewport:
-		map_2d.overlay_viewport.process_mode = Node.PROCESS_MODE_INHERIT
-	var labels_container := globe_mesh.get_node_or_null("CountryLabels")
-	if labels_container:
-		labels_container.process_mode = Node.PROCESS_MODE_INHERIT
-	var float_container := globe_mesh.get_node_or_null("FloatingLabels")
-	if float_container:
-		float_container.process_mode = Node.PROCESS_MODE_INHERIT
-		float_container.visible = true
-	globe_mesh.process_mode = Node.PROCESS_MODE_INHERIT
-	globe_mesh.visible = true
-	var dir_light := get_node_or_null("DirectionalLight3D")
-	if dir_light:
-		dir_light.process_mode = Node.PROCESS_MODE_INHERIT
-		dir_light.visible = true
-	if _atmosphere_node:
-		_atmosphere_node.process_mode = Node.PROCESS_MODE_INHERIT
-		_atmosphere_node.visible = true
-	if _starfield_node:
-		_starfield_node.process_mode = Node.PROCESS_MODE_INHERIT
-		_starfield_node.visible = true
-	click_area.process_mode = Node.PROCESS_MODE_INHERIT
-	click_area.input_ray_pickable = true
-	camera_controller.process_mode = Node.PROCESS_MODE_INHERIT
-	camera_controller.set_process_unhandled_input(true)
-	camera_controller.set_process(true)
-	camera_controller._zoom_transition_cooldown = 0.4
-	if camera_controller.camera:
-		camera_controller.camera.make_current()
+	_set_3d_world_active(true)
+	camera_controller._zoom_transition_cooldown = 0.35
 
-	var ry := deg_to_rad(center_ll.x)
+	var globe_rot_offset := wrapf(globe_mesh.rotation.y - PI, -PI, PI) if globe_mesh else 0.0
+	var ry := wrapf(deg_to_rad(center_ll.x) + globe_rot_offset, -PI, PI)
 	var rx := clampf(-deg_to_rad(center_ll.y), -PI / 2.5, PI / 2.5)
 	camera_controller.rotation.y = ry
 	camera_controller.target_rotation_y = ry
 	camera_controller.camera_gimbal_x.rotation.x = rx
 	camera_controller.target_rotation_x = rx
-	if pull_out_zoom:
-		camera_controller.target_zoom = clampf(camera_controller.min_zoom + 0.22, camera_controller.min_zoom, camera_controller.max_zoom)
-		camera_controller.camera.position.z = camera_controller.min_zoom + 0.04
 
-	# Sync all territory/label changes made during 2D Plan Mode back to 3D globe
+	var match_dist := _2d_zoom_to_3d_dist(cur_2d_zoom, center_ll.y)
+	camera_controller.camera.position.z = match_dist
+	if pull_out_zoom:
+		var dist_to_surf := maxf(0.04, match_dist - 1.0)
+		camera_controller.target_zoom = clampf(1.0 + dist_to_surf * camera_controller.ZOOM_STEP, camera_controller.min_zoom, camera_controller.max_zoom)
+	else:
+		camera_controller.target_zoom = match_dist
+
 	update_all_country_labels()
 	update_troop_labels_mode()
-	if map_2d:
-		map_2d.trigger_redraw()
-		map_2d.queue_highlight_redraw()
-		if not GameRules.active_operations.is_empty():
-			map_2d.set_process(true)
 	if hud and hud.bottom_hud and hud.bottom_hud.has_method("_update_toggle_visuals"):
 		hud.bottom_hud._update_toggle_visuals()
 
+	if instant or start_alpha <= 0.02:
+		vector_map_2d.exit_mode()
+		return
+
+	_plan_transition_tween = create_tween()
+	_plan_transition_tween.set_trans(Tween.TRANS_CUBIC)
+	_plan_transition_tween.set_ease(Tween.EASE_OUT)
+	_plan_transition_tween.tween_method(vector_map_2d.set_transition_alpha, start_alpha, 0.0, 0.20)
+	_plan_transition_tween.finished.connect(func():
+		_plan_transition_tween = null
+		if vector_map_2d and vector_map_2d._transitioning_out:
+			vector_map_2d.exit_mode()
+	)
+
 func _get_3d_camera_lon_lat() -> Vector2:
-	var ry := wrapf(camera_controller.rotation.y, -PI, PI)
+	if globe_mesh and camera_controller and camera_controller.camera:
+		var local_pos: Vector3 = globe_mesh.to_local(camera_controller.camera.global_position).normalized()
+		var u := wrapf(atan2(-local_pos.x, -local_pos.z) / (2.0 * PI) + 0.5, 0.0, 1.0)
+		var lon := (u - 0.5) * 360.0
+		var lat := rad_to_deg(asin(clampf(local_pos.y, -1.0, 1.0)))
+		return Vector2(lon, lat)
+	var ry: float = wrapf(camera_controller.rotation.y, -PI, PI)
 	var rx: float = camera_controller.camera_gimbal_x.rotation.x
 	return Vector2(rad_to_deg(ry), rad_to_deg(-rx))
 
@@ -1142,10 +1196,11 @@ func _on_zoom_in_to_2d_requested() -> void:
 	if GameState.current_phase == "menu" or is_2d_plan_active():
 		return
 	var target_ll := _get_3d_camera_lon_lat()
-	# If cursor is hovering the globe, zoom straight into the hovered coordinates
-	if _last_hover_uv.x >= 0.0 and _last_hover_uv.x <= 1.0 and _last_hover_uv.y >= 0.0 and _last_hover_uv.y <= 1.0:
-		target_ll = Vector2(_last_hover_uv.x * 360.0 - 180.0, 90.0 - _last_hover_uv.y * 180.0)
-	enter_2d_plan_mode(target_ll, 1.85, 1.15)
+	var cam_z: float = camera_controller.camera.position.z
+	var match_zoom := _3d_dist_to_2d_zoom(cam_z, target_ll.y)
+	var next_zoom := clampf(match_zoom * VectorMap2D.ZOOM_FACTOR, VectorMap2D.MIN_ZOOM, VectorMap2D.MAX_ZOOM)
+	var mouse_pos := get_viewport().get_mouse_position()
+	enter_2d_plan_mode(target_ll, next_zoom, match_zoom, match_zoom * 0.88, mouse_pos)
 
 func _on_exit_2d_plan_requested(center_lon_lat: Vector2) -> void:
 	exit_2d_plan_mode(center_lon_lat, true)
@@ -1278,7 +1333,7 @@ func _setup_v05_visuals():
 	shader_type spatial;
 
 	uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic;
-	uniform sampler2D overlay_texture : filter_linear;
+	uniform sampler2D overlay_texture : filter_linear_mipmap_anisotropic;
 	uniform vec3 light_direction;
 	uniform vec3 night_color : source_color = vec3(0.01, 0.02, 0.04);
 	uniform vec3 city_lights_color : source_color = vec3(1.0, 0.7, 0.2);
@@ -1301,12 +1356,12 @@ func _setup_v05_visuals():
 	}
 
 	float get_height(vec2 uv, sampler2D tex) {
-		vec4 color = texture(tex, uv);
-		vec3 ocean_color = vec3(0.08, 0.12, 0.18);
+		vec4 color = texture(tex, uv, -0.55);
+		vec3 ocean_color = vec3(0.06, 0.10, 0.16);
 		
 		// Smoothly fade height to 0 near the ocean to prevent coastal spikes
 		float dist_to_ocean = distance(color.rgb, ocean_color);
-		float ocean_mask = smoothstep(0.012, 0.024, dist_to_ocean);
+		float ocean_mask = smoothstep(0.026, 0.040, dist_to_ocean);
 		if (ocean_mask < 0.001) {
 			return 0.0;
 		}
@@ -1332,9 +1387,8 @@ func _setup_v05_visuals():
 	}
 
 	void fragment() {
-		// Sample heights for bump mapping
-		// Using a step size of 3.0 pixels to procedurally generate a smooth 3D bevel from the sharp border crease
-		vec2 eps = vec2(6.0 / 8192.0, 6.0 / 4096.0);
+		// Tight 2.8px step keeps country relief beveled & crisp without muddy halos
+		vec2 eps = vec2(2.8 / 8192.0, 2.8 / 4096.0);
 		float h_left = get_height(UV - vec2(eps.x, 0.0), albedo_texture);
 		float h_right = get_height(UV + vec2(eps.x, 0.0), albedo_texture);
 		float h_top = get_height(UV - vec2(0.0, eps.y), albedo_texture);
@@ -1343,13 +1397,13 @@ func _setup_v05_visuals():
 		float dh_dx = h_right - h_left;
 		float dh_dy = h_bottom - h_top;
 		
-		// Set bump mapping strength (higher values make the relief effect more pronounced)
-		float bump_strength = 0.3;
+		// Emboss strength for tactile, bulky country plates
+		float bump_strength = 0.45;
 		
 		// Clamp gradient to prevent spikes on sharp UI elements and text
 		float grad_len = length(vec2(dh_dx, dh_dy));
-		if (grad_len > 0.25) {
-			float scale = 0.25 / grad_len;
+		if (grad_len > 0.30) {
+			float scale = 0.30 / grad_len;
 			dh_dx *= scale;
 			dh_dy *= scale;
 		}
@@ -1366,16 +1420,21 @@ func _setup_v05_visuals():
 			normalize(v_world_normal) * tangent_normal.z
 		);
 
-		// Sample day albedo (direct color space) from static base map
-		vec4 day_color = texture(albedo_texture, UV);
+		// Slight negative LOD bias (-0.55) keeps 8K borders tack-sharp at oblique globe angles
+		vec4 day_color = texture(albedo_texture, UV, -0.55);
 		
 		// Detect land from static base map before compositing dynamic overlays
-		vec3 ocean_color = vec3(0.08, 0.12, 0.18);
+		vec3 ocean_color = vec3(0.06, 0.10, 0.16);
 		float dist_to_ocean = distance(day_color.rgb, ocean_color);
-		bool is_land = dist_to_ocean > 0.02;
+		bool is_land = dist_to_ocean > 0.028;
+		
+		// Subtle border crease ambient occlusion on land for bulkier, crisp relief
+		if (is_land) {
+			day_color.rgb *= (1.0 - clamp(grad_len * 0.28, 0.0, 0.12));
+		}
 		
 		// Composite dynamic overlay (premultiplied RGB + alpha from OverlayViewport)
-		vec4 ov = texture(overlay_texture, UV);
+		vec4 ov = texture(overlay_texture, UV, -0.35);
 		day_color.rgb = day_color.rgb * (1.0 - ov.a) + ov.rgb;
 		
 		// Compute day/night transition factor (using light_direction vector)
@@ -1411,8 +1470,9 @@ func _setup_v05_visuals():
 			EMISSION = city_lights_color * lights * 2.0 * night_fraction;
 		}
 		
-		METALLIC = 0.08;
-		ROUGHNESS = 0.45;
+		METALLIC = 0.04;
+		ROUGHNESS = is_land ? 0.58 : 0.24;
+		SPECULAR = is_land ? 0.25 : 0.65;
 	}
 	"""
 	
@@ -1734,7 +1794,20 @@ func _execute_delete_slot(slot_idx: int):
 	else:
 		hud.set_status_text("Error: Failed to delete save slot.")
 
+func _sync_split_map_cleanup() -> void:
+	var stale_labels: Array = []
+	for code in country_labels.keys():
+		if not GameState.countries.has(code):
+			stale_labels.append(code)
+	for code in stale_labels:
+		remove_labels_for_deleted_country(code)
+	if map_2d and map_2d.country_polygons_scaled.size() != GameState.countries.size():
+		map_2d.scale_polygons()
+	if vector_map_2d:
+		vector_map_2d.mark_geometry_dirty()
+
 func on_game_loaded():
+	_sync_split_map_cleanup()
 	update_all_country_labels()
 	update_troop_labels_mode()
 	

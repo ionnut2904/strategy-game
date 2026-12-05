@@ -9,8 +9,8 @@
 [sub_resource type="SphereMesh" id="SphereMesh_globe"]
 radius = 1.0
 height = 2.0
-radial_segments = 128
-rings = 64
+radial_segments = 192
+rings = 96
 
 [sub_resource type="SphereShape3D" id="SphereShape_collision"]
 radius = 1.0

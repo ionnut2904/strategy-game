@@ -14,17 +14,20 @@ const HALF_WORLD_WIDTH: float = 180.0 * WORLD_SCALE
 const MERCATOR_MAX_LAT: float = 85.05112878
 const WRAP_BAND_LON: float = 105.0 # Countries beyond +-105° also get edge-wrap copies
 
-const MIN_ZOOM: float = 0.08
+const MIN_ZOOM: float = 0.055
 const MAX_ZOOM: float = 40.0
 const ZOOM_FACTOR: float = 1.18
 const PAN_KEY_SPEED: float = 750.0 # Screen pixels per second
 const PALETTE_SIZE: int = 512
 
 var is_active: bool = false
+var _transitioning_out: bool = false
+var _entry_handoff_zoom: float = MIN_ZOOM + 0.008
 var camera_2d: Camera2D = null
 
 var _ocean_layer: CanvasLayer = null
 var _ocean_rect: ColorRect = null
+var _world_ocean_rect: ColorRect = null
 var _mesh_root: Node2D = null
 var _fill_mesh_instance: MeshInstance2D = null
 var _country_borders_mesh_instance: MeshInstance2D = null
@@ -138,6 +141,16 @@ func _ready() -> void:
 	_ocean_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ocean_layer.add_child(_ocean_rect)
 
+	# World-space ocean backdrop at z_index = 0 so modulate.a fades ocean + vectors together cleanly
+	_world_ocean_rect = ColorRect.new()
+	_world_ocean_rect.name = "WorldOceanBackdrop"
+	_world_ocean_rect.color = Color(0.06, 0.10, 0.16)
+	_world_ocean_rect.position = Vector2(-60000.0, -35000.0)
+	_world_ocean_rect.size = Vector2(120000.0, 70000.0)
+	_world_ocean_rect.z_index = 0
+	_world_ocean_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_world_ocean_rect)
+
 	# Shared palette texture & shaders
 	_palette_image = Image.create(PALETTE_SIZE, 1, false, Image.FORMAT_RGBA8)
 	_palette_tex = ImageTexture.create_from_image(_palette_image)
@@ -153,7 +166,7 @@ void fragment() {
 	_border_shader = Shader.new()
 	_border_shader.code = """shader_type canvas_item;
 uniform float half_width_world = 0.7;
-uniform vec4 line_color : source_color = vec4(0.06, 0.08, 0.11, 0.88);
+uniform vec4 line_color : source_color = vec4(0.05, 0.06, 0.09, 0.92);
 varying float v_edge;
 void vertex() {
 	vec2 dir = UV;
@@ -166,7 +179,7 @@ void vertex() {
 }
 void fragment() {
 	float edge = 1.0 - abs(v_edge * 2.0 - 1.0);
-	float aa = smoothstep(0.0, 0.38, edge);
+	float aa = smoothstep(0.0, 0.26, edge);
 	COLOR = vec4(line_color.rgb, line_color.a * aa);
 }
 """
@@ -290,6 +303,10 @@ func _ensure_geometry_built() -> void:
 func build_vector_geometry() -> void:
 	_geometry_dirty = false
 	_built_country_count = GameState.countries.size()
+	_last_pick_country = ""
+	_last_pick_sub = ""
+	_last_hover_country = ""
+	_last_hover_sub = ""
 
 	country_merc_polys.clear()
 	country_merc_closed.clear()
@@ -576,29 +593,35 @@ func _convert_poly_to_mercator(sub_poly: PackedVector2Array) -> Dictionary:
 		"max_lon": max_lon
 	}
 
-func enter_mode(center_lon_lat: Vector2, initial_zoom: float = 1.6, start_zoom: float = -1.0) -> void:
+func enter_mode(center_lon_lat: Vector2, initial_zoom: float = 1.6, start_zoom: float = -1.0, handoff_zoom: float = MIN_ZOOM + 0.008, cursor_screen_pos: Vector2 = Vector2(-1.0, -1.0)) -> void:
 	process_mode = Node.PROCESS_MODE_INHERIT
 	_ensure_geometry_built()
 
 	is_active = true
+	_transitioning_out = false
+	_entry_handoff_zoom = clampf(handoff_zoom, MIN_ZOOM + 0.008, MAX_ZOOM * 0.5)
 	visible = true
-	_ocean_layer.visible = true
 	_overlay_layer.visible = true
 	set_process(true)
 	set_process_unhandled_input(true)
 
 	var merc := lon_lat_to_mercator(center_lon_lat.x, center_lon_lat.y)
-	target_pos = Vector2(merc.x, clampf(merc.y, -15500.0, 15500.0))
-	target_zoom = clampf(initial_zoom, MIN_ZOOM, MAX_ZOOM)
+	var start_pos := Vector2(merc.x, clampf(merc.y, -15500.0, 15500.0))
+	var init_z := clampf(initial_zoom if start_zoom <= 0.0 else start_zoom, MIN_ZOOM, MAX_ZOOM)
+	target_pos = start_pos
+	target_zoom = init_z
+	if cursor_screen_pos.x >= 0.0 and cursor_screen_pos.y >= 0.0 and initial_zoom > init_z:
+		_zoom_at_screen_pos(cursor_screen_pos, initial_zoom)
+	else:
+		target_zoom = clampf(initial_zoom, MIN_ZOOM, MAX_ZOOM)
 
-	camera_2d.position = target_pos
-	var init_z := target_zoom if start_zoom <= 0.0 else clampf(start_zoom, MIN_ZOOM, MAX_ZOOM)
+	camera_2d.position = start_pos
 	camera_2d.zoom = Vector2(init_z, init_z)
 	camera_2d.enabled = true
 	camera_2d.make_current()
 
 	_dragging = false
-	_exit_scroll_cooldown = 0.25
+	_exit_scroll_cooldown = 0.22
 	_last_hover_world = Vector2(1e9, 1e9)
 	_last_grid_zoom = -1.0
 	_last_grid_rect = Rect2()
@@ -617,13 +640,35 @@ func enter_mode(center_lon_lat: Vector2, initial_zoom: float = 1.6, start_zoom: 
 	if _overlay_control:
 		_overlay_control.queue_redraw()
 
+func set_transition_alpha(a: float) -> void:
+	var alpha := clampf(a, 0.0, 1.0)
+	modulate.a = alpha
+	if _overlay_control:
+		_overlay_control.modulate.a = alpha
+	if _ocean_layer:
+		_ocean_layer.visible = is_active and alpha >= 0.999
+
+func begin_exit_fade() -> Vector2:
+	var center_ll := mercator_to_lon_lat(camera_2d.position)
+	_transitioning_out = true
+	_dragging = false
+	set_process_unhandled_input(false)
+	if _ocean_layer:
+		_ocean_layer.visible = false
+	return center_ll
+
 func exit_mode() -> Vector2:
 	var center_ll := mercator_to_lon_lat(camera_2d.position)
 	is_active = false
+	_transitioning_out = false
 	_dragging = false
 	visible = false
-	_ocean_layer.visible = false
+	if _ocean_layer:
+		_ocean_layer.visible = false
 	_overlay_layer.visible = false
+	modulate.a = 1.0
+	if _overlay_control:
+		_overlay_control.modulate.a = 1.0
 	camera_2d.enabled = false
 	set_process(false)
 	set_process_unhandled_input(false)
@@ -651,6 +696,20 @@ func get_center_lon_lat() -> Vector2:
 
 func _process(delta: float) -> void:
 	if not is_active:
+		return
+
+	if _transitioning_out:
+		# Keep the fading 2D overlay lockstep-aligned with the live 3D globe camera
+		if _main_node and _main_node.has_method("_get_3d_camera_lon_lat") and _main_node.has_method("_3d_dist_to_2d_zoom"):
+			var cam_ll: Vector2 = _main_node._get_3d_camera_lon_lat()
+			var merc := lon_lat_to_mercator(cam_ll.x, cam_ll.y)
+			camera_2d.position = Vector2(merc.x, clampf(merc.y, -15500.0, 15500.0))
+			var cam_dist: float = _main_node.camera_controller.camera.position.z
+			var sync_z: float = clampf(_main_node._3d_dist_to_2d_zoom(cam_dist, cam_ll.y), MIN_ZOOM, MAX_ZOOM)
+			camera_2d.zoom = Vector2(sync_z, sync_z)
+			_update_zoom_shader_uniforms(sync_z)
+			if _overlay_control:
+				_overlay_control.queue_redraw()
 		return
 
 	if _exit_scroll_cooldown > 0.0:
@@ -745,25 +804,23 @@ func _process(delta: float) -> void:
 
 func _update_zoom_shader_uniforms(zoom: float) -> void:
 	var inv_z := 1.0 / maxf(0.01, zoom)
-	_country_border_mat.set_shader_parameter("half_width_world", 0.70 * inv_z)
+	_country_border_mat.set_shader_parameter("half_width_world", 1.15 * inv_z)
 
 	var sub_alpha := 0.0
 	if _map_2d and bool(_map_2d.get("show_subdivisions")):
-		sub_alpha = 0.65
-	elif zoom >= 1.5:
-		sub_alpha = clampf((zoom - 1.5) / 1.0, 0.0, 0.55)
+		sub_alpha = 0.74
 
 	if sub_alpha > 0.01:
 		_ensure_subnational_built()
 		_sub_borders_mesh_instance.visible = true
-		_sub_border_mat.set_shader_parameter("half_width_world", 0.45 * inv_z)
-		_sub_border_mat.set_shader_parameter("line_color", Color(0.14, 0.17, 0.22, sub_alpha))
+		_sub_border_mat.set_shader_parameter("half_width_world", 0.78 * inv_z)
+		_sub_border_mat.set_shader_parameter("line_color", Color(0.12, 0.15, 0.21, sub_alpha))
 	else:
 		_sub_borders_mesh_instance.visible = false
 
-	_hover_sub_border_mat.set_shader_parameter("half_width_world", 1.0 * inv_z)
-	_hover_border_mat.set_shader_parameter("half_width_world", 1.25 * inv_z)
-	_select_border_mat.set_shader_parameter("half_width_world", 1.80 * inv_z)
+	_hover_sub_border_mat.set_shader_parameter("half_width_world", 1.35 * inv_z)
+	_hover_border_mat.set_shader_parameter("half_width_world", 1.75 * inv_z)
+	_select_border_mat.set_shader_parameter("half_width_world", 2.40 * inv_z)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
@@ -778,7 +835,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom_at_screen_pos(mb.position, target_zoom * ZOOM_FACTOR)
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			if target_zoom <= MIN_ZOOM + 0.006 and _exit_scroll_cooldown <= 0.0:
+			if target_zoom <= _entry_handoff_zoom and _exit_scroll_cooldown <= 0.0:
 				exit_to_3d_requested.emit(mercator_to_lon_lat(camera_2d.position))
 			else:
 				_zoom_at_screen_pos(mb.position, target_zoom / ZOOM_FACTOR)
@@ -808,7 +865,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_last_hover_world = world_pos
 
 		var c_code := get_country_at_mercator(world_pos)
-		var show_sub: bool = (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or camera_2d.zoom.x >= 1.5
+		var show_sub: bool = _map_2d != null and bool(_map_2d.get("show_subdivisions"))
 		var sub_code := get_subnational_at_mercator(world_pos, c_code) if show_sub else ""
 
 		if c_code != _last_hover_country or sub_code != _last_hover_sub:
@@ -986,7 +1043,7 @@ func _draw_static_borders() -> void:
 			lat_g += grid_step
 
 func _sync_highlight_meshes(zoom: float) -> void:
-	var sub_visible := (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or zoom >= 1.5
+	var sub_visible := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
 	var hovered_sub: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else _last_hover_sub
 	if hovered_sub != "" and sub_merc_closed.has(hovered_sub) and sub_visible:
 		_hover_sub_border_mi.mesh = _get_or_build_sub_border_mesh(hovered_sub)
@@ -1283,8 +1340,8 @@ class _VectorPlanTextOverlay extends Control:
 		var show_capitals: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_all_capitals"))
 		var hovered_c: String = str(_owner_map._map_2d.get("hovered_country_id")) if _owner_map._map_2d else _owner_map._last_hover_country
 
-		# 1. Subnational region names when zoomed in granularly
-		var show_sub_names: bool = zoom >= 2.2 or (_owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2)
+		# 1. Subnational region names when Borders toggle is active and zoomed in enough to read
+		var show_sub_names: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2
 		if show_sub_names:
 			var sub_font_size := 11
 			for sub_code: String in _owner_map.sub_merc_center.keys():

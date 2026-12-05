@@ -196,13 +196,15 @@ func client_start_game(_scenario_name: String):
 	main.hud.hide_action_button()
 	main.selected_countries.clear()
 	main.map_2d.set_selected_countries([])
-	main.map_2d.queue_redraw()
+	main.map_2d.trigger_redraw()
 	main.can_select_yet = true
 
 @rpc("authority", "call_local", "reliable")
 func client_receive_sync(data: Dictionary):
 	# Apply synchronized state
 	for code in data["countries"].keys():
+		if not GameState.countries.has(code):
+			continue
 		var c_data = data["countries"][code] # [owner, army_strength, fortification_level, industrial_level]
 		var c = GameState.countries[code]
 		c["owner"] = c_data[0]
@@ -216,6 +218,8 @@ func client_receive_sync(data: Dictionary):
 	GameRules.entrenched_countries = data["entrenched"]
 	GameRules.active_operations = data["operations"]
 	GameState.current_phase = data["current_phase"]
+	GameState.update_faction_incomes()
+	GameRules.invalidate_vision_cache()
 	
 	if data.has("faction_names"):
 		for f in data["faction_names"].keys():
@@ -322,7 +326,7 @@ func start_game_from_lobby(_scenario_name: String):
 	main.hud.hide_action_button()
 	main.selected_countries.clear()
 	main.map_2d.set_selected_countries([])
-	main.map_2d.queue_redraw()
+	main.map_2d.trigger_redraw()
 	main.can_select_yet = true
 	
 	# Notify clients to load standard scenario on their end
@@ -583,5 +587,7 @@ func client_transition_to_play():
 		
 	main.hud.show()
 	main.main_menu.hide()
-	main.map_2d.queue_redraw()
+	GameRules.invalidate_vision_cache()
+	GameState.update_faction_incomes()
+	main.map_2d.trigger_redraw()
 	main.hud.update_leaderboard()

@@ -4,9 +4,10 @@ extends Node3D
 
 @export var rotate_speed := 0.005
 @export var zoom_speed := 0.1
-@export var min_zoom := 1.15
+@export var min_zoom := 1.18
 @export var max_zoom := 5.0
 @export var min_zoom_rotation_scale := 0.3
+const ZOOM_STEP := 1.18
 
 # Camera smoothing targets
 var target_rotation_y: float = 0.0
@@ -41,13 +42,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				drag_ended.emit()
 				
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			if target_zoom <= min_zoom + 0.03 and _zoom_transition_cooldown <= 0.0:
-				_zoom_transition_cooldown = 0.4
+			var dist_to_surf := maxf(0.02, target_zoom - 1.0)
+			if target_zoom <= min_zoom + 0.025 and _zoom_transition_cooldown <= 0.0:
+				_zoom_transition_cooldown = 0.35
 				zoom_in_to_2d_requested.emit()
 			else:
-				target_zoom = clamp(target_zoom - zoom_speed, min_zoom, max_zoom)
+				target_zoom = clampf(1.0 + dist_to_surf / ZOOM_STEP, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			target_zoom = clamp(target_zoom + zoom_speed, min_zoom, max_zoom)
+			var dist_to_surf := maxf(0.02, target_zoom - 1.0)
+			target_zoom = clampf(1.0 + dist_to_surf * ZOOM_STEP, min_zoom, max_zoom)
 			
 	elif event is InputEventMouseMotion and dragging_camera:
 		var t = (camera.position.z - min_zoom) / (max_zoom - min_zoom)

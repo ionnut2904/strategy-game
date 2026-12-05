@@ -136,7 +136,7 @@ uniform sampler2D palette_tex : filter_nearest;
 void fragment() {
 	vec4 col = texture(palette_tex, vec2(UV.x, 0.75));
 	float edge = 1.0 - abs(UV.y * 2.0 - 1.0);
-	float aa = smoothstep(0.0, 0.35, edge);
+	float aa = smoothstep(0.0, 0.22, edge);
 	COLOR = vec4(col.rgb, col.a * aa);
 }
 """
@@ -152,10 +152,10 @@ void fragment() {
 
 	var sub_shader = Shader.new()
 	sub_shader.code = """shader_type canvas_item;
-uniform vec4 line_color = vec4(0.25, 0.25, 0.25, 0.55);
+uniform vec4 line_color = vec4(0.13, 0.16, 0.22, 0.76);
 void fragment() {
 	float edge = 1.0 - abs(UV.y * 2.0 - 1.0);
-	float aa = smoothstep(0.0, 0.35, edge);
+	float aa = smoothstep(0.0, 0.24, edge);
 	COLOR = vec4(line_color.rgb, line_color.a * aa);
 }
 """
@@ -901,7 +901,7 @@ func _build_country_ribbon_cache(code: String) -> void:
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var closed_polys = country_polygons_closed.get(code, [])
-	var hw: float = 1.6 * LINE_SCALE
+	var hw: float = 2.1 * LINE_SCALE
 	for closed_poly in closed_polys:
 		_build_polyline_ribbon_into(closed_poly, hw, verts, uvs, indices, 0.0)
 	_country_border_ribbons[code] = {
@@ -922,7 +922,7 @@ func _rebuild_static_map_meshes() -> void:
 	var border_verts := PackedVector2Array()
 	var border_uvs := PackedVector2Array()
 	var border_indices := PackedInt32Array()
-	var border_hw: float = 0.95 * LINE_SCALE
+	var border_hw: float = 1.65 * LINE_SCALE
 
 	for code in country_polygons_scaled.keys():
 		var pid: int = _get_or_alloc_palette_id(code)
@@ -987,8 +987,8 @@ func _update_palette_colors() -> void:
 			use_fow = true
 
 	var fog_tint := Color(0.05, 0.07, 0.12)
-	var normal_border := Color(0.08, 0.08, 0.08, 0.75)
-	var fog_border := Color(0.03, 0.04, 0.06, 0.86)
+	var normal_border := Color(0.05, 0.06, 0.09, 0.90)
+	var fog_border := Color(0.02, 0.03, 0.05, 0.92)
 
 	for code in _country_palette_ids.keys():
 		if not GameState.countries.has(code):
@@ -1065,7 +1065,7 @@ func _ensure_subnational_scaled() -> void:
 		var s_verts := PackedVector2Array()
 		var s_uvs := PackedVector2Array()
 		var s_indices := PackedInt32Array()
-		var s_hw: float = 0.65 * LINE_SCALE
+		var s_hw: float = 1.10 * LINE_SCALE
 		for s_code in subnational_polygons_closed.keys():
 			for closed_poly in subnational_polygons_closed[s_code]:
 				_build_polyline_ribbon_into(closed_poly, s_hw, s_verts, s_uvs, s_indices, 0.5)
@@ -1439,8 +1439,16 @@ func _refresh_state_caches():
 		_visible_cache[code] = local_pos.dot(cam_dir) >= min_dot
 
 func _draw():
-	# 1. Fill background (Ocean) — CountryFillsMesh, CountryBordersMesh, SubdivisionBordersMesh, and MapLabels2D render on top
-	draw_rect(Rect2(0, 0, MAP_WIDTH, MAP_HEIGHT), Color(0.08, 0.12, 0.18)) # Dark ocean blue
+	# 1. Fill background (Ocean matching VectorMap2D) + subtle 15 deg tactical graticule behind landmasses
+	draw_rect(Rect2(0, 0, MAP_WIDTH, MAP_HEIGHT), Color(0.06, 0.10, 0.16))
+	var grid_col := Color(0.11, 0.17, 0.26, 0.20)
+	var grid_w := 1.1 * LINE_SCALE
+	for lon_g in range(-165, 180, 15):
+		var gx := (float(lon_g) + 180.0) * SCALE_X
+		draw_line(Vector2(gx, 0.0), Vector2(gx, MAP_HEIGHT), grid_col, grid_w)
+	for lat_g in range(-75, 90, 15):
+		var gy := (90.0 - float(lat_g)) * SCALE_Y
+		draw_line(Vector2(0.0, gy), Vector2(MAP_WIDTH, gy), grid_col, grid_w)
 
 	# Fallback only for any rare self-intersecting polygon that failed ear-clipping triangulation
 	if not _fallback_fill_codes.is_empty():
@@ -2135,6 +2143,10 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 		
 		for code in to_delete:
 			GameState.countries.erase(code)
+			_local_pos_cache.erase(code)
+			if hovered_country_id == code:
+				hovered_country_id = parent_code
+			selected_countries_ids.erase(code)
 			if country_polygons_scaled.has(code):
 				country_polygons_scaled.erase(code)
 				country_polygons_bounds.erase(code)

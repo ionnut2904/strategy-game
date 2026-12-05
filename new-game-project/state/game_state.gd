@@ -26,6 +26,7 @@ var FACTIONS = {
 
 # Country data: code -> { name, owner, army_strength, neighbors, polygons, center_2d }
 var countries = {}
+var _base_country_geometry: Dictionary = {}
 # Capital cities: code -> { city, lon, lat }
 var capital_cities = {}
 # Subnational regions: code -> { id, name, parent_country, polygons, bounds, center_2d }
@@ -186,6 +187,12 @@ func load_regions():
 		elif code in ["RUS", "UKR", "CAN", "GBR", "COL"]:
 			base_coal *= 3.0
 		
+		var centroid := calculate_centroid(polygons)
+		_base_country_geometry[code] = {
+			"polygons": polygons.duplicate(),
+			"bounds": bounds.duplicate(),
+			"center_2d": centroid
+		}
 		countries[code] = {
 			"id": code,
 			"name": c_name,
@@ -193,7 +200,7 @@ func load_regions():
 			"army_strength": randi_range(5, 20),
 			"polygons": polygons,
 			"bounds": bounds,
-			"center_2d": calculate_centroid(polygons),
+			"center_2d": centroid,
 			"population": stats["population"],
 			"gdp": stats["gdp"],
 			"money_production": snapped(base_money, 0.01),
@@ -324,7 +331,26 @@ func update_faction_incomes():
 	faction_province_counts = owned_provinces
 	faction_troop_counts = faction_troops
 
+func restore_base_countries() -> bool:
+	var had_splits := false
+	var split_codes: Array[String] = []
+	for code in countries.keys():
+		if "_" in code:
+			split_codes.append(code)
+	for code in split_codes:
+		countries.erase(code)
+		had_splits = true
+	if had_splits:
+		for code in _base_country_geometry.keys():
+			if countries.has(code):
+				var base: Dictionary = _base_country_geometry[code]
+				countries[code]["polygons"] = (base["polygons"] as Array).duplicate()
+				countries[code]["bounds"] = (base["bounds"] as Array).duplicate()
+				countries[code]["center_2d"] = base["center_2d"]
+	return had_splits
+
 func clear_game_state():
+	restore_base_countries()
 	# 1. Reset stockpiles to initial starting levels
 	faction_stockpiles = {
 		"player": {"money": 0.0, "coal": 100.0, "iron": 100.0, "oil": 50.0},
@@ -590,8 +616,9 @@ func load_game_from_slot(slot_idx: int) -> bool:
 	if not game_rules:
 		return false
 		
-	# 1. Clear current active operations and cooldowns
+	# 1. Clear current active operations, cooldowns, and split-country leftovers
 	game_rules.clear_rules_state()
+	restore_base_countries()
 	
 	# 2. Restore settings
 	difficulty = save_data.get("difficulty", "normal")
@@ -637,8 +664,9 @@ func load_game_from_slot(slot_idx: int) -> bool:
 	faction_stockpiles = save_data.get("faction_stockpiles", faction_stockpiles)
 	update_faction_incomes()
 				
-	# 5. Restore active operations
+	# 5. Restore active operations & invalidate vision cache for restored radar/owners
 	game_rules.active_operations = save_data.get("active_operations", [])
+	game_rules.invalidate_vision_cache()
 	
 	# 6. Trigger main visual updates
 	if main and main.has_method("on_game_loaded"):
