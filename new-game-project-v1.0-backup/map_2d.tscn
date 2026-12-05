@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://oiglpqm732ij"]
+
+[ext_resource type="Script" uid="uid://cshbrapc7qbt6" path="res://map_2d.gd" id="1_script"]
+
+[node name="MapViewport" type="SubViewport" unique_id=637544354]
+disable_3d = true
+size = Vector2i(2048, 1024)
+render_target_update_mode = 4
+
+[node name="Map2D" type="Node2D" parent="." unique_id=1388140695]
+script = ExtResource("1_script")

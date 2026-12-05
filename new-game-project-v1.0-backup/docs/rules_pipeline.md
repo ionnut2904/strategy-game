@@ -1,0 +1,107 @@
+# ⚙️ Game Rules Pipeline
+
+This document explains the architecture, specifications, and pipeline for enforcing game rules, combat math, passive troop growth, and AI faction behavior in **Strategic World Conquest**.
+
+---
+
+## 🏗️ Architecture Overview
+
+The game logic is decoupled from the user interface and presentation layers:
+
+```mermaid
+graph TD
+    GameState[game_state.gd Autoload<br>holds country/faction data]
+    GameRules[game_rules.gd Autoload<br>rules logic pipeline]
+    Main[main.gd Controller<br>input, UI, visual presentation]
+    
+    GameState -->|Data Source| GameRules
+    GameRules -->|Validate & Mutate| GameState
+    Main -->|Action Requests| GameRules
+    GameRules -->|Returns Structured Outcomes| Main
+    Main -->|Visual effects/labels updates| Main
+```
+
+* **`game_state.gd` (State/Model)**: Stores raw data such as ownership, troop counts, and coordinate vectors. No rules are executed here.
+* **`game_rules.gd` (Pipeline/Controller)**: Central repository of rules. It evaluates requests (e.g. validate attacks), mutates state (deducts troops, changes owners), and schedules cooldowns.
+* **`main.gd` (View/Presenter)**: Handles inputs, mouse clicks, camera, playing sound effects, flashing polygons, spawning floating labels, and updating text boxes based on outcomes returned by the pipeline.
+
+---
+
+## 📜 Complete Game Rules Specification
+
+### 1. Overtime Operations (Marches) & Combat Math
+* **Operations (Marches)**: Attacks and reinforcements do not happen instantly. Instead, they run over time. 
+* **Action Types**: 
+  - **Colonise**: Launched when the target is a `"neutral"` country.
+  - **Declare War**: Launched when the target is owned by a rival AI faction.
+  - **Reinforce**: Launched when the target is owned by the player's own faction.
+* **Marches Pipeline**:
+  1. When an operation starts, the attack forces are instantly deducted from the source countries, and they receive a **3.0-second cooldown**.
+  2. A visual campaign arrow begins growing from the source country's centroid towards the target country's centroid.
+  3. The travel **duration** is dynamically calculated based on the distance between their centroids:
+     $$\text{Duration} = \text{clamp}(\frac{\text{Distance}}{8.0}, 1.5, 4.0)\text{ seconds}$$
+  4. Once the progress duration completes, the battle is resolved at the target country.
+* **Invasion Interruption**: If an enemy conquers a source country before its marching arrow reaches the destination, the branch of the attack from that source is cancelled and its forces are lost. If all sources of an operation are conquered, the operation is canceled.
+* **Force Ratio**: You attack with **50% of the source country's current troop count** (integer division) for player, and **60%** for AI.
+* **Reinforcement Math**: If the target country belongs to the **same faction** when the operation resolves:
+  $$\text{Target Troops}_{\text{new}} = \text{Target Troops}_{\text{old}} + \text{Attack Force}$$
+* **Conquest Math**: If the target country belongs to a **different faction** when the operation resolves:
+  - **Defense Multipliers**: 
+    - **Baseline (1.2x)**: Defending countries (neutral or owned by an opponent faction) receive a baseline **1.2x defense multiplier** during combat.
+    - **Entrenched (1.5x)**: If the target country has successfully defended within the last 120 seconds, it is **Entrenched** and receives a **1.5x defense multiplier** instead.
+    - **Effective Defending Troops**:
+      $$\text{Effective Troops} = \lceil \text{Target Troops}_{\text{old}} \times \text{Multiplier} \rceil$$
+  - If $\text{Attack Force} > \text{Effective Troops}$: **Conquered!**
+    $$\text{Target Owner}_{\text{new}} = \text{Attacker Faction}$$
+    $$\text{Target Troops}_{\text{new}} = \text{Attack Force} - \text{Effective Troops}$$
+    *(Note: Any active entrenchment is cleared immediately on conquest).*
+  - If $\text{Attack Force} \le \text{Effective Troops}$: **Defended!**
+    $$\text{Target Troops}_{\text{new}} = \lceil \frac{\text{Effective Troops} - \text{Attack Force}}{\text{Multiplier}} \rceil$$
+    *(Note: Successful defense grants the country the **Entrenched** status for **120.0 seconds** of game time. If the country successfully defends again while already entrenched, the 120.0s timer refreshes).*
+
+* **Multi-Territory Attack**: Players can hold `Shift` to select multiple source countries they own to attack or reinforce a single target country simultaneously. The total attack force is the sum of the forces sent by each source country:
+  $$\text{Total Attack Force} = \sum_{i=1}^{k} \lfloor 0.5 \times \text{Source Troops}_i \rfloor$$
+  All selected source countries receive a **3.0-second cooldown** upon launching the attack.
+
+### 2. Action Validation Pipeline
+An attack action request is validated using `GameRules.validate_multi_attack(sources, target)`. The action is rejected if:
+1. The game phase is not `"playing"` or `"waiting_for_first_move"`.
+2. The target or any source code is invalid.
+3. Any source country is not owned by the player.
+4. Any source country is on **cooldown**.
+5. Any source country is **not adjacent to the target** (borders/vertices are further than $1.5^\circ$ apart).
+6. Any source country has $\le 1$ troop (each source must retain at least 1 troop).
+
+### 3. Cooldown Systems
+To prevent spam clicks and slow down rapid conquest chains:
+* **Attack Cooldown**: When a country launches an attack, it receives a **3.0-second cooldown**.
+* **Pacification Cooldown**: When a country is conquered, it receives a **3.0-second cooldown** (it cannot immediately launch an attack).
+* **Decay**: Cooldowns decay in real-time, scaled by the current `game_speed` (scaled delta).
+* **Visual Modulate**: Countries on cooldown have their 3D billboard labels modulated to a darker, semi-translucent styling (alpha `0.6`) so they look inactive.
+
+### 4. Passive Troop Growth Rules
+* **Interval**: Troop growth triggers **every 5.0 seconds**.
+* **Amount**: All non-neutral countries gain **+5 troops** on each growth tick, up to a maximum cap of **100 troops** (`MAX_TROOPS`).
+* **Troop Growth Cap**: Countries at or above 100 troops do not receive passive growth. However, countries can still exceed 100 troops through reinforcements or successful conquests (e.g., concentrated troop movement).
+* **Events**: Floating labels are disabled during passive growth (to avoid visual clutter and lag), but the values update cleanly on country labels and the leaderboard updates.
+
+### 5. AI Aggressiveness & Attack Logic
+AI factions (`ai_red`, `ai_green`, `ai_yellow`) evaluate decisions sequentially rather than all at once:
+* **Distributed Pacing**: The AI engine checks a single random candidate region **every 0.4 seconds** (`AI_DECISION_INTERVAL`). At most one battle occurs per tick. This prevents frame-rate lag spikes and spreads out visual/sound occurrences.
+* **Eligibility**: An AI country can only initiate an attack if:
+  - It is not on cooldown.
+  - It has **more than 15 troops**.
+* **Targeting**: It selects a random adjacent neighbor owned by a different faction.
+* **Advantage Rule**: It only attacks if it has a **troop advantage of more than 5** over the target:
+  $$\text{AI Troops} > \text{Target Troops} + 5$$
+* **Force Size**: AI attacks with **60% of its current troop count**.
+* **Cooldown Application**: A successful AI conquest places both the attacking AI country and the conquered country on the 3.0s cooldown.
+
+---
+
+## 📊 HUD Faction Leaderboard Table
+A leaderboard panel is positioned in the top-right corner of the HUD.
+* **Layout**: Anchored to the top-right corner with a 15px right margin and positioned at Y=95 to sit cleanly below the TopBar. Utilizes leftward horizontal growth (`GROW_DIRECTION_BEGIN`) to guarantee full visibility on all screen resolutions and window scales.
+* **Update Frequency**: Refreshed every 10 seconds, immediately after passive growth ticks, and upon any conquest.
+* **Sorting**: Sorted dynamically in descending order of total troop counts. Neutral countries are kept at the bottom of the list.
+* **Displays**: Faction name (properly colored), total territories owned, and total troops active.

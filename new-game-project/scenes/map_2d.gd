@@ -1,0 +1,1629 @@
+extends Node2D
+
+const MAP_WIDTH = 8192.0
+const MAP_HEIGHT = 4096.0
+const LINE_SCALE = MAP_WIDTH / 4096.0
+
+# Scale factor: data is lon/lat degrees, lon range=360, lat range=180
+const SCALE_X = MAP_WIDTH / 360.0   # pixels per degree of longitude
+const SCALE_Y = MAP_HEIGHT / 180.0  # pixels per degree of latitude
+
+var hovered_country_id: String = ""
+var selected_countries_ids: Array = []
+
+var show_subdivisions: bool = false:
+	set(val):
+		if show_subdivisions != val:
+			show_subdivisions = val
+			trigger_redraw()
+
+var show_all_capitals: bool = false:
+	set(val):
+		if show_all_capitals != val:
+			show_all_capitals = val
+			trigger_redraw()
+
+var hovered_subnational_id: String = ""
+var capital_icon: Texture2D = null
+
+# Cache scaled polygons to avoid recalculating every frame
+var country_polygons_scaled = {}
+# Cache bounding boxes of scaled polygons for high performance picking
+var country_polygons_bounds = {}
+# Cache closed outline loops to avoid heap allocations in _draw
+var country_polygons_closed = {}
+
+# Caches for subnational regions
+var subnational_polygons_scaled = {}
+var subnational_polygons_bounds = {}
+var subnational_polygons_closed = {}
+
+var highlight_node: Node2D
+var _last_query_pixel: Vector2 = Vector2(-9999, -9999)
+var _last_query_result: String = ""
+
+# Flash overlays for combat feedback (code -> { timer, max_duration, color })
+var active_flashes = {}
+
+# Performance: Throttle SubViewport redraw rate during continuous combat animations
+var update_timer: float = 0.0
+const UPDATE_FPS: float = 60.0
+const UPDATE_INTERVAL: float = 1.0 / UPDATE_FPS
+var _last_under_attack_countries = []
+var attack_renderers: Array[Node2D] = []
+var attack_renderer_targets: Array = ["", "", "", ""]
+var attack_renderer_polygons: Array = [[], [], [], []]
+var _viewport: SubViewport = null
+
+func _ready():
+	# Configure SubViewport resolution dynamically
+	var parent = get_parent()
+	if parent is SubViewport:
+		_viewport = parent
+		_viewport.size = Vector2i(int(MAP_WIDTH), int(MAP_HEIGHT))
+		_viewport.msaa_2d = Viewport.MSAA_4X
+		
+	# Initialize attack renderers
+	for i in range(4):
+		var r = Node2D.new()
+		r.name = "AttackRenderer_" + str(i)
+		r.draw.connect(_draw_attack_renderer.bind(i))
+		
+		var mat = ShaderMaterial.new()
+		var shader = Shader.new()
+		shader.code = """shader_type canvas_item;
+varying vec2 local_pos;
+uniform vec2 dir;
+uniform float split_proj;
+uniform vec4 attacker_color;
+uniform vec4 defender_color;
+uniform vec4 frontline_color;
+uniform float frontline_width;
+
+void vertex() {
+	local_pos = VERTEX;
+}
+
+void fragment() {
+	float proj = dot(local_pos, dir);
+	if (proj < split_proj - frontline_width * 0.5) {
+		COLOR = attacker_color;
+	} else if (proj > split_proj + frontline_width * 0.5) {
+		COLOR = defender_color;
+	} else {
+		COLOR = frontline_color;
+	}
+}
+"""
+		mat.shader = shader
+		r.material = mat
+		r.visible = false
+		add_child(r)
+		attack_renderers.append(r)
+		
+	# Instantiate highlight layer on top of base map
+	highlight_node = Node2D.new()
+	highlight_node.name = "Highlight2D"
+	highlight_node.draw.connect(_draw_highlights)
+	add_child(highlight_node)
+		
+	scale_polygons()
+	GameState.connect("ready", scale_polygons) # Re-scale if data updates
+	
+	_load_and_process_capital_icon()
+	
+	set_process(false) # Start paused, only process when flashing
+
+func trigger_redraw():
+	super.queue_redraw()
+	if _viewport:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func queue_highlight_redraw():
+	if highlight_node:
+		highlight_node.queue_redraw()
+	if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	
+func flash_country(code: String, color: Color, duration: float = 0.5):
+	active_flashes[code] = {
+		"timer": duration,
+		"max_duration": duration,
+		"color": color
+	}
+	set_process(true)
+	if _viewport:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	queue_highlight_redraw()
+
+func is_country_under_active_attack(code: String) -> bool:
+	var game_rules = get_node_or_null("/root/GameRules")
+	if not game_rules:
+		return false
+	for op in game_rules.active_operations:
+		if op.get("canceled", false) or op.get("is_reinforcement", false):
+			continue
+		if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+			continue
+			
+		var tgt = op["target_code"]
+		if tgt == code:
+			return true
+		if code.begins_with(tgt + "_"):
+			var c_data = GameState.countries.get(code)
+			if c_data and c_data["owner"] == op["attacker_faction"]:
+				return true
+	return false
+
+func _get_current_under_attack_countries() -> Array:
+	var list = []
+	var game_rules = get_node_or_null("/root/GameRules")
+	if game_rules:
+		for op in game_rules.active_operations:
+			if op.get("canceled", false):
+				continue
+			if op.get("is_reinforcement", false):
+				continue
+			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+				continue
+			var code = op["target_code"]
+			if not list.has(code):
+				list.append(code)
+	list.sort()
+	return list
+
+func get_operation_direction(op: Dictionary, target_code: String) -> Vector2:
+	if op["sources"].is_empty():
+		return Vector2.RIGHT
+	var first_src_code = op["sources"][0]["code"]
+	return get_pixel_direction(first_src_code, target_code)
+
+func get_pixel_direction(src_code: String, tgt_code: String) -> Vector2:
+	if not GameState.countries.has(src_code) or not GameState.countries.has(tgt_code):
+		return Vector2.RIGHT
+	var src_center = GameState.countries[src_code]["center_2d"]
+	var tgt_center = GameState.countries[tgt_code]["center_2d"]
+	var diff_lon = tgt_center.x - src_center.x
+	if diff_lon > 180.0:
+		src_center.x += 360.0
+	elif diff_lon < -180.0:
+		src_center.x -= 360.0
+	var src_pixel = to_pixel(src_center)
+	var tgt_pixel = to_pixel(tgt_center)
+	var dir = (tgt_pixel - src_pixel).normalized()
+	if dir.length_squared() < 0.001:
+		return Vector2.RIGHT
+	return dir
+
+func _draw_attack_renderer(index: int):
+	var code = attack_renderer_targets[index]
+	if code == "":
+		return
+	var r = attack_renderers[index]
+	var polys = attack_renderer_polygons[index]
+	for poly in polys:
+		if poly.size() >= 3:
+			r.draw_polygon(poly, [Color.WHITE])
+
+func _process(delta):
+	var has_operations = false
+	var game_rules = get_node_or_null("/root/GameRules")
+	if game_rules:
+		has_operations = not game_rules.active_operations.is_empty()
+		
+	var current_under_attack = _get_current_under_attack_countries()
+	if current_under_attack != _last_under_attack_countries:
+		_last_under_attack_countries = current_under_attack
+		trigger_redraw()
+		
+	# Update active attack renderers
+	for r in attack_renderers:
+		r.visible = false
+		
+	for i in range(attack_renderer_targets.size()):
+		attack_renderer_targets[i] = ""
+		
+	if game_rules:
+		var idx = 0
+		var processed_targets = {}
+		for op in game_rules.active_operations:
+			if op.get("canceled", false) or op.get("is_reinforcement", false):
+				continue
+			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+				continue
+			var tgt_code = op["target_code"]
+			if not GameState.countries.has(tgt_code):
+				continue
+			if not is_country_visible_to_camera(tgt_code):
+				continue
+			if processed_targets.has(tgt_code):
+				continue
+				
+			processed_targets[tgt_code] = true
+			
+			if idx < attack_renderers.size():
+				var r = attack_renderers[idx]
+				attack_renderer_targets[idx] = tgt_code
+				
+				# Retrieve or calculate combined polys
+				var attacker_faction = op["attacker_faction"]
+				var combined_polys = []
+				if op.has("_cached_combined_polys"):
+					combined_polys = op["_cached_combined_polys"]
+				else:
+					var temp_polys = []
+					if country_polygons_scaled.has(tgt_code):
+						for poly in country_polygons_scaled[tgt_code]:
+							temp_polys.append(poly)
+					for other_code in country_polygons_scaled.keys():
+						if other_code.begins_with(tgt_code + "_"):
+							var c_data = GameState.countries.get(other_code)
+							if c_data and c_data["owner"] == attacker_faction:
+								for poly in country_polygons_scaled[other_code]:
+									temp_polys.append(poly)
+					combined_polys = temp_polys
+					op["_cached_combined_polys"] = combined_polys
+					
+				attack_renderer_polygons[idx] = combined_polys
+				
+				# Update uniforms
+				var ratio = clamp(op["progress"] / op["duration"], 0.0, 1.0) * op.get("max_ratio", 1.0)
+				var defender_faction = op["defender_faction"]
+				
+				var attacker_color = GameState.FACTIONS.get(attacker_faction, GameState.FACTIONS["neutral"])["color"]
+				var defender_color = GameState.FACTIONS.get(defender_faction, GameState.FACTIONS["neutral"])["color"]
+				
+				var dir = Vector2.RIGHT
+				if op.has("_cached_dir"):
+					dir = op["_cached_dir"]
+				else:
+					dir = get_operation_direction(op, tgt_code)
+					op["_cached_dir"] = dir
+					
+				var min_proj = 0.0
+				var max_proj = 0.0
+				if op.has("_cached_min_proj"):
+					min_proj = op["_cached_min_proj"]
+					max_proj = op["_cached_max_proj"]
+				else:
+					min_proj = 9999999.0
+					max_proj = -9999999.0
+					if country_polygons_scaled.has(tgt_code):
+						for poly in country_polygons_scaled[tgt_code]:
+							for pt in poly:
+								var p = pt.dot(dir)
+								if p < min_proj: min_proj = p
+								if p > max_proj: max_proj = p
+					op["_cached_min_proj"] = min_proj
+					op["_cached_max_proj"] = max_proj
+					
+				var split_proj = min_proj + ratio * (max_proj - min_proj)
+				
+				var time_sec = Time.get_ticks_msec() / 1000.0
+				var pulse = 0.5 + 0.5 * sin(time_sec * 12.0)
+				var frontline_color = Color(1.0, 0.95, 0.4).lerp(Color(1.0, 0.4, 0.15), pulse)
+				
+				var mat = r.material as ShaderMaterial
+				mat.set_shader_parameter("dir", dir)
+				mat.set_shader_parameter("split_proj", split_proj)
+				mat.set_shader_parameter("attacker_color", attacker_color)
+				mat.set_shader_parameter("defender_color", defender_color)
+				mat.set_shader_parameter("frontline_color", frontline_color)
+				mat.set_shader_parameter("frontline_width", 3.0)
+				
+				r.visible = true
+				r.queue_redraw()
+				idx += 1
+				
+	var has_visible_operations = false
+	var has_visible_flashes = false
+	if game_rules:
+		for op in game_rules.active_operations:
+			if op.get("canceled", false) or op.get("is_reinforcement", false):
+				continue
+			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+				continue
+			var tgt_code = op["target_code"]
+			if is_country_visible_to_camera(tgt_code):
+				has_visible_operations = true
+				break
+				
+	for code in active_flashes.keys():
+		if is_country_visible_to_camera(code):
+			has_visible_flashes = true
+			break
+			
+	if has_visible_flashes or has_visible_operations:
+		if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	else:
+		if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ONCE:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			
+	if active_flashes.is_empty() and not has_operations:
+		set_process(false)
+		update_timer = 0.0
+		if _viewport:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		return
+		
+	var to_remove = []
+	for code in active_flashes.keys():
+		var flash = active_flashes[code]
+		flash["timer"] -= delta
+		if flash["timer"] <= 0:
+			to_remove.append(code)
+			
+	for code in to_remove:
+		active_flashes.erase(code)
+		
+	# Only queue redraw at the throttled framerate, or instantly if a flash just ended
+	update_timer += delta
+	if update_timer >= UPDATE_INTERVAL or not to_remove.is_empty():
+		update_timer = fmod(update_timer, UPDATE_INTERVAL)
+		queue_highlight_redraw()
+
+func clean_polygon(poly: PackedVector2Array) -> PackedVector2Array:
+	var cleaned = PackedVector2Array()
+	if poly.size() < 3:
+		return cleaned
+	
+	# Remove consecutive duplicate vertices
+	var last_pt = poly[0]
+	cleaned.append(last_pt)
+	for i in range(1, poly.size()):
+		var pt = poly[i]
+		if pt.distance_to(last_pt) > 0.001:
+			cleaned.append(pt)
+			last_pt = pt
+			
+	# Remove trailing duplicate of the first point
+	while cleaned.size() > 2 and cleaned[cleaned.size() - 1].distance_to(cleaned[0]) < 0.001:
+		cleaned.remove_at(cleaned.size() - 1)
+		
+	if cleaned.size() < 3:
+		return PackedVector2Array()
+	return cleaned
+
+func clean_pixel_polygon(poly: PackedVector2Array) -> PackedVector2Array:
+	var cleaned = PackedVector2Array()
+	if poly.size() < 3:
+		return cleaned
+	
+	# Remove consecutive duplicate vertices in pixel space (closer than 0.2 pixels)
+	var last_pt = poly[0]
+	cleaned.append(last_pt)
+	for i in range(1, poly.size()):
+		var pt = poly[i]
+		if pt.distance_to(last_pt) > 0.2:
+			cleaned.append(pt)
+			last_pt = pt
+			
+	# Remove trailing duplicate of the first point
+	while cleaned.size() > 2 and cleaned[cleaned.size() - 1].distance_to(cleaned[0]) < 0.2:
+		cleaned.remove_at(cleaned.size() - 1)
+		
+	if cleaned.size() < 3:
+		return PackedVector2Array()
+	return cleaned
+
+func split_polygon_at_meridian(poly: PackedVector2Array, code: String) -> Array:
+	if code == "ATA" or poly.size() < 3:
+		return [poly]
+		
+	var crosses = false
+	for i in range(poly.size()):
+		var pt1 = poly[i]
+		var pt2 = poly[(i + 1) % poly.size()]
+		if abs(pt1.x - pt2.x) > 180.0:
+			crosses = true
+			break
+	if not crosses:
+		return [poly]
+		
+	# Unroll longitude to make it continuous
+	var unrolled = PackedVector2Array()
+	unrolled.append(poly[0])
+	var offset = 0.0
+	for i in range(1, poly.size()):
+		var prev = poly[i - 1].x
+		var curr = poly[i].x
+		var diff = curr - prev
+		if diff > 180.0:
+			offset -= 360.0
+		elif diff < -180.0:
+			offset += 360.0
+		unrolled.append(Vector2(curr + offset, poly[i].y))
+		
+	# Find bounds of unrolled polygon to decide where to shift it
+	var min_x = 9999.0
+	var max_x = -9999.0
+	for pt in unrolled:
+		if pt.x < min_x: min_x = pt.x
+		if pt.x > max_x: max_x = pt.x
+		
+	var center_x = (min_x + max_x) / 2.0
+	var shift_to_center = 180.0 - center_x
+	var grid_shift = round(shift_to_center / 360.0) * 360.0
+	
+	var shifted_poly = PackedVector2Array()
+	for pt in unrolled:
+		shifted_poly.append(Vector2(pt.x + grid_shift, pt.y))
+		
+	var box1 = PackedVector2Array([
+		Vector2(0.001, -100),
+		Vector2(180, -100),
+		Vector2(180, 100),
+		Vector2(0.001, 100)
+	])
+	var box2 = PackedVector2Array([
+		Vector2(180, -100),
+		Vector2(359.999, -100),
+		Vector2(359.999, 100),
+		Vector2(180, 100)
+	])
+	
+	var intersect1 = Geometry2D.intersect_polygons(shifted_poly, box1)
+	var intersect2 = Geometry2D.intersect_polygons(shifted_poly, box2)
+	
+	var results = []
+	
+	for p in intersect1:
+		if p.size() >= 3:
+			var mapped_p = PackedVector2Array()
+			for pt in p:
+				mapped_p.append(Vector2(pt.x - grid_shift, pt.y))
+			mapped_p = normalize_polygon_longitude(mapped_p)
+			results.append(mapped_p)
+			
+	for p in intersect2:
+		if p.size() >= 3:
+			var mapped_p = PackedVector2Array()
+			for pt in p:
+				mapped_p.append(Vector2(pt.x - grid_shift, pt.y))
+			mapped_p = normalize_polygon_longitude(mapped_p)
+			results.append(mapped_p)
+			
+	return results
+
+func normalize_polygon_longitude(poly: PackedVector2Array) -> PackedVector2Array:
+	if poly.size() == 0:
+		return poly
+	var sum_x = 0.0
+	for pt in poly:
+		sum_x += pt.x
+	var avg_x = sum_x / poly.size()
+	
+	var shift = 0.0
+	if avg_x < -180.0:
+		shift = 360.0
+	elif avg_x > 180.0:
+		shift = -360.0
+		
+	if shift != 0.0:
+		var shifted = PackedVector2Array()
+		for pt in poly:
+			shifted.append(Vector2(pt.x + shift, pt.y))
+		return shifted
+	return poly
+
+# Simplifies a polyline using the Ramer-Douglas-Peucker algorithm.
+func simplify_polyline(points: PackedVector2Array, epsilon: float) -> PackedVector2Array:
+	if points.size() < 3:
+		return points
+		
+	var dmax = 0.0
+	var index = 0
+	var end = points.size() - 1
+	
+	# Line segment line formula parameters: ax + by + c = 0
+	var p1 = points[0]
+	var p2 = points[end]
+	
+	var line_vec = p2 - p1
+	var line_len = line_vec.length()
+	
+	for i in range(1, end):
+		var p = points[i]
+		var d = 0.0
+		if line_len > 0.0001:
+			# Perpendicular distance from point p to line segment p1-p2
+			d = abs(line_vec.x * (p1.y - p.y) - (p1.x - p.x) * line_vec.y) / line_len
+		else:
+			d = p1.distance_to(p)
+			
+		if d > dmax:
+			index = i
+			dmax = d
+			
+	if dmax > epsilon:
+		# Recursive call
+		var results1 = simplify_polyline(points.slice(0, index + 1), epsilon)
+		var results2 = simplify_polyline(points.slice(index), epsilon)
+		
+		# Merge results
+		var final_points = PackedVector2Array()
+		final_points.append_array(results1.slice(0, results1.size() - 1))
+		final_points.append_array(results2)
+		return final_points
+	else:
+		return PackedVector2Array([p1, p2])
+
+func scale_polygons():
+	country_polygons_scaled.clear()
+	country_polygons_bounds.clear()
+	country_polygons_closed.clear()
+	for code in GameState.countries.keys():
+		var scaled_polys = []
+		var scaled_bounds = []
+		var closed_polys = []
+		for poly in GameState.countries[code]["polygons"]:
+			var split_polys = split_polygon_at_meridian(poly, code)
+			for sub_poly in split_polys:
+				if sub_poly.size() < 3:
+					continue
+				
+				var cleaned_poly = clean_polygon(sub_poly)
+				if cleaned_poly.size() < 3:
+					continue
+					
+				var scaled_poly = PackedVector2Array()
+				for pt in cleaned_poly:
+					scaled_poly.append(to_pixel(pt))
+					
+				scaled_poly = clean_pixel_polygon(scaled_poly)
+				if scaled_poly.size() >= 3:
+					var simplified = simplify_polyline(scaled_poly, 0.15)
+					if not Geometry2D.triangulate_polygon(simplified).is_empty():
+						scaled_poly = simplified
+				if scaled_poly.size() < 3:
+					continue
+					
+				# Initialize bounding box coordinates
+				var min_pt = scaled_poly[0]
+				var max_pt = scaled_poly[0]
+				for pt in scaled_poly:
+					if pt.x < min_pt.x: min_pt.x = pt.x
+					elif pt.x > max_pt.x: max_pt.x = pt.x
+					if pt.y < min_pt.y: min_pt.y = pt.y
+					elif pt.y > max_pt.y: max_pt.y = pt.y
+				
+				# Skip extremely tiny sub-pixel polygons to avoid triangulation errors
+				var bounds_size = max_pt - min_pt
+				if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+					continue
+				
+				# Verify triangulation viability in pixel space
+				var triangles = Geometry2D.triangulate_polygon(scaled_poly)
+				if triangles.is_empty():
+					# Try adding a tiny offset to clean self-intersections or colinear segments
+					var offset_polys = Geometry2D.offset_polygon(scaled_poly, 0.1)
+					if not offset_polys.is_empty():
+						for opoly in offset_polys:
+							scaled_polys.append(opoly)
+							# Create closed loop for the offset poly
+							var closed_opoly = PackedVector2Array(opoly)
+							closed_opoly.append(opoly[0])
+							closed_polys.append(closed_opoly)
+							# Update bounds for the offset polygon
+							var omin = opoly[0]
+							var omax = opoly[0]
+							for opt in opoly:
+								if opt.x < omin.x: omin.x = opt.x
+								elif opt.x > omax.x: omax.x = opt.x
+								if opt.y < omin.y: omin.y = opt.y
+								elif opt.y > omax.y: omax.y = opt.y
+							scaled_bounds.append(Rect2(omin, omax - omin))
+					else:
+						print("TRIANGULATION_FAILED: ", code, " size: ", scaled_poly.size())
+						scaled_polys.append(scaled_poly)
+						# Create closed loop
+						var closed_loop = PackedVector2Array(scaled_poly)
+						closed_loop.append(scaled_poly[0])
+						closed_polys.append(closed_loop)
+						scaled_bounds.append(Rect2(min_pt, max_pt - min_pt))
+				else:
+					scaled_polys.append(scaled_poly)
+					# Create closed loop
+					var closed_loop = PackedVector2Array(scaled_poly)
+					closed_loop.append(scaled_poly[0])
+					closed_polys.append(closed_loop)
+					scaled_bounds.append(Rect2(min_pt, max_pt - min_pt))
+		country_polygons_scaled[code] = scaled_polys
+		country_polygons_bounds[code] = scaled_bounds
+		country_polygons_closed[code] = closed_polys
+
+	# Scale subnational regions
+	subnational_polygons_scaled.clear()
+	subnational_polygons_bounds.clear()
+	subnational_polygons_closed.clear()
+	for code in GameState.subnational_regions.keys():
+		var scaled_polys = []
+		var scaled_bounds = []
+		var closed_polys = []
+		for poly in GameState.subnational_regions[code]["polygons"]:
+			var split_polys = split_polygon_at_meridian(poly, code)
+			for sub_poly in split_polys:
+				if sub_poly.size() < 3:
+					continue
+				var cleaned_poly = clean_polygon(sub_poly)
+				if cleaned_poly.size() < 3:
+					continue
+				var scaled_poly = PackedVector2Array()
+				for pt in cleaned_poly:
+					scaled_poly.append(to_pixel(pt))
+				scaled_poly = clean_pixel_polygon(scaled_poly)
+				if scaled_poly.size() >= 3:
+					scaled_poly = simplify_polyline(scaled_poly, 0.15)
+				if scaled_poly.size() < 3:
+					continue
+				var min_pt = scaled_poly[0]
+				var max_pt = scaled_poly[0]
+				for pt in scaled_poly:
+					if pt.x < min_pt.x: min_pt.x = pt.x
+					elif pt.x > max_pt.x: max_pt.x = pt.x
+					if pt.y < min_pt.y: min_pt.y = pt.y
+					elif pt.y > max_pt.y: max_pt.y = pt.y
+				var bounds_size = max_pt - min_pt
+				if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+					continue
+				scaled_polys.append(scaled_poly)
+				var closed_loop = PackedVector2Array(scaled_poly)
+				closed_loop.append(scaled_poly[0])
+				closed_polys.append(closed_loop)
+				scaled_bounds.append(Rect2(min_pt, bounds_size))
+		subnational_polygons_scaled[code] = scaled_polys
+		subnational_polygons_bounds[code] = scaled_bounds
+		subnational_polygons_closed[code] = closed_polys
+	trigger_redraw()
+
+# Converts geographic lon/lat coords to texture pixel coordinates.
+# Data range: lon x ∈ [-180, 180], lat y ∈ [-90, 90] (Y increases northward).
+# Texture: pixel (0,0) = top-left = NW corner. Y must be flipped.
+# The SubViewport renders Y-down; uv1_scale=(1,-1,1) in main.gd flips it on the globe.
+func to_pixel(pt: Vector2) -> Vector2:
+	return Vector2(
+		(pt.x + 180.0) * SCALE_X,
+		(90.0 - pt.y) * SCALE_Y
+	)
+
+# Find which country contains a given texture-space pixel position.
+# Uses country_polygons_scaled (same coords as _draw), so rendering and picking
+# are always in sync — no lon/lat calibration needed.
+func get_country_at_pixel(pixel_pos: Vector2) -> String:
+	if pixel_pos.distance_to(_last_query_pixel) < 2.0:
+		return _last_query_result
+		
+	_last_query_pixel = pixel_pos
+	for code in country_polygons_scaled.keys():
+		var bounds_list = country_polygons_bounds.get(code, [])
+		var polys = country_polygons_scaled[code]
+		for i in range(polys.size()):
+			if i < bounds_list.size():
+				if not bounds_list[i].has_point(pixel_pos):
+					continue
+			if Geometry2D.is_point_in_polygon(pixel_pos, polys[i]):
+				_last_query_result = code
+				return code
+	_last_query_result = ""
+	return ""
+
+# Find which subnational region contains a given texture-space pixel position.
+func get_subnational_region_at_pixel(pixel_pos: Vector2) -> String:
+	for code in subnational_polygons_scaled.keys():
+		var bounds_list = subnational_polygons_bounds.get(code, [])
+		var polys = subnational_polygons_scaled[code]
+		for i in range(polys.size()):
+			if i < bounds_list.size():
+				if not bounds_list[i].has_point(pixel_pos):
+					continue
+			if Geometry2D.is_point_in_polygon(pixel_pos, polys[i]):
+				return code
+	return ""
+
+func set_hovered_country(code: String):
+	if hovered_country_id != code:
+		hovered_country_id = code
+		queue_highlight_redraw()
+
+func set_selected_country(code: String):
+	if code == "":
+		selected_countries_ids.clear()
+	else:
+		selected_countries_ids = [code]
+	queue_highlight_redraw()
+
+func set_selected_countries(codes: Array):
+	selected_countries_ids = codes
+	queue_highlight_redraw()
+
+# Draws a ★ glyph or capital icon + city name label on any CanvasItem at the given geographic lon/lat position.
+# Used by both _draw() (base texture) and _draw_highlights() (hover layer).
+func _draw_capital_marker(canvas: CanvasItem, geo: Vector2, city_name: String, star_color: Color, label_color: Color, star_size: int, label_size: int) -> void:
+	var font = ThemeDB.fallback_font
+	var px = to_pixel(geo)
+	var icon_h = star_size
+	
+	if capital_icon:
+		var icon_sz = Vector2(star_size, star_size) * 1.8 # Make the icon slightly larger for readability
+		var icon_rect = Rect2(px - icon_sz / 2.0, icon_sz)
+		# Modulate the icon color using the star_color/faction color
+		canvas.draw_texture_rect(capital_icon, icon_rect, false, star_color)
+		icon_h = icon_sz.y
+	else:
+		var star_str = "★"
+		var star_sz = font.get_string_size(star_str, HORIZONTAL_ALIGNMENT_CENTER, -1, star_size)
+		var star_pos = px - star_sz / 2.0
+		star_pos.y += font.get_ascent(star_size)
+		canvas.draw_string(font, star_pos + Vector2(1, 1), star_str, HORIZONTAL_ALIGNMENT_CENTER, -1, star_size, Color(0, 0, 0, 0.75))
+		canvas.draw_string(font, star_pos, star_str, HORIZONTAL_ALIGNMENT_CENTER, -1, star_size, star_color)
+		icon_h = star_sz.y
+
+	var label_sz = font.get_string_size(city_name, HORIZONTAL_ALIGNMENT_CENTER, -1, label_size)
+	var label_pos = px - label_sz / 2.0
+	label_pos.y += font.get_ascent(label_size) + icon_h * 0.55
+	canvas.draw_string(font, label_pos + Vector2(1, 1), city_name, HORIZONTAL_ALIGNMENT_CENTER, -1, label_size, Color(0, 0, 0, 0.75))
+	canvas.draw_string(font, label_pos, city_name, HORIZONTAL_ALIGNMENT_CENTER, -1, label_size, label_color)
+
+func _load_and_process_capital_icon():
+	var png_path = "res://assets/capital_marker.png"
+	var jpg_path = "res://assets/capital_marker.jpg"
+	
+	# Try to load the PNG as a resource first (works in both editor and exported builds)
+	if ResourceLoader.exists(png_path):
+		capital_icon = load(png_path)
+		if capital_icon:
+			print("Loaded capital_icon resource from PNG.")
+			return
+			
+	# If resource load fails and we are in editor, try dynamic processing
+	if OS.has_feature("editor"):
+		if not FileAccess.file_exists(png_path) and FileAccess.file_exists(jpg_path):
+			var img = Image.load_from_file(jpg_path)
+			if img:
+				img.convert(Image.FORMAT_RGBA8)
+				for y in range(img.get_height()):
+					for x in range(img.get_width()):
+						var col = img.get_pixel(x, y)
+						# Key out the dark background
+						var brightness = col.r * 0.299 + col.g * 0.587 + col.b * 0.114
+						if brightness < 0.15:
+							img.set_pixel(x, y, Color(0, 0, 0, 0))
+						else:
+							# Blend smoothly based on brightness
+							var alpha = clamp((brightness - 0.15) / 0.15, 0.0, 1.0)
+							col.a = alpha
+							img.set_pixel(x, y, col)
+				var err = img.save_png(png_path)
+				if err == OK:
+					print("Processed capital_marker.jpg and saved as capital_marker.png")
+				else:
+					printerr("Failed to save processed capital_marker.png: ", err)
+		
+		# Now try loading it dynamically since the editor hasn't imported the new PNG yet
+		if FileAccess.file_exists(png_path):
+			var img = Image.load_from_file(png_path)
+			if img:
+				capital_icon = ImageTexture.create_from_image(img)
+				print("Loaded capital_icon texture dynamically in editor.")
+				return
+				
+	# Last resort: Try standard load on the JPG fallback if it exists
+	if ResourceLoader.exists(jpg_path):
+		capital_icon = load(jpg_path)
+		if capital_icon:
+			print("Loaded capital_icon resource from JPG fallback.")
+
+
+func merge_polygon_list(polys: Array) -> Array:
+	if polys.is_empty():
+		return []
+		
+	# 1. Inflate all polygons slightly to bridge simplification gaps
+	var inflated_polys = []
+	for poly in polys:
+		if poly.size() < 3:
+			continue
+		var grown = Geometry2D.offset_polygon(poly, 2.0)
+		for g in grown:
+			if g.size() >= 3:
+				inflated_polys.append(g)
+				
+	if inflated_polys.is_empty():
+		return []
+		
+	# 2. Merge overlapping polygons
+	var merged = []
+	for poly in inflated_polys:
+		if merged.is_empty():
+			merged.append(poly)
+			continue
+			
+		var current = poly
+		var i = 0
+		while i < merged.size():
+			var m_poly = merged[i]
+			var res = Geometry2D.merge_polygons(m_poly, current)
+			if res.size() == 1:
+				current = res[0]
+				merged.remove_at(i)
+				i = 0
+			else:
+				i += 1
+		merged.append(current)
+		
+	# 3. Deflate merged polygons back to their original size
+	var deflated_polys = []
+	for poly in merged:
+		var shrunk = Geometry2D.offset_polygon(poly, -2.0)
+		for s in shrunk:
+			if s.size() >= 3:
+				deflated_polys.append(s)
+				
+	if deflated_polys.is_empty():
+		return deflated_polys
+		
+	return deflated_polys
+
+func is_subnational_visible_to_camera(sub_code: String) -> bool:
+	var parts = sub_code.split("_")
+	if parts.size() > 0:
+		return is_country_visible_to_camera(parts[0])
+	return true
+
+func is_country_visible_to_camera(code: String) -> bool:
+	var main_node = get_parent().get_parent()
+	if not main_node or not ("camera_controller" in main_node) or not ("globe_mesh" in main_node):
+		return true
+		
+	var camera_controller = main_node.camera_controller
+	if not camera_controller or not camera_controller.camera:
+		return true
+		
+	var camera = camera_controller.camera
+	if not camera.is_inside_tree() or not camera.current:
+		return true
+		
+	var globe = main_node.globe_mesh
+	if not globe or not globe.is_inside_tree():
+		return true
+		
+	var zoom_level = camera.position.z
+	if zoom_level > 2.5:
+		return true # Disable culling when zoomed out
+		
+	var c_data = GameState.countries.get(code)
+	if not c_data:
+		return false
+		
+	var center_lat_lon = c_data["center_2d"]
+	var lat_rad = deg_to_rad(center_lat_lon.y)
+	var lon_rad = deg_to_rad(center_lat_lon.x)
+	var local_pos = Vector3(
+		-sin(lon_rad) * cos(lat_rad),
+		sin(lat_rad),
+		-cos(lon_rad) * cos(lat_rad)
+	)
+	
+	var world_pos = globe.global_transform * local_pos
+	var world_normal = (globe.global_transform.basis * local_pos).normalized()
+	
+	var cam_pos = camera.global_position
+	var to_cam = cam_pos - world_pos
+	var dot = world_normal.dot(to_cam.normalized())
+	if dot < -0.2:
+		return false
+		
+	var cam_to_globe = -cam_pos
+	var cam_to_country = world_pos - cam_pos
+	var cos_angle = cam_to_globe.normalized().dot(cam_to_country.normalized())
+	var angle_deg = rad_to_deg(acos(clamp(cos_angle, -1.0, 1.0)))
+	
+	var max_angle = 35.0
+	if zoom_level < 2.0:
+		max_angle = 45.0
+	if zoom_level < 1.5:
+		max_angle = 55.0
+		
+	return angle_deg <= max_angle
+
+func _draw():
+	# 1. Fill background (Ocean)
+	draw_rect(Rect2(0, 0, MAP_WIDTH, MAP_HEIGHT), Color(0.08, 0.12, 0.18)) # Dark ocean blue
+	
+	# 2. Draw country base fills & dark borders directly by owner
+	for code in country_polygons_scaled.keys():
+		if is_country_under_active_attack(code):
+			continue
+			
+		var c_data = GameState.countries[code]
+		var faction_id = c_data["owner"]
+		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+		var base_color = faction["color"]
+		
+		var polys = country_polygons_scaled[code]
+		for poly in polys:
+			if poly.size() >= 3:
+				draw_polygon(poly, [base_color])
+				
+		var closed_polys = country_polygons_closed.get(code, [])
+		for closed_poly in closed_polys:
+			draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
+
+	# 3.5. Draw Fog of War Shroud over unrevealed territories (Muted / Desaturated style)
+	if GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move":
+		var game_rules = get_node_or_null("/root/GameRules")
+		if game_rules and game_rules.has_method("get_visible_countries"):
+			var local_f = MultiplayerManager.local_faction
+			var visible_dict = game_rules.get_visible_countries(local_f)
+			var fog_fill_color = Color(0.05, 0.07, 0.12, 0.62) # Semi-transparent darkening shroud to mute/desaturate
+			var fog_border_color = Color(0.02, 0.03, 0.06, 0.45)
+			
+			for code in country_polygons_scaled.keys():
+				if not visible_dict.has(code):
+					var polys = country_polygons_scaled[code]
+					for poly in polys:
+						if poly.size() >= 3:
+							draw_polygon(poly, [fog_fill_color])
+							
+					var closed_polys = country_polygons_closed.get(code, [])
+					for closed_poly in closed_polys:
+						draw_polyline(closed_poly, fog_border_color, 1.2 * LINE_SCALE, true)
+
+	# Draw subnational outlines if enabled
+	if show_subdivisions:
+		for code in subnational_polygons_closed.keys():
+			var closed_polys = subnational_polygons_closed[code]
+			for closed_poly in closed_polys:
+				draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
+
+	# 4. Draw all capital city markers if the toggle is on
+	if show_all_capitals and not GameState.capital_cities.is_empty():
+		var game_rules = get_node_or_null("/root/GameRules")
+		var visible_dict = {}
+		if game_rules and (GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"):
+			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
+			
+		for code in GameState.capital_cities.keys():
+			if not visible_dict.is_empty() and not visible_dict.has(code):
+				continue # Shrouded by Fog of War
+				
+			var cap = GameState.capital_cities[code]
+			if cap["city"] == "N/A":
+				continue
+			var c_data = GameState.countries.get(code, {})
+			var faction_owner = c_data.get("owner", "neutral")
+			var star_color = Color(0.90, 0.78, 0.30, 0.85) if faction_owner == "neutral" else Color(1.0, 0.92, 0.25, 1.0)
+			var label_color = Color(0.88, 0.88, 0.88, 0.75) if faction_owner == "neutral" else Color(1.0, 1.0, 1.0, 0.95)
+			_draw_capital_marker(self, Vector2(cap["lon"], cap["lat"]), cap["city"], star_color, label_color, int(13 * LINE_SCALE), int(10 * LINE_SCALE))
+
+	# 5. Draw flat troop labels on the texture if 2D mode is active
+	if GameState.show_troop_labels == "2d":
+		var font = ThemeDB.fallback_font
+		var font_size = int(18 * LINE_SCALE)
+		
+		var game_rules = get_node_or_null("/root/GameRules")
+		var visible_dict = {}
+		if game_rules and (GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"):
+			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
+			
+		for code in country_polygons_scaled.keys():
+			var c_data = GameState.countries[code]
+			var center_pixel = to_pixel(c_data["center_2d"])
+			
+			var is_lbl_visible = visible_dict.is_empty() or visible_dict.has(code)
+			var txt = str(c_data["army_strength"]) if is_lbl_visible else "???"
+			var text_color = Color.WHITE if is_lbl_visible else Color(0.7, 0.75, 0.8, 0.7)
+			
+			var string_size = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+			var text_pos = center_pixel - string_size / 2.0
+			text_pos.y += font.get_ascent(font_size)
+			
+			# Draw shadow
+			draw_string(font, text_pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color(0, 0, 0, 0.85 if is_lbl_visible else 0.45))
+			# Draw text
+			draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, text_color)
+
+# Interpolates position and direction along a multi-segment pixel path using cached lengths.
+func interpolate_path_pixels_cached(src: Dictionary, ratio: float) -> Dictionary:
+	var path_pixels = src.get("_cached_path_pixels", [])
+	if path_pixels.size() < 2:
+		return {"position": Vector2.ZERO, "direction": Vector2.RIGHT}
+	if path_pixels.size() == 2:
+		var p = path_pixels[0].lerp(path_pixels[1], ratio)
+		var d = (path_pixels[1] - path_pixels[0]).normalized()
+		return {"position": p, "direction": d}
+		
+	var segment_lengths = src.get("_cached_segment_lengths", [])
+	var total_length = src.get("_cached_total_length", 0.0)
+	var target_dist = ratio * total_length
+	var current_dist = 0.0
+	
+	for i in range(path_pixels.size() - 1):
+		var l = segment_lengths[i]
+		if current_dist + l >= target_dist or i == path_pixels.size() - 2:
+			var segment_ratio = 0.0
+			if l > 0.001:
+				segment_ratio = (target_dist - current_dist) / l
+			var p = path_pixels[i].lerp(path_pixels[i + 1], segment_ratio)
+			var d = (path_pixels[i + 1] - path_pixels[i]).normalized()
+			return {"position": p, "direction": d}
+		current_dist += l
+		
+	return {"position": path_pixels[-1], "direction": Vector2.RIGHT}
+
+func _draw_highlights():
+	# Draw outlines for countries under active attack (around their combined cache shape)
+	var game_rules = get_node_or_null("/root/GameRules")
+	if game_rules:
+		for op in game_rules.active_operations:
+			if op.get("canceled", false) or op.get("is_reinforcement", false):
+				continue
+			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+				continue
+			var tgt_code = op["target_code"]
+			if not is_country_visible_to_camera(tgt_code):
+				continue
+			var combined = op.get("_cached_combined_polys", [])
+			for poly in combined:
+				if poly.size() >= 3:
+					var closed_poly = PackedVector2Array(poly)
+					closed_poly.append(poly[0])
+					highlight_node.draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
+
+	# Draw hover and selection overlays on top of the static base map.
+	# This node redraws frequently when the mouse hovers over boundaries,
+	# but only draws at most two countries (very low CPU/GPU cost).
+	
+	# Draw hovered subnational region overlay if enabled
+	if show_subdivisions and hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
+		if is_subnational_visible_to_camera(hovered_subnational_id):
+			var polys = subnational_polygons_scaled[hovered_subnational_id]
+			var draw_color = Color(1.0, 1.0, 1.0, 0.2)
+			for poly in polys:
+				if poly.size() >= 3:
+					highlight_node.draw_polygon(poly, [draw_color])
+			var closed_polys = subnational_polygons_closed.get(hovered_subnational_id, [])
+			for closed_poly in closed_polys:
+				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
+
+	# 1. Draw hovered country highlight (lightened base color) and outline (crisp white)
+	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
+		if is_country_visible_to_camera(hovered_country_id):
+			var polys = country_polygons_scaled[hovered_country_id]
+			var c_data = GameState.countries[hovered_country_id]
+			var faction_id = c_data["owner"]
+			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+			var draw_color = faction["color"].lightened(0.15)
+			
+			# Draw highlight fill
+			for poly in polys:
+				if poly.size() >= 3:
+					highlight_node.draw_polygon(poly, [draw_color])
+			
+			# Draw outline outline on top (only if not also selected)
+			if not selected_countries_ids.has(hovered_country_id):
+				var closed_polys = country_polygons_closed.get(hovered_country_id, [])
+				for closed_poly in closed_polys:
+					highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0), 2.5 * LINE_SCALE, true)
+					
+			# Draw the hovered country's capital marker on top of the highlight
+			if GameState.capital_cities.has(hovered_country_id):
+				var cap = GameState.capital_cities[hovered_country_id]
+				if cap["city"] != "N/A":
+					_draw_capital_marker(highlight_node, Vector2(cap["lon"], cap["lat"]), cap["city"], Color(1.0, 0.92, 0.25, 1.0), Color(1.0, 1.0, 1.0, 1.0), int(15 * LINE_SCALE), int(12 * LINE_SCALE))
+				
+	# 2. Draw selected countries highlights (lightened base color) and outlines (glowing gold)
+	for selected_code in selected_countries_ids:
+		if selected_code != "" and country_polygons_scaled.has(selected_code):
+			if not is_country_visible_to_camera(selected_code):
+				continue
+			var polys = country_polygons_scaled[selected_code]
+			var c_data = GameState.countries[selected_code]
+			var faction_id = c_data["owner"]
+			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+			var draw_color = faction["color"].lightened(0.3)
+			
+			# Draw highlight fill
+			for poly in polys:
+				if poly.size() >= 3:
+					highlight_node.draw_polygon(poly, [draw_color])
+			
+			# Draw highlight outline on top
+			var closed_polys = country_polygons_closed.get(selected_code, [])
+			for closed_poly in closed_polys:
+				highlight_node.draw_polyline(closed_poly, Color(1.0, 0.85, 0.1), 4.0 * LINE_SCALE, true)
+
+	# 3. Draw active country flashes
+	for code in active_flashes.keys():
+		if country_polygons_scaled.has(code):
+			if not is_country_visible_to_camera(code):
+				continue
+			var flash = active_flashes[code]
+			var alpha = flash["timer"] / flash["max_duration"]
+			var draw_color = Color(flash["color"], alpha * 0.6)
+			
+			var polys = country_polygons_scaled[code]
+			for poly in polys:
+				if poly.size() >= 3:
+					highlight_node.draw_polygon(poly, [draw_color])
+
+	# 4 & 5. Process active operations in a single pass to gather conflict outlines and arrow graphics
+	var conflict_countries = {} # code -> Color
+	var arrows_to_draw = []
+	game_rules = get_node_or_null("/root/GameRules")
+	
+	if game_rules and not game_rules.active_operations.is_empty():
+		var font = ThemeDB.fallback_font
+		var font_size = int(14 * LINE_SCALE)
+		for op in game_rules.active_operations:
+			if op.get("canceled", false):
+				continue
+			var attacker_faction = op["attacker_faction"]
+			var faction = GameState.FACTIONS.get(attacker_faction, GameState.FACTIONS["neutral"])
+			var faction_color = faction["color"]
+			
+			var tgt_code = op["target_code"]
+			if not GameState.countries.has(tgt_code):
+				continue
+				
+			if not is_country_visible_to_camera(tgt_code):
+				continue
+			
+			conflict_countries[tgt_code] = faction_color
+			
+			var is_staged = op.get("is_staged", false)
+			var ratio = 1.0 if is_staged else clamp(op["progress"] / op["duration"], 0.0, 1.0)
+			
+			var op_color = faction_color
+			if is_staged:
+				op_color.a = 0.45 # Ghost arrow for staged operations
+				
+			for src in op["sources"]:
+				var src_code = src["code"]
+				if not GameState.countries.has(src_code):
+					continue
+				
+				conflict_countries[src_code] = faction_color
+				
+				# Pre-calculate path pixels & segment metrics on the source dictionary (cached on first access)
+				var path_pixels = []
+				if not src.has("_cached_path_pixels"):
+					if src.has("path") and src["path"].size() >= 2:
+						for node_code in src["path"]:
+							if GameState.countries.has(node_code):
+								var node_center = GameState.countries[node_code]["center_2d"]
+								path_pixels.append(to_pixel(node_center))
+					else:
+						# Fallback to straight line
+						var src_center = GameState.countries[src_code]["center_2d"]
+						var tgt_center = GameState.countries[tgt_code]["center_2d"]
+						path_pixels.append(to_pixel(src_center))
+						path_pixels.append(to_pixel(tgt_center))
+					
+					src["_cached_path_pixels"] = path_pixels
+					
+					# Pre-calculate segment distances
+					var segment_lengths = []
+					var total_length = 0.0
+					if path_pixels.size() >= 2:
+						for i in range(path_pixels.size() - 1):
+							var l = path_pixels[i].distance_to(path_pixels[i + 1])
+							segment_lengths.append(l)
+							total_length += l
+					src["_cached_segment_lengths"] = segment_lengths
+					src["_cached_total_length"] = total_length
+				else:
+					path_pixels = src["_cached_path_pixels"]
+				
+				if path_pixels.size() < 2:
+					continue
+					
+				# Calculate current position and direction along the path using cached lengths
+				var interp = interpolate_path_pixels_cached(src, ratio)
+				
+				# Cache string and string size based on the current force
+				if not src.has("_cached_force") or src["_cached_force"] != src["force"]:
+					src["_cached_force"] = src["force"]
+					src["_cached_force_string"] = str(src["force"])
+					src["_cached_force_string_size"] = font.get_string_size(src["_cached_force_string"], HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+				
+				arrows_to_draw.append({
+					"path_pixels": path_pixels,
+					"segment_lengths": src["_cached_segment_lengths"],
+					"total_length": src["_cached_total_length"],
+					"current_pixel": interp["position"],
+					"direction": interp["direction"],
+					"color": op_color,
+					"ratio": ratio,
+					"force_str": src["_cached_force_string"],
+					"force_size": src["_cached_force_string_size"]
+				})
+
+	# Draw active conflict outlines (pulsing borders)
+	if not conflict_countries.is_empty():
+		var time_sec = Time.get_ticks_msec() / 1000.0
+		var pulse = 0.5 + 0.5 * sin(time_sec * 8.0) # fast pulse frequency
+		for code in conflict_countries.keys():
+			if not is_country_visible_to_camera(code):
+				continue
+			var border_color = conflict_countries[code]
+			var pulse_color = Color(border_color.r, border_color.g, border_color.b, 0.35 + 0.65 * pulse)
+			var thickness = (2.0 + 2.0 * pulse) * LINE_SCALE
+			
+			var closed_polys = country_polygons_closed.get(code, [])
+			for closed_poly in closed_polys:
+				highlight_node.draw_polyline(closed_poly, pulse_color, thickness, true)
+
+	# Draw active operations campaign arrows & text labels (properly layered on top of outlines)
+	if not arrows_to_draw.is_empty():
+		var font = ThemeDB.fallback_font
+		var font_size = int(14 * LINE_SCALE)
+		for arr in arrows_to_draw:
+			var path_pixels = arr["path_pixels"]
+			var current_pixel = arr["current_pixel"]
+			var op_color = arr["color"]
+			var ratio = arr["ratio"]
+			
+			# Draw the arrow shaft along the path up to current_pixel using a single polyline
+			var segment_lengths = arr["segment_lengths"]
+			var total_length = arr["total_length"]
+			var target_dist = ratio * total_length
+			
+			var shaft_pts = PackedVector2Array()
+			var drawn_dist = 0.0
+			for i in range(path_pixels.size() - 1):
+				shaft_pts.append(path_pixels[i])
+				var l = segment_lengths[i]
+				if drawn_dist + l >= target_dist:
+					shaft_pts.append(current_pixel)
+					break
+				drawn_dist += l
+				
+			if shaft_pts.size() >= 2:
+				highlight_node.draw_polyline(shaft_pts, op_color, 4.0 * LINE_SCALE, true)
+			
+			# Draw the arrowhead pointing towards the target
+			var direction = arr["direction"]
+			if direction.length_squared() > 0.001:
+				var angle = direction.angle()
+				var size = 12.0 * LINE_SCALE
+				var p1 = current_pixel + direction * size
+				var p2 = current_pixel + Vector2.RIGHT.rotated(angle + 2.4) * (size * 0.8)
+				var p3 = current_pixel + Vector2.RIGHT.rotated(angle - 2.4) * (size * 0.8)
+				highlight_node.draw_polygon(PackedVector2Array([p1, p2, p3]), [op_color])
+				
+				# Draw the force value floating label at the arrowhead
+				var txt = arr["force_str"]
+				var string_size = arr["force_size"]
+				
+				# Offset text above/below the arrowhead to avoid overlap
+				var offset_dir = Vector2(-direction.y, direction.x) # Perpendicular to direction
+				if offset_dir.y > 0:
+					offset_dir = -offset_dir
+				var text_pos = current_pixel + offset_dir * (18.0 * LINE_SCALE) - string_size / 2.0
+				text_pos.y += font.get_ascent(font_size)
+				
+				# Draw the force value floating label with shadow
+				highlight_node.draw_string(font, text_pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color.BLACK)
+				highlight_node.draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color.WHITE)
+
+func to_geo(pt: Vector2) -> Vector2:
+	return Vector2(
+		(pt.x / SCALE_X) - 180.0,
+		90.0 - (pt.y / SCALE_Y)
+	)
+
+func get_adjective_for_faction_name(faction_name: String) -> String:
+	var overrides = {
+		"Germany": "German",
+		"France": "French",
+		"Spain": "Spanish",
+		"United Kingdom": "British",
+		"United States": "American",
+		"China": "Chinese",
+		"Japan": "Japanese",
+		"Greece": "Greek",
+		"Poland": "Polish",
+		"Turkey": "Turkish",
+		"Canada": "Canadian",
+		"Brazil": "Brazilian",
+		"Mexico": "Mexican",
+		"Egypt": "Egyptian",
+		"Sweden": "Swedish",
+		"Norway": "Norwegian",
+		"Denmark": "Danish",
+		"Netherlands": "Dutch",
+		"Portugal": "Portuguese",
+		"Philippines": "Filipino",
+		"South Korea": "Korean",
+		"North Korea": "Korean",
+		"Vietnam": "Vietnamese",
+		"Thailand": "Thai",
+		"Malaysia": "Malaysian",
+		"Indonesia": "Indonesian",
+		"Australia": "Australian",
+		"New Zealand": "New Zealand",
+		"South Africa": "South African",
+		"Nigeria": "Nigerian",
+		"Kenya": "Kenyan",
+		"Argentina": "Argentinian",
+		"Chile": "Chilean",
+		"Colombia": "Colombian",
+		"Peru": "Peruvian",
+		"Ukraine": "Ukrainian",
+		"Finland": "Finnish",
+		"Switzerland": "Swiss",
+		"Austria": "Austrian",
+		"Belgium": "Belgian",
+		"Czech Republic": "Czech",
+		"Hungary": "Hungarian",
+		"Romania": "Romanian",
+		"Saudi Arabia": "Saudi",
+		"Iran": "Iranian",
+		"Iraq": "Iraqi",
+		"Israel": "Israeli",
+		"Pakistan": "Pakistani",
+		"Bangladesh": "Bangladeshi",
+		"Ireland": "Irish",
+		"Italy": "Italian",
+		"Russia": "Russian",
+		"India": "Indian"
+	}
+	if overrides.has(faction_name):
+		return overrides[faction_name]
+	
+	if faction_name.ends_with("land"):
+		return faction_name.replace("land", "ish")
+	if faction_name.ends_with("ia"):
+		return faction_name + "n"
+	if faction_name.ends_with("a"):
+		return faction_name + "n"
+	if faction_name.ends_with("y"):
+		return faction_name.substr(0, faction_name.length() - 1) + "ish"
+	return faction_name
+
+func _build_scaled_cache_for_country(code: String):
+	if not GameState.countries.has(code):
+		return
+	var scaled_polys = []
+	for poly in GameState.countries[code]["polygons"]:
+		var split_polys = split_polygon_at_meridian(poly, code)
+		for sub_poly in split_polys:
+			if sub_poly.size() < 3:
+				continue
+			var cleaned_poly = clean_polygon(sub_poly)
+			if cleaned_poly.size() < 3:
+				continue
+			var scaled_poly = PackedVector2Array()
+			for pt in cleaned_poly:
+				scaled_poly.append(to_pixel(pt))
+			scaled_poly = clean_pixel_polygon(scaled_poly)
+			if scaled_poly.size() >= 3:
+				scaled_poly = simplify_polyline(scaled_poly, 0.15)
+			if scaled_poly.size() >= 3:
+				scaled_polys.append(scaled_poly)
+				
+	# Merge all scaled polygons for this country in pixel space!
+	# This welds any adjacent split segments of the country into single continuous polygons.
+	var merged_polys = merge_polygon_list(scaled_polys)
+	
+	var final_polys = []
+	var scaled_bounds = []
+	var closed_polys = []
+	for poly in merged_polys:
+		if poly.size() < 3:
+			continue
+		var min_pt = poly[0]
+		var max_pt = poly[0]
+		for pt in poly:
+			if pt.x < min_pt.x: min_pt.x = pt.x
+			elif pt.x > max_pt.x: max_pt.x = pt.x
+			if pt.y < min_pt.y: min_pt.y = pt.y
+			elif pt.y > max_pt.y: max_pt.y = pt.y
+			
+		var bounds_size = max_pt - min_pt
+		if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+			continue
+			
+		final_polys.append(poly)
+		var closed_loop = PackedVector2Array(poly)
+		closed_loop.append(poly[0])
+		closed_polys.append(closed_loop)
+		scaled_bounds.append(Rect2(min_pt, bounds_size))
+		
+	country_polygons_scaled[code] = final_polys
+	country_polygons_bounds[code] = scaled_bounds
+	country_polygons_closed[code] = closed_polys
+
+func split_country_state(target_code: String, source_code: String, ratio: float, attacker_faction: String):
+	if not GameState.countries.has(target_code) or not GameState.countries.has(source_code):
+		return
+		
+	var target_country = GameState.countries[target_code]
+	var faction_name = GameState.FACTIONS.get(attacker_faction, {}).get("name", "Neutral")
+	var adjective = get_adjective_for_faction_name(faction_name)
+	var new_code = target_code + "_" + attacker_faction
+	
+	var dir = get_pixel_direction(source_code, target_code)
+	var perp = Vector2(-dir.y, dir.x)
+	
+	var min_proj = 9999999.0
+	var max_proj = -9999999.0
+	var polys = country_polygons_scaled.get(target_code, [])
+	for poly in polys:
+		for pt in poly:
+			var p = pt.dot(dir)
+			if p < min_proj: min_proj = p
+			if p > max_proj: max_proj = p
+			
+	if max_proj - min_proj < 0.5:
+		return
+		
+	var split_proj = min_proj + ratio * (max_proj - min_proj)
+	var split_pt = dir * split_proj
+	
+	var L = 10000.0
+	var attacker_rect = PackedVector2Array([
+		split_pt + perp * L,
+		split_pt - perp * L,
+		split_pt - perp * L - dir * L,
+		split_pt + perp * L - dir * L
+	])
+	var defender_rect = PackedVector2Array([
+		split_pt + perp * L,
+		split_pt - perp * L,
+		split_pt - perp * L + dir * L,
+		split_pt + perp * L + dir * L
+	])
+	
+	var attacker_pixel_polys = []
+	var defender_pixel_polys = []
+	
+	for poly in polys:
+		var apolys = Geometry2D.intersect_polygons(poly, attacker_rect)
+		var dpolys = Geometry2D.intersect_polygons(poly, defender_rect)
+		for ap in apolys:
+			if ap.size() >= 3:
+				attacker_pixel_polys.append(ap)
+		for dp in dpolys:
+			if dp.size() >= 3:
+				defender_pixel_polys.append(dp)
+				
+	if attacker_pixel_polys.is_empty() or defender_pixel_polys.is_empty():
+		return
+		
+	var attacker_geo_polys = []
+	for poly in attacker_pixel_polys:
+		var geo_poly = PackedVector2Array()
+		for pt in poly:
+			geo_poly.append(to_geo(pt))
+		attacker_geo_polys.append(geo_poly)
+		
+	var defender_geo_polys = []
+	for poly in defender_pixel_polys:
+		var geo_poly = PackedVector2Array()
+		for pt in poly:
+			geo_poly.append(to_geo(pt))
+		defender_geo_polys.append(geo_poly)
+		
+	target_country["polygons"] = defender_geo_polys
+	target_country["center_2d"] = GameState.calculate_centroid(defender_geo_polys)
+	var target_bounds = []
+	for poly in defender_geo_polys:
+		var min_pt = poly[0]
+		var max_pt = poly[0]
+		for pt in poly:
+			if pt.x < min_pt.x: min_pt.x = pt.x
+			elif pt.x > max_pt.x: max_pt.x = pt.x
+			if pt.y < min_pt.y: min_pt.y = pt.y
+			elif pt.y > max_pt.y: max_pt.y = pt.y
+		target_bounds.append(Rect2(min_pt, max_pt - min_pt))
+	target_country["bounds"] = target_bounds
+	
+	var new_country = null
+	var is_new = false
+	if GameState.countries.has(new_code):
+		new_country = GameState.countries[new_code]
+		var existing_geos = new_country["polygons"]
+		for gp in attacker_geo_polys:
+			existing_geos.append(gp)
+		new_country["polygons"] = existing_geos
+		new_country["center_2d"] = GameState.calculate_centroid(existing_geos)
+		
+		var new_bounds = []
+		for poly in existing_geos:
+			var min_pt = poly[0]
+			var max_pt = poly[0]
+			for pt in poly:
+				if pt.x < min_pt.x: min_pt.x = pt.x
+				elif pt.x > max_pt.x: max_pt.x = pt.x
+				if pt.y < min_pt.y: min_pt.y = pt.y
+				elif pt.y > max_pt.y: max_pt.y = pt.y
+			new_bounds.append(Rect2(min_pt, max_pt - min_pt))
+		new_country["bounds"] = new_bounds
+	else:
+		is_new = true
+		var new_bounds = []
+		for poly in attacker_geo_polys:
+			var min_pt = poly[0]
+			var max_pt = poly[0]
+			for pt in poly:
+				if pt.x < min_pt.x: min_pt.x = pt.x
+				elif pt.x > max_pt.x: max_pt.x = pt.x
+				if pt.y < min_pt.y: min_pt.y = pt.y
+				elif pt.y > max_pt.y: max_pt.y = pt.y
+			new_bounds.append(Rect2(min_pt, max_pt - min_pt))
+			
+		new_country = {
+			"id": new_code,
+			"name": adjective + " " + target_country["name"],
+			"owner": attacker_faction,
+			"army_strength": 1,
+			"polygons": attacker_geo_polys,
+			"bounds": new_bounds,
+			"center_2d": GameState.calculate_centroid(attacker_geo_polys)
+		}
+		GameState.countries[new_code] = new_country
+		
+	_build_scaled_cache_for_country(target_code)
+	_build_scaled_cache_for_country(new_code)
+	
+	var main_loop = Engine.get_main_loop()
+	if main_loop:
+		var main_node = main_loop.current_scene
+		if main_node:
+			if main_node.has_method("update_country_label"):
+				main_node.update_country_label(target_code)
+			if is_new:
+				main_node.call_deferred("spawn_labels_for_new_country", new_code)
+			else:
+				if main_node.has_method("update_country_label"):
+					main_node.update_country_label(new_code)
+					
+	trigger_redraw()
+
+func merge_back_split_countries(parent_code: String, faction_owner: String):
+	if not GameState.countries.has(parent_code):
+		return
+		
+	var parent_country = GameState.countries[parent_code]
+	var to_delete = []
+	
+	for code in GameState.countries.keys():
+		if code.begins_with(parent_code + "_"):
+			var child = GameState.countries[code]
+			if child["owner"] == faction_owner:
+				for poly in child["polygons"]:
+					parent_country["polygons"].append(poly)
+				to_delete.append(code)
+				
+	if not to_delete.is_empty():
+		var parent_bounds = []
+		for poly in parent_country["polygons"]:
+			var min_pt = poly[0]
+			var max_pt = poly[0]
+			for pt in poly:
+				if pt.x < min_pt.x: min_pt.x = pt.x
+				elif pt.x > max_pt.x: max_pt.x = pt.x
+				if pt.y < min_pt.y: min_pt.y = pt.y
+				elif pt.y > max_pt.y: max_pt.y = pt.y
+			parent_bounds.append(Rect2(min_pt, max_pt - min_pt))
+		parent_country["bounds"] = parent_bounds
+		parent_country["center_2d"] = GameState.calculate_centroid(parent_country["polygons"])
+		
+		for code in to_delete:
+			GameState.countries.erase(code)
+			if country_polygons_scaled.has(code):
+				country_polygons_scaled.erase(code)
+				country_polygons_bounds.erase(code)
+				country_polygons_closed.erase(code)
+				
+			var main_loop = Engine.get_main_loop()
+			if main_loop:
+				var main_node = main_loop.current_scene
+				if main_node and main_node.has_method("remove_labels_for_deleted_country"):
+					main_node.remove_labels_for_deleted_country(code)
+					
+		_build_scaled_cache_for_country(parent_code)
+		trigger_redraw()

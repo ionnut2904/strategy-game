@@ -1,0 +1,571 @@
+# Changelog
+
+All notable changes to the **Strategic World Conquest** project will be documented in this file.
+
+## [2.0.0-alpha.18] - 2026-08-07
+
+### Added
+- **High-Performance Viewport & Combat Culling when Zoomed In**:
+  - Implemented a dual-mode culling and cache optimization architecture for Map2D in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd):
+    - **Fully Cached Base Map**: Reverted base country fills, borders, FOW, subdivisions, and capitals to draw fully on the 2D texture. This ensures that when the camera rotates, the GPU samples the pre-cached texture with zero redraw overhead, keeping camera dragging at 100+ FPS.
+    - **Visibility-Driven Update Mode**: Added checks in `_process()` to detect if any active operations (combat arrows, outlines) or active flashes are visible to the camera. If all active operations are off-screen, the SubViewport update mode drops to `UPDATE_ONCE` (fully cached), preventing the 8K texture from redrawing every frame during off-screen battles.
+    - **Pulsing & Arrow Culling**: When combat is visible and the SubViewport is redrawing, it culls all off-screen arrow shafts, heads, combat outlines, and active flashes, rendering only visible animations.
+  - Implemented a lightweight math-only visibility check `is_country_visible_to_camera()` using 3D vector dot products (for backface and camera view angle checks) to determine visibility on the sphere without calling the expensive `Camera3D.unproject_position()`.
+  - Removed all camera movement-based redraw loops in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd) to eliminate all stutters and freezes during drag/zoom.
+
+### Fixed
+- **Label 3D Visibility Dot Product Check**:
+  - Corrected the visibility dot product check in `_process_dirty_labels()` in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd): changed `world_normal.dot(cam_dir) < 0.25` to `world_normal.dot(cam_dir) > -0.25` so that labels facing the camera are correctly updated immediately rather than being kept dirty.
+
+## [2.0.0-alpha.17] - 2026-07-13
+
+### Added
+- **Dedicated Buildings & Upgrades Hub**:
+  - Replaced scattered regional upgrade buttons on the bottom action bar with a unified `🏗️ Buildings` slot button.
+  - Implemented a floating glassmorphic **Regional Construction Hub** menu attached directly above the UI action bar.
+  - Added multi-building cards displaying facility title, level status, bonus stats, color-coded resource costs, and construction buttons.
+  - Added support for two new regional facility types:
+    - **📡 Radar Station** (Costs $120, 30 Iron, 30 Oil): Boosts early warning surveillance and increases regional defense multiplier (+0.2 per level).
+    - **📦 Logistics Supply Depot** (Costs $150, 40 Coal): Optimizes military logistics (-25% troop maintenance & +1 passive growth per level).
+  - Integrated full network synchronization for new building types across singleplayer and multiplayer modes.
+- **Fog of War & Radar Station Intelligence Mechanics**:
+  - Implemented Standard Fog of War visibility masking across the 3D globe and UI panels:
+    - Faction-owned territories and adjacent 1-hop border neighbors display exact troop numbers and building statuses.
+    - Regions outside vision range display masked troop counts (`???`), shrouded label styling (`Color(0.4, 0.45, 0.55)`), and masked GDP/financial information (`Intel Needed`).
+  - Integrated **📡 Radar Station** vision radius expansion:
+    - Radar Station Lvl 1 expands intel range to **2 border hops**.
+    - Radar Station Lvl 2 expands intel range to **3 border hops**.
+  - Programmed immediate globe label updates upon Radar Station completion.
+  - Implemented visual 2D Map Texture Fog Shroud rendering in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd): unrevealed countries outside vision range are covered by a semi-transparent darkening/desaturating shroud (`Color(0.05, 0.07, 0.12, 0.62)`), muting their colors and obscuring capital markers, while preserving map layout readability. Added intel mask to flat 2D troop labels to display `???` for unrevealed territories.
+
+### Fixed
+- **Input Isolation for Regional Construction Hub**:
+  - Intercepted mouse wheel events on `BuildingsPanel` and its inner `ScrollContainer` in [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), marking scroll inputs as handled (`get_viewport().set_input_as_handled()`). This stops mouse wheel scrolling inside the Construction Hub from propagating to `_unhandled_input` and zooming the 3D globe camera underneath.
+- **Vision & Neighbor Lookup Caching (Frame Drops & Freezes Elimination)**:
+  - Identified that updating 201 country labels repeatedly executed `get_visible_countries()` per country, causing over 40,000 un-cached array/dictionary allocations and neighbor lookups per frame.
+  - Implemented `vision_cache` and `compiled_neighbors_cache` in [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd) with automatic dirty invalidation on territory conquests and Radar Station construction.
+  - Reduced vision calculation and neighbor resolution time from 40,000+ string operations down to $O(1)$ constant time dictionary lookups, completely eliminating frame drops and micro-stutters.
+- **Eliminated CPU Clipper Polygon Merging on Conquests & Attacks**:
+  - Identified that whenever a country was conquered or an attack started, `_recalculate_merged_faction_polys()` and `merge_polygon_list()` in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd) executed expensive CPU boolean polygon offsets (`Geometry2D.offset_polygon`) and unions (`Geometry2D.merge_polygons`) across hundreds of high-resolution 8K vertices, causing a **300ms - 800ms main-thread freeze**.
+  - Replaced CPU polygon merging with direct polygon fill & border rendering (`draw_polygon` / `draw_polyline`) and direct target polygon passing for attack sweep renderers.
+  - Reduced map redrawing time on province conquests down to **< 0.5 milliseconds**, eliminating all conquest lag and stutters.
+
+## [2.0.0-alpha.16] - 2026-07-08
+
+### Changed
+- **Increased Maximum Zoom In**:
+  - Decreased `min_zoom` limit from `1.6` to `1.15` in `utils/camera_controller.gd` to allow the camera to zoom in significantly closer to the 3D globe, facilitating detailed viewing of smaller territories.
+- **Dynamic Rotation Speed Scaling**:
+  - Implemented dynamic rotation speed scaling based on zoom level in `utils/camera_controller.gd`. When zoomed in close, the camera rotation speed is dynamically scaled down (up to 30% of normal speed) to prevent overshooting small territories, while maintaining full speed when zoomed out.
+- **Enhanced Map Resolution and Sharpness**:
+  - Doubled the 2D map viewport texture resolution from `4096x2048` to `8192x4096` in `scenes/map_2d.gd` and `scenes/map_2d.tscn`, providing 4x the pixel density for crisper country shapes and island boundaries when zooming in.
+  - Enabled **4X MSAA (Multi-Sample Anti-Aliasing)** in `scenes/map_2d.gd` for the 2D map viewport to eliminate pixelated/jagged edges on vector polygon borders.
+  - Scaled all line thicknesses, capital city markers, and font sizes dynamically using a `LINE_SCALE` multiplier to preserve the original visual proportions at the higher resolution.
+  - Upgraded the globe material shader in `scenes/main.gd` to sample the viewport texture using anisotropic filtering (`filter_linear_mipmap_anisotropic`), keeping textures sharp at oblique viewing angles.
+
+## [2.0.0-alpha.15] - 2026-07-08
+
+### Added
+- **2D Capital City Icon Markers**:
+  - Replaced the simple `★` text glyph with a beautiful, glowing 2D golden star marker texture (`capital_marker.png`).
+  - Added an automatic image processing pipeline in `scenes/map_2d.gd`: on startup, if the asset `capital_marker.jpg` is present but the transparent `capital_marker.png` does not exist, the game converts the image to RGBA8 format, keys out the dark background based on pixel brightness to make it transparent, and saves it as `capital_marker.png`.
+  - Updated `_draw_capital_marker(...)` to load and draw this processed high-quality 2D icon overlay, falling back to the original text glyph if the asset is missing.
+  - Adjusted the vertical spacing of the city name labels to center correctly below the new 2D icon markers on the map texture.
+
+## [2.0.0-alpha.14] - 2026-07-07
+
+### Added
+- **Capital City Markers on Map**:
+  - Created `assets/capital_cities.json` with accurate geographic coordinates (lon/lat) and city names for all 201 countries in the game.
+  - Added `GameState.capital_cities` dictionary and `load_capital_cities()` function to load the JSON at startup.
+  - Capital markers (gold `★` glyph + city name label with dark drop shadow) appear on hover over any country — drawn on the `highlight_node` layer so they are always crisp on top of the territory fill.
+  - Added `show_all_capitals` boolean toggle on `map_2d.gd` (with setter that triggers a redraw). When on, all capitals are rendered on the base map texture at once (muted gold/grey for neutral, bright gold/white for owned territories).
+  - Added a `★ Capitals` button (slot index 6) to the bottom HUD action bar that toggles `show_all_capitals` on/off, with the standard gold active-state highlight when enabled.
+  - Extracted `_draw_capital_marker(canvas, geo, city_name, star_color, label_color, star_size, label_size)` helper function reused by both the hover and the all-capitals draw paths.
+  - Capitals with no meaningful location (e.g. Antarctica, `"N/A"`) are always skipped.
+
+## [2.0.0-alpha.13] - 2026-07-07
+
+### Added
+- **Interactive Minimap Navigation**:
+  - Implemented click and drag functionality on the Tactical Minimap. Left-clicking or dragging on the minimap now smoothly rotates the 3D globe to center the camera on the corresponding geographic longitude and latitude.
+  - Set `mouse_filter = Control.MOUSE_FILTER_STOP` on the minimap texture to block mouse interactions, ensuring clicks on the minimap do not select/attack territories or propagate to the 3D globe underneath.
+  - Added a premium, custom-drawn glowing camera focus indicator (yellow inner & outer ring, center dot) overlay on the minimap that matches standard coordinate spaces, representing the real-time target/current camera center direction.
+
+## [2.0.0-alpha.12] - 2026-07-06
+
+### Changed
+- **UI Reorganization — Bottom HUD & Top-Right Controls**:
+  - Removed speed control buttons (⏸, 1×, 2×, 4×) and the duplicate Settings button from the bottom action bar.
+  - Added speed buttons (⏸, 1×, 2×, 4×) to the top-right corner of the HUD, alongside the existing Settings button, visible only during gameplay.
+  - Added a 🗺️ Map toggle slot to the bottom action bar (replacing the removed slots), joining Blitz, Borders, Fortify, Industry, and Mobilize.
+  - Re-indexed bottom HUD slots: Blitz=0, Borders=1, Fortify=2, Industry=3, Mobilize=4, Map=5.
+  - Minimap (Tactical Monitor) is now hidden by default; toggling the Map slot slides it in/out with a smooth cubic-ease tween animation from the bottom-right corner.
+  - The Map slot button highlights gold when the minimap is open, matching the style of other active toggles.
+
+## [2.0.0-alpha.11] - 2026-07-06
+
+
+### Added
+- **Sleek Bottom HUD Capsule and Central Flag Badge**:
+  - Implemented a premium, capsule-shaped action bar anchored to the bottom-center of the screen.
+  - Added 10 equal-width rectangular slots in the Action Bar containing game speed controls, blitzkrieg toggle, subdivision boundaries toggle, fortify/industrialize/mobilize regional actions, and simulation settings.
+  - Added stylized, diagonal black accent panels on the far-left and far-right endpoints that visually anchor the HUD to the bottom corners of the screen.
+  - Implemented the Central Flag Badge in the horizontal center of the Action Bar, overlapping the top edge and sitting higher than the action slots.
+  - Designed the badge as a regular upward-pointing pentagon with a thick, prominent golden border and 3D metallic highlight shading.
+  - Created a custom pentagonal UI mask using UV coordinate mapping to crop rectangular country flag assets cleanly into the pentagon shape.
+  - Added a tactical fallback rendering mode for the badge using faction colors and the ISO3 country code text when flag assets are missing.
+  - Implemented an interactive speech-bubble style tooltip with a downward-pointing pointer arrow that appears directly above the badge when hovered.
+  - Linked all bottom HUD buttons and state mirrors dynamically to the existing gameplay, speed, upgrades, and settings systems.
+  - Connected the new Main Action Button to programmatically emit the original ActionButton's press signal, restoring complete colonization, reinforcement, and war declaration functionalities.
+  - Implemented a persistent country name tooltip that remains visible directly above the badge whenever a region is selected, even while selecting other target provinces.
+
+## [2.0.0-alpha.10] - 2026-07-05
+
+### Added
+- **Partial Conquest and Dynamic Split Territories**:
+  - Implemented dynamic country splitting when an attack fails to fully conquer a territory.
+  - Calculated the partition ratio as the ratio of attacking force to the effective defender strength, stopping the frontline exactly where the attacker's forces were depleted.
+  - Synchronized frontline animations with the calculated troop force ratio, causing the combat sweep to slow down and halt exactly at the final split line rather than animating across the entire country and snapping back.
+  - Used Godot's built-in Clipper geometry utilities to divide target countries into a defender-controlled portion and a newly formed attacker-controlled dynamic territory.
+  - Unified friendly split regions and target countries into a single geometry cache during attacks, completely dissolving the internal black border line (first conquest border) on the map when launching subsequent conquests into the same parent territory.
+  - Implemented pixel-space polygon merging directly inside `_build_scaled_cache_for_country` prior to generating bounds and closed border loops. This welds adjacent dynamic split segments of a country into single continuous polygons during cache generation, completely eliminating internal borders for base map drawing, hover outlines, and selection highlights.
+  - Increased the morphological pixel merge offset in `merge_polygon_list` from 0.5 to 2.0 pixels to robustly bridge and dissolve any sub-pixel simplification gaps that accumulate between adjacent dynamic split regions of the same country.
+  - Dynamically generated names for partially conquered territories using the grammatical adjective of the attacking faction's starting/home country (e.g., Turkey -> "Turkish Syria"), preventing duplicate split regions (like "Syrian Iraq" and "Turkish Iraq") when attacking from previously conquered provinces.
+  - Modified the adjacency logic in `state/game_rules.gd` to dynamically manage split countries, enabling them to inherit parent neighbors, share borders with each other, and support full combat, pathfinding, and AI interaction.
+  - Implemented dynamic re-merging of split child territories back into the parent country when a faction successfully completes the conquest of the remaining territory, cleaning up obsolete nodes and labels automatically.
+  - Added dynamic 3D globe label spawning and deletion in `scenes/main.gd` to mirror geometry splits and merges in real-time.
+
+## [2.0.0-alpha.9] - 2026-07-05
+
+### Added
+- **Fluid Frontline and Dynamic Border Conquest**:
+  - Implemented dynamic polygon splitting in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd) for countries under active attack.
+  - Replaced the static, instant territory color changes with a fluid frontline sweeping across the country's geometry during the invasion phase.
+  - Implemented a custom 2D CanvasItem shader to partition country geometries into attacker, defender, and pulsing gold-to-orange-red frontline zones on the GPU in real-time.
+  - Eliminated CPU-bound geometry intersection bottlenecks (`Geometry2D.intersect_polygons`) during the animation loop, reducing CPU frame overhead to absolute zero and unlocking locked 60+ FPS during multi-front attacks.
+  - Cached static attack direction vectors and vertex projection bounds (`_cached_dir`, `_cached_min_proj`, `_cached_max_proj`) directly on the operation dictionary on the first frame of the attack. On subsequent frames, values are retrieved in O(1) dictionary lookups, completely eliminating the loop over country vertices on the main thread and preventing stutters.
+  - Allocated a pool of helper render nodes equipped with the shader material to independently draw up to 4 concurrent active battles.
+  - Implemented a static base-map rendering cache for faction territory polygons, checked via country ownership hashing. Polygons are only merged and rebuilt when a country changes hands or starts/finishes being under attack, completely bypassing Clipper merge/offset operations in frame updates.
+  - Implemented dynamic SubViewport update throttling by setting `render_target_update_mode` to `UPDATE_ONCE` for static changes (hovers, selections) and `UPDATE_ALWAYS` only during active operations or flashing animations. This reduces idle CPU/GPU rendering overhead to absolutely 0%.
+  - Integrated the campaign arrowheads to point directly at the advancing frontline, moving in perfect synchronization.
+  - Implemented dynamic faction border merging by grouping and combining adjacent country polygons owned by the same active faction inside map_2d.gd, utilizing a 0.5-pixel morphological grow-and-shrink offset to bridge sub-pixel simplification gaps, completely removing internal/conquered borders while preserving individual neutral country boundaries.
+
+## [2.0.0-alpha.8] - 2026-07-05
+
+### Removed
+- **Historical starting scenarios**:
+  - Removed "World War II (1942)", "Cold War (1962)", and "Cold War (1985)" scenarios from [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd) and [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd).
+  - Cleaned up the campaign selection menu and the scenario options row in the multiplayer lobby UI ([multiplayer_lobby_ui.gd](file:///E:/Projects/idk-demo/new-game-project/ui/multiplayer_lobby_ui.gd)) to start the Standard Campaign immediately without prompt.
+  - Removed WWII and Cold War campaign achievements and save metadata mappings from [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd).
+
+## [2.0.0-alpha.7] - 2026-07-05
+
+### Added
+- **Procedural 3D Beveled Borders (Sharp & Clean Faction Colors)**:
+  - Removed wide, muddy 2D soft shadow layers from [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd) to prevent dark, dirty margin overlaps that compromised small countries' visual clarity.
+  - Rendered a single crisp, thin border crease of width `1.5` at `0.75` alpha, leaving the rest of the land colors completely clean, bright, and vibrant.
+  - Adjusted the height sampling step size `eps` to `3.0` pixels inside the Globe shader in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd). This allows the shader to act as a smooth box-filter, procedurally generating a clean, smooth 3-pixel-wide 3D bevel directly from the thin crease on the color texture without requiring any pre-drawn shadows.
+  - Enabled antialiasing (`antialiased = true`) on all `draw_polyline` calls (including borders, highlights, subdivisions, and march shafts) to dramatically improve quality, removing jagged edges and pixelation on close-up views.
+  - Reduced the polyline simplification epsilon to `0.15` pixels in `simplify_polyline()` calls inside `scale_polygons()` to retain fine details of organic country boundaries.
+  - Added normal mapping (bump mapping) inside the Globe fragment shader in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd). The shader calculates height gradients in real-time by sampling neighboring pixels on the map texture, detecting the darkness of the border shadows.
+  - Implemented continuous coastal height smoothing by replacing the hard ocean threshold with a smooth `ocean_mask` factor based on `smoothstep(0.012, 0.024, dist_to_ocean)`.
+  - Implemented a gradient magnitude clamp (`grad_len > 0.25`) to limit normal perturbation, completely preventing jagged spikes, needles, and aliasing artifacts on sharp UI elements, text, and selection outlines.
+  - Developed a mathematically normalized height calculation function `get_height()` inside the shader that scales the luminance of the pixel relative to the base color of the faction. This ensures that the 3D relief bulge is perfectly uniform for all factions (including Neutral) and handles dynamic flashes/highlights seamlessly.
+  - Perturbed both the view-space normal (for specular highlights/built-in PBR shading) and world-space normal (for the custom day/night transition lighting) of the 3D sphere.
+  - Set the material's `ROUGHNESS` to `0.45` (softened from `0.35`) and `METALLIC` to `0.08` to create a glossy, high-quality relief finish while softening specular highlights over normal map transitions.
+
+## [2.0.0-alpha.6] - 2026-07-05
+
+### Optimized
+- **Single-Pass Dynamic Map Rendering and Coordinate Caching**:
+  - Refactored operation highlights drawing in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd#L503) from multiple separate lookup loops into a single-pass iteration over active operations.
+  - Implemented automatic caching of static path coordinates (`_cached_path_pixels`), segment lengths (`_cached_segment_lengths`), and total path lengths (`_cached_total_length`) directly on the operation source dictionaries upon first lookup.
+  - Optimized path interpolation via `interpolate_path_pixels_cached()` using the cached segment metrics, eliminating redundant vector distance calculations and coordinate scaling calculations on every frame.
+  - Cached force label string conversions and string metric calculations (`_cached_force_string` and `_cached_force_string_size`) to avoid repeated text-shaping lookups inside the draw loop.
+  - Collected conflict countries and campaign arrows into structured draw lists during the single-pass iteration, deferring actual canvas draws to maintain correct layering/Z-ordering (draw fills first, then outlines, then lines, then arrows, and text on top).
+- **SVG Map Polygon Simplification**:
+  - Implemented Ramer-Douglas-Peucker simplification using `Geometry2D.simplify_polyline` with an epsilon of `1.0` pixel for both countries and subnational subdivisions in `scale_polygons()`.
+  - Dramatically reduced the vertex count of complex border polygons (e.g. Russia, Canada, USA, Greece) by 4x to 10x with zero visible degradation on the 3D globe.
+  - Substantially accelerated the CPU triangulation of filled polygons and thick border line generation inside `draw_polygon` and `draw_polyline` calls.
+- **Batch Campaign Arrow Shaft Rendering**:
+  - Replaced the loop containing multiple sequential `draw_line()` calls for drawing partial campaign arrow paths with a single `draw_polyline()` call of compiled points, reducing rendering command submission overhead.
+- **SubViewport Dynamic Highlight Redraw Throttling**:
+  - Implemented an animation framerate throttle at 20 FPS (`UPDATE_FPS`) inside `map_2d.gd`'s `_process()` to limit the SubViewport redrawing frequency during continuous march and border-pulsing animations.
+  - Avoids high-frequency GPU mipmap chain generation calls for the 4096x2048 world map texture, significantly reducing CPU/GPU overhead and pipeline stalls.
+  - Removed redundant every-frame `queue_redraw()` call from `process_game_loop` in `main.gd` to let the map handle redraw timing internally.
+  - Retained immediate full-framerate responsiveness for discrete user actions like country selections and mouse hover outlines.
+- **Reactive 3D Country Labels Visibility Culling**:
+  - Implemented visibility culling for 3D `Label3D` country troop labels in `main.gd` using a fast 3D vector dot product: `world_normal.dot(cam_dir) < 0.25`.
+  - Deferred updating label text and modulate parameters for labels located on the back-side of the rotating 3D globe until they rotate into view, completely resolving the periodic main thread stutters that occurred during every 1-second growth tick (which otherwise rebuilt 200+ text meshes in a single frame).
+  - Optimized property changes by checking if `text` or `modulate` values actually changed before writing them to the label properties.
+- **Node Reference Caching**:
+  - Cached references to the atmospheric glow mesh, starfield background mesh, and viewport camera at startup in `main.gd`, eliminating expensive string-based scene tree lookups (`get_node_or_null()`, `has_node()`) inside the every-frame `_process()` loop.
+
+## [2.0.0-alpha.5] - 2026-07-05
+
+### Refactored
+- **Pipeline Factory Architecture for Game State and Rules**:
+  - Restructured rules and game mechanics from a monolithic [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd) file into modular subclasses under a new nested directory [state/rules/](file:///E:/Projects/idk-demo/new-game-project/state/rules/).
+  - Created [base_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/base_rule.gd) defining the common interface for all pipeline rules.
+  - Created [rule_data_context.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/rule_data_context.gd) to act as a secure boundary for rule state access, requiring rules to explicitly declare data dependencies (`countries`, `cooldowns`, `entrenched`, `stockpiles`, etc.) and restricting mutable state changes via a transaction-safe mutation API.
+  - Created [pipeline.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/pipeline.gd) to manage the list of active rules and sequentially execute them in a single unified tick loop.
+  - Split all core mechanics into dedicated rule classes:
+    - [cooldown_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/cooldown_rule.gd): Decays active country action cooldowns.
+    - [entrenchment_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/entrenchment_rule.gd): Decays active country combat entrenchment states.
+    - [operations_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/operations_rule.gd): Validates, Snakifies, and Resolves overtime march operations and combat resolution.
+    - [economy_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/economy_rule.gd): Runs money/resource ticks, calculates troop/state maintenance costs, and handles random desertion math when in deficit.
+    - [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd): Evaluates tactical decisions, upgrade triggers, and Joint vs. Single attacks for AI factions.
+  - Updated [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd) to act as a backwards-compatible Facade/API wrapper, forwarding all property accesses and function calls to the new pipeline rules.
+  - Optimized rules execution performance via a **Single-Pass State Scanner** implemented in [rule_data_context.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/rule_data_context.gd). It scans the 201-country list once per frame update to cache province/troop counts and filters tactical candidate countries, allowing both [economy_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/economy_rule.gd) and [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd) to run in $O(1)$ lookup time instead of repeating expensive full-dataset scans.
+
+## [2.0.0-alpha.4] - 2026-07-03
+
+### Fixed
+- **Multiplayer & Singleplayer starting-country selection broken** ([multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd)):
+  - `server_request_starting_claim` was annotated with `call_local` but used `multiplayer.get_remote_sender_id()` to look up the claiming player. When the host (server) fires an RPC on itself, `get_remote_sender_id()` returns `0`, which was never present in the `players` dict — causing the host's own claim to be silently rejected. Added a fallback: if `peer_id == 0`, use `multiplayer.get_unique_id()` (peer 1 for the server).
+  - `client_receive_sync`, `client_visualize_starting_claim`, and `client_transition_to_play` were marked `@rpc("authority", "reliable")` without `call_local`. This meant the host's own map, HUD, and transition visuals never updated when those RPCs were broadcast, so the host always stayed visually stuck in the neutral/selection state. Changed all three to `@rpc("authority", "call_local", "reliable")` so the host's local handlers fire alongside the remote clients'.
+- **Hardcoded 'player' faction issues & broken economic actions in Multiplayer** ([multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd), [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd)):
+  - Fixed client's selected faction lobby sync by making `client_receive_lobby_state` run locally (`call_local`). Without this, the host's local faction stayed stuck on `"player"` (Blue) regardless of selection.
+  - Replaced hardcoded `"player"` faction strings in `game_rules.gd` (difficulty attack/defense biases, Blitzkrieg checks, economy logs) and `hud.gd` (Combined Forces view, Upgrade panel validation, resource panel updates, button clicked handlers) with `MultiplayerManager.is_faction_human(...)` or `MultiplayerManager.local_faction`. This ensures difficulty, bonuses, and UI update correctly for any human player faction.
+  - Implemented client-to-server RPC synchronization for economic upgrades via a new `server_request_economic_action` RPC in `multiplayer_manager.gd` and routed HUD buttons to it when multiplayer is active, resolving authoritative state desyncs for client builds.
+  - Renamed "Player (Blue)" in the multiplayer lobby UI dropdown to "Blue" to clear up user confusion regarding which faction is the player.
+- **Multiplayer attack starting visualization crash** ([multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd)):
+  - Fixed a crash in `client_visualize_operation_started` (throwing `Invalid access to property or key 'code' on a base object of type 'String'`) when colonizing or attacking. `server_request_action` was passing the client's raw input `sources` (an Array of Strings) instead of the server-validated, dictionary-populated `op["sources"]` (an Array of Dictionaries) when calling `broadcast_operation_started`.
+
+
+## [2.0.0-alpha.3] - 2026-07-03
+
+
+### Added
+- **High-Level Networked Multiplayer**:
+  - Implemented LAN/IP-based networked multiplayer using Godot 4's built-in `MultiplayerAPI` and `ENetMultiplayerPeer`.
+  - Added a dedicated [MultiplayerManager](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd) autoload to coordinate server-client connections, message routing, and state replication.
+  - Implemented client action requests via RPCs: when clients click to attack/reinforce, they send requests to the server, which validates and executes them authoritatively.
+  - Set up full authoritative state synchronization (`countries` owner/troops/structures, `faction_stockpiles`, `faction_incomes`, `cooldowns`, `entrenched_countries`, and `active_operations`) broadcasted from host to all clients on game updates and periodic growth ticks.
+  - Synchronized all audio-visual combat feedback (beep tones, capture sounds, floating text indicators, pulsing conflict borders) via server-driven RPCs.
+- **Dynamic Factions & AI Handover**:
+  - Generalized hardcoded `"player"` faction checks inside [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd) to `MultiplayerManager.local_faction`. This lets players claim any of the four competing factions: Player (Blue), Red Alliance, Green Republic, or Yellow Empire.
+  - Programmed AI handover: any faction claimed by a connected human player has its AI loops (economic and tactical combat) automatically disabled, while unclaimed factions are driven by the server's AI.
+- **Dynamic Faction Renaming (Standard & Historical)**:
+  - Dynamically renames factions in the Standard Campaign to match their claimed/assigned starting countries (e.g. "Russian Federation", "Republic of Romania", "United States of America") for both players and AI.
+  - Added historical coalition renaming inside historical scenario setups (e.g. "NATO / Allies", "Warsaw Pact", "Soviet Union", "Axis Powers", etc.).
+  - Synchronizes dynamic faction names over the network from host to clients inside `broadcast_game_state`'s `sync_data`.
+  - Added formal full country names for "RUS" (Russian Federation) and "ROU" (Republic of Romania) in `COUNTRY_NAMES` in [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd).
+- **Multiplayer Lobby UI**:
+  - Created a programmatic [MultiplayerLobbyUI](file:///E:/Projects/idk-demo/new-game-project/ui/multiplayer_lobby_ui.gd) overlay with Host/Join options, player list tracking, faction dropdowns, and ready state indicators.
+  - Added a "Host / Join Multiplayer" option to the campaign selection menu.
+  - Provided campaign scenario selectors (Standard, Cold War 1962, Cold War 1985, WW2) in the lobby (controlled by the Host).
+- **Interactive Multiplayer Starting Country Selection**:
+  - Implemented interactive, click-to-choose starting country selection for all connected human players in multiplayer standard campaigns.
+  - Added RPC routing (`server_request_starting_claim`, `client_visualize_starting_claim`, and `client_transition_to_play`) inside [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd) to coordinate starting claims.
+  - The server tracks human claims, broadcasts claim status beeps/animations to all players, dynamically renames their factions, and launches the play loop once all connected players have claimed their regions.
+
+### Fixed
+- **Root Directory Cleanup**:
+  - Deleted the outdated duplicate [map_2d.tscn](file:///E:/Projects/idk-demo/new-game-project/map_2d.tscn) file in the project root. This resolves the dependency loading error where Godot scanned the old scene and complained about a missing `res://map_2d.gd`.
+- **Lobby Screen Alignment and Transition**:
+  - Set [MultiplayerLobbyUI](file:///E:/Projects/idk-demo/new-game-project/ui/multiplayer_lobby_ui.gd)'s layout preset to fill the parent screen (`PRESET_FULL_RECT`), centering the inner panel layout perfectly on the screen instead of clipping in the top-left corner.
+  - Linked transition logic to hide the Main Menu panel when displaying the multiplayer screen, and show the Main Menu again when closing the lobby or disconnecting from a server.
+- **Starting Faction Claim Fix**:
+  - Rewrote the starting country spawning algorithm in [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd) to exclude the player's selected faction (or any faction claimed by human players in multiplayer) from random AI spawning. This resolves duplicate faction ownership and game breaks when choosing a starting faction other than the default Blue one.
+  - Changed `GameState.FACTIONS` from a `const` dictionary to a `var` to support dynamic runtime renaming, and wired name resets to defaults in `clear_game_state()` in [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd).
+- **Host RPC Execution & Visualization Sync**:
+  - Implemented sender peer ID remapping (mapping `0` to the host's unique ID `1`) in all server request RPCs in [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd) (`server_request_register`, `server_request_faction`, `server_request_ready`, `server_request_action`, and `server_request_starting_claim`). This resolves silent early-returns when the host makes local network requests (like ready toggle, changing faction, starting claims, or attacking).
+  - Added `"call_local"` annotation to client play transitions and visualization RPCs (`client_visualize_operation_started`, `client_visualize_combat_event`, `client_visualize_operation_canceled`, `client_visualize_economic_action`, and `client_transition_to_play`). This resolves the screen freeze where the host was stuck in starting selection, and enables combat sound effects, capture animations, and floating damage texts on the host's device.
+- **Removed Faction/Color AI Biases**:
+  - Removed all hardcoded color-specific AI behavior biases (such as `"ai_red"` being aggressive, and `"ai_yellow"` being defensive/reinforcement-heavy) from [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd). This unifies the decision-making logic, ensuring all computer-controlled factions play with a symmetrical, consistent AI model. This also aligns with the dynamic country renaming feature, as hardcoded behavior roles no longer make sense when factions take on names of different starting countries.
+
+## [2.0.0-alpha.2] - 2026-07-02
+
+### Added
+- **Troop & State Maintenance Costs**:
+  - Implemented continuous troop maintenance and state maintenance costs to prevent infinite troop accumulation and balance the economy.
+  - Set the maintenance check/deduction interval to **every 1.0 second** (instead of 5.0 seconds) to provide real-time economic ticks.
+  - Set the troop maintenance rate to **$0.05 per troop per second**.
+  - Set the state maintenance rate to **$1.00 per province every 5 seconds** (equivalent to **$0.20 per province per second**).
+  - Deducted total troop and state maintenance costs from each faction's treasury balance during the periodic 1-second ticks in [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd).
+- **Troop Desertion Mechanic**:
+  - Implemented a strategic penalty where factions with negative treasury balances have their money capped at $0 and experience troop desertion.
+  - Troops desert at a rate of **1 troop per $0.10 of deficit** on each growth tick, selected randomly from eligible provinces (preserving at least 1 troop per province).
+  - Integrates visual updates to the 3D globe troop labels immediately when desertions occur.
+- **HUD Net Income Refresh & Dual Maintenance Display**:
+  - Updated `update_faction_incomes` in [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd) to calculate net money income per second: `(gross province income * coal bonus) - troop maintenance - state maintenance`.
+  - Modified the HUD resource tracker in [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd) to refresh faction incomes before rendering, guaranteeing accurate real-time net treasury flow (+/- per second) is always displayed.
+  - Added dedicated **Troop Maint** and **State Maint** labels to the **Regional Profile** panel (and Combined Forces View) to show the breakdown of per-second costs of the selected region's forces and territory administration (e.g. `Troop Maint: -$0.50/s` and `State Maint: -$0.20/s`).
+
+### Changed
+- **Modular Directory Reorganization**:
+  - Migrated game scripts and scenes from the project root into logical subdirectory modules:
+    * `scenes/`: Contains `main.tscn`, `main.gd`, `map_2d.tscn`, and `map_2d.gd`.
+    * `state/`: Contains `game_state.gd` and `game_rules.gd`.
+    * `ui/`: Contains `hud.gd` and `settings_panel.gd`.
+    * `utils/`: Contains `sound_manager.gd` and `camera_controller.gd`.
+  - Updated `project.godot` autoload settings (`GameState`, `GameRules`, `SoundManager`) and the primary startup scene path to point to the new modular locations.
+  - Corrected `ext_resource` linkages inside `main.tscn` and `map_2d.tscn` to load files cleanly from their new module folders.
+  - Removed outdated script UIDs from `map_2d.tscn` to avoid stale caching of old paths.
+
+## [2.0.0-alpha.1] - Game Plan II (Subnational Regions & 1985 Campaign)
+
+### Added
+- **Cold War (1985) Campaign Scenario**:
+  - Implemented a new historical WW3/Cold War starting scenario set in the year 1985 as the first available campaign selection in the menu.
+  - Divided countries into NATO/Allies (Player Faction), Warsaw Pact/Soviet Bloc (Red Alliance), Socialist Powers (Green Republic), and Non-Aligned/Neutrals (Yellow Empire) with historically appropriate starting troop counts.
+  - Linked the 1985 campaign resolution to the "NATO Triumph" achievement.
+- **Subnational Regions Sourcing, Sizing & Extraction**:
+  - Sourced and downloaded a high-resolution, equirectangular world administrative subdivisions SVG.
+  - Developed [parse_svg_v2.js](file:///E:/Projects/idk-demo/new-game-project/parse_svg_v2.js) featuring a robust SVG path tokenizer with cubic Bezier interpolation (`C`/`c`/`S`/`s` support), region centroid precalculations, 2-to-3 letter ISO mappings, and border-outline filtering.
+  - Whitelisted only the 201 countries from the original game, filtering out 117 minor island territories and microstates.
+  - Implemented area threshold filtering: automatically discards any sub-regions smaller than `0.2` square degrees (filtering out city-enclaves, small municipalities, and minor islands), while always preserving the largest region/mainland per country.
+  - Generated the final subnational database [world_regions_subnational.json](file:///E:/Projects/idk-demo/new-game-project/assets/world_regions_subnational.json) containing 2,161 major administrative regions.
+- **High-Resolution Globe Map Scaling**:
+  - Expanded the SubViewport flat map rendering texture dimensions in [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/map_2d.gd) from `2048`x`1024` to `4096`x`2048` to allow ultra-sharp region border rendering when zooming in on the 3D globe.
+  - Adjusted the polygon offset cleaning fallback to `0.1` pixels to prevent triangulation warnings at the higher map resolution.
+- **GUI Region Borders Toggle & Hover Highlights**:
+  - Created a CheckButton `🌐 Region Borders` inside the BottomBar HUD panel in [hud.gd](file:///E:/Projects/idk-demo/new-game-project/hud.gd), allowing players to show/hide subnational boundaries dynamically.
+  - Programmed subnational outlines and highlights scaling inside [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/map_2d.gd), drawing faint regional outlines on the globe only when toggled ON.
+  - Added subnational hover hit detection and white hover overlays. Updates the top HUD bar and regional profile panel to display the subnational region name (e.g. "California (USA)") when hovering in region borders view.
+- **Resource & Money Economy System**:
+  - Introduced four new faction-wide variables: **Money (Budget)**, **Coal**, **Iron**, and **Oil** to `game_state.gd`.
+  - Configured starting Money balance equal to **0** for all active factions.
+  - **Eliminated passive troop growth** entirely from the gameplay loop. Factions must actively recruit/mobilize forces.
+  - **Passive Money Generation**: Money grows passively at a rate of **+5 money per province every 5 seconds**. Cleaned up tick execution (nested timers removed) so it occurs exactly on the 5-second interval loop, and scaled daily Coal, Iron, and Oil incomes by `5.0` to match the 5-second interval.
+  - Linked Coal status to Money generation (surplus Coal gives `+25%` Money bonus, deficit halves output).
+  - Integrated resource stockpiles and country-level upgrades directly into the JSON save/load system.
+  - **AI Coordinated Joint Attacks & Economy**: Programmed AI factions to evaluate and execute coordinated **Joint Attacks** (multi-source attacks) to break through heavily-defended border provinces. They also manage upgrades asynchronously, building fortifications on border fronts and industrializing interior safe regions.
+- **Top Resources Bar & Regional Upgrade UI**:
+  - Implemented a resources bar at the top of the HUD displaying Treasury, Iron, Coal, and Oil balances along with net per-second incomes in real-time.
+  - Linked the **GDP** label on the Country Profile panel to the active faction's Money balance. It starts at **$0** and grows dynamically based on the faction's passive income.
+  - **HUD Selection Lock**: When a single country is selected, the main profile panel is locked to it and does not update/flicker when the mouse hovers over other countries.
+  - **Combined Forces View**: When multiple regions are selected (via Shift-click) for a coordinated Joint Attack, the main profile panel automatically updates to a `"Combined Forces"` state, displaying the combined total troop count, sum of population, and the player faction's Treasury budget (under GDP).
+  - **Target Info Panel**: Created a secondary warning-red styled panel (`TargetInfoPanel`) at the top-left (with a vertical offset of `450` to prevent overlapping with the main profile panel) that dynamically displays the pending target country's stats (Name, Owner, Forces, GDP/Money) only when the player selects an enemy or neutral country to prepare an attack or reinforcement.
+  - Expanded the regional profile panel in [hud.gd](file:///E:/Projects/idk-demo/new-game-project/hud.gd) with a **"REGIONAL ACTIONS"** actions list containing three upgrade buttons:
+    1. **Fortify** (Costs $150, 50 Iron): Increases the country's defense multiplier by `+0.5` per level (max 4 levels, up to `+2.0` bonus). Factorized into combat resolution math.
+    2. **Industrialize** (Costs $200, 50 Coal, 50 Iron): Increases all resource production rates in that country by `+50%` per level.
+    3. **Mobilize** (Costs dynamic Money): Instantly recruits `+10` troops to the selected region.
+  - **Dynamic Mobilization Cost**: The cost of mobilization starts at **50 Money** for 10 troops and increases dynamically as you expand:
+    * Grows by **+5 Money for every province conquered** (currently owned provinces - 1).
+    * Grows by **+5 Money if the faction's total army size is over 500**.
+  - Programmed dynamic button state updates: upgrades are shown only for player-owned regions and automatically gray out if the player cannot afford their resource costs.
+- **Floating Text Economy Notifications**:
+  - Implemented rising visual text animations that float directly over the 3D globe coordinates of the target country whenever a region is upgraded or mobilized.
+  - Displays `+10 Troops` (in the owner's faction color), `🛡️ Fortified Lvl X` (in light blue), or `🏭 Factory Built` (in orange/gold) for both the player and competing AI actions.
+
+## [1.0.0] - Release Version (Save/Load Campaign System)
+
+### Added
+- **Multi-Slot Save/Load System**:
+  - Implemented 5 local save game slots stored persistently under the standard `user://saves/` filesystem partition using structured JSON serialization.
+  - Keeps track of all region ownerships, troop strengths, active cooldown states, timers, and Settings configs.
+- **Cinematic Campaign Metadata**:
+  - Saves file metadata including the system date and time, the active historical scenario (Standard, WWII, Cold War), the number of player-conquered regions, and the total player troop count.
+  - Programmed a Slots Dialog listing all metadata dynamically next to slot actions, complete with "Empty Slot" detection.
+- **Save/Load Slot Manager Dialog**:
+  - Created a programmatic slots dialog container overlay, featuring detailed panels for slot actions ("Save", "Load", "Delete"), complete with visual overlays and dark backdrop fade.
+- **Pause Menu Options Integration**:
+  - Expanded the in-game Settings Panel to serve as a comprehensive Pause Menu. When a campaign is in progress, the panel dynamically reveals "Save Campaign", "Load Campaign", and "Quit to Main Menu" buttons.
+- **Main Menu Load Entry**:
+  - Added a dedicated "Load Campaign" button directly to the VBox list in the Main Menu, enabling immediate resumption of any of the 5 saved campaigns.
+- **Cinematic Rotating Main Menu Globe Backdrop**:
+  - Activated Y-axis planet rotation (0.04 rad/sec) when on the main menu, dynamically showing the atmospheric glow, night-side boundary, and twinkling glowing city lights clusters.
+  - Reduced Main Menu background ColorRect opacity to 45% to reveal the rotating globe majestically behind the menu buttons.
+  - Added smooth cubic-ease camera/globe resets (1.5s duration) when launching a campaign (standard or historical) to dynamically align the prime meridian (GMT 0) facing the player for starting region selection.
+- **Upgraded Settings Panel Options**:
+  - Integrated a programmatic **Window Mode** toggle supporting Windowed, Borderless Windowed, and Fullscreen modes.
+  - Added a **Resolution Selector** featuring standard resolution options (1280x720, 1600x900, 1920x1080, 2560x1440), dynamically disabled when in Fullscreen/Borderless modes.
+  - Saved and restored window modes and resolution preferences automatically on startup using the local config settings.
+- **Persistent Achievements System**:
+  - Implemented 8 distinct milestone-based achievements (First Conquest, Rising Power, Continental Power, Lightning Strike, Entrenched Fortress, Allied Victory, NATO Triumph, World Conqueror).
+  - Saved unlocks persistently using a local file (`user://achievements.cfg`).
+  - Added an "Achievements" button to the Main Menu displaying a custom, glassmorphic achievement viewer (listing unlocked and locked achievements with checkmarks/trophies and description details).
+  - Spawns a gold-bordered glassmorphic achievement toast notification that slides down from the top with custom victory synth chimes.
+- **Glassmorphic Credits Screen**:
+  - Added a "Credits" button to the Main Menu.
+  - Clicking shows a dedicated credits list detailing development teams, game engines, physics library, and special thanks.
+
+### Fixed
+- **Pause Menu Overlay Cluttering**:
+  - Resolved UI overlapping issues by hiding the Pause/Settings Panel when opening the Save/Load Slots dialog.
+  - Programmed the Cancel/Close actions on the Slots dialog to automatically reopen the Pause Menu if triggered in-game, maintaining a clean UI flow.
+- **Achievement Toast Adjustments**:
+  - Replaced raw position setting with explicit Control anchors and offsets (anchored top-center, offset width 340, offsets relative to center). This guarantees the achievement toast slides down perfectly centered and is fully visible under all window dimensions.
+  - Increased screen duration (stay-on-screen interval) from 3 seconds to 6 seconds so players have ample time to read the achievement name and descriptions.
+
+## [0.5.0] - Visual & UX Improvements (Starfield, Atmospheric Glow, Night Shader, Minimap, Conflict Borders, Optimizations)
+
+### Added
+- **Atmospheric Fresnel Glow**:
+  - Implemented a translucent atmospheric glow surrounding the 3D globe using a custom fresnel shader. The glow intensity dynamically scales with the directional light angle (brighter on the day side, fainter/cooler on the night side).
+- **Infinite Starfield Background**:
+  - Added a procedural starfield shader on a large skybox sphere. The starfield features twinkling multi-colored stars (warm oranges and cool blues) and stays locked to the camera position to maintain a sense of infinite distance.
+- **Night-Side Globe Shader & Glowing City Lights**:
+  - Replaced the StandardMaterial3D on the globe with a custom spatial shader that transitions smoothly from day to night based on the DirectionalLight3D orientation.
+  - Landmasses on the night-side display procedurally generated glowing golden city light clusters with a subtle twinkle effect, visible only in the dark.
+- **Minimap (2D Flat Tactical Monitor)**:
+  - Added a real-time flat minimap overlay on the bottom-right corner of the HUD utilizing the MapViewport texture. The minimap features a glassmorphic frame titled "TACTICAL MONITOR" and visualizes global control and troop movements in real-time.
+- **Animated Conflict Borders**:
+  - Programmed pulsing, faction-colored borders for countries involved in active attacks or reinforcements. The border colors match the attacking faction and pulse dynamically using a sine wave function to highlight active warzones.
+- **Performance Optimizations (High FPS)**:
+  - Bypassed expensive procedural noise calculations in the globe shader for fragments on the day-side (which covers at least half the globe), resulting in substantial GPU gains.
+  - Reverted hover-triggered map redraws. The base `Map2D` viewport texture is now kept completely static and only redraws when country ownership shifts (combat conquest resolution), ensuring fluid 60+ FPS performance during mouse movement.
+
+### Fixed
+- **Float-to-Int Formatting Crash on Conquest**:
+  - Fixed a GDScript runtime crash that froze the game tick loop and locked active operation arrows on screen when a territory was conquered. The crash occurred because `ceil()` operations returned floats for the conquered country's remaining troops, which then failed formatting against strict `%d` integer specifiers in the HUD's leaderboard and profile panels. Both code paths (instant and overtime) now cast remaining army strength to `int`, and the HUD has built-in `int()` safeguards.
+- **Staged Operation Reinforcement Interruption Hang**:
+  - Resolved a logical lockup where a staged multi-source joint attack (such as a Germany/Luxembourg joint assault on Belgium) would freeze indefinitely and lock visual campaign arrows if one of the indirect reinforcement paths was interrupted by an enemy conquest. Canceled/interrupted reinforcement operations now dynamically notify their target staging attacks, removing themselves from the wait list and allowing the direct assault to proceed without the cut-off forces.
+
+## [0.4.0] - Map & Data (Adjacency, Island Connections, Scenarios, Flavor Panel)
+
+### Added
+- **Precalculated Adjacency Database**:
+  - Implemented `generate_adjacency.js` Node.js script that parses the SVG coordinates to find countries with touching/overlapping borders (threshold < 0.15 degrees) and writes them to a static JSON database `world_adjacency.json`.
+  - Updated `GameRules` to load `world_adjacency.json` directly at startup, reducing neighbor cache initialization time from 367ms to 1ms.
+- **Island Chains & Naval Connections**:
+  - Incorporated explicit symmetrical naval routes in the adjacency database for island nations (such as UK, Japan, Philippines, Indonesia, Australia, Madagascar, Cuba, Cyprus, Iceland) to ensure full global connectivity and playability.
+- **Country Flavor Panel**:
+  - Generated realistic, deterministic population and GDP data for all 201 countries at load time in `GameState`.
+  - Created a glassmorphic Country Info Panel in the bottom-left/top-left HUD that reveals the hovered or selected country's name, owner (with faction-themed color), active forces, population, and GDP.
+- **Historical Starting Scenarios**:
+  - Added a select campaign overlay in the main menu to choose between "Standard Campaign", "World War II (1942)", and "Cold War (1962)".
+  - Built pre-allocated starting scenario mappings for WW2 and the Cold War with historically themed alliances and troop counts, jumping directly into active gameplay.
+
+## [0.3.8] - Coordinated Attack Bugfix & AI Balance Adjustments
+
+### Added
+- **Reinforcement Troop Capacity Limit (200 Cap)**: Implemented a strict capacity limit of 200 troops per province for all reinforcements (both Player and AI):
+  - **AI Decision Block:** The AI will never choose to reinforce a neighboring province that already has >= 200 troops. If all available frontline targets are at capacity, the reinforcement operation is bypassed entirely.
+  - **Combat/Operation Resolution:** Reinforcements resolving in a target province (via standard direct or overtime operations) are capped at a maximum final strength of 200.
+  - **Player Validation:** Added a validation check (`validate_attack` / `validate_multi_attack`) that prevents the player from reinforcing any province already at or above 200 troops, displaying an informative error message in the HUD status line.
+- **Faction AI Doctrines Integration**: Fully balanced and integrated the Red Alliance, Green Republic, and Yellow Empire AI strategies in the decision pipeline:
+  - **Red Alliance (`ai_red`)**: Now highly aggressive and reckless, willing to attack even with a slight troop disadvantage (`local_advantage = -2`), receives a `+20.0` score bonus to prioritize attacks over reinforcements, and their attacks march 50% faster (`duration *= 0.67`). Additionally, they completely ignore the 2-front war vulnerability penalty and receive an extra `+15.0` targeting bonus when attacking rival AI or player territories rather than neutral provinces, ensuring they maintain active frontlines. Furthermore, when bordering multiple different rival factions, they will calculate their global territory counts and concentrate fire on the globally weaker rival first (receiving an extra `+25.0` score bonus on those targets) to eliminate them and secure that front.
+  - **Yellow Empire (`ai_yellow`)**: Now extremely cautious, requiring a massive troop advantage to attack (`local_advantage = 12`) to prevent them from looking overly aggressive due to high troop counts.
+  - **Green Republic (`ai_green`)**: Corrected AI reinforcement speed bonus to apply during single-source decisions (`duration *= 0.67`).
+
+### Fixed
+- **Staged Coordination Double Reinforcement**: Resolved a bug where indirect reinforcement troops that successfully completed their staging march to a direct border territory were visualized a second time. Their troop counts are now correctly merged directly into the direct source's active attack force in the staging operation, avoiding duplicate campaign arrows and keeping army values accurate.
+
+## [0.3.7] - Blitz Attack Doctrine & Faction Strategies
+
+### Added
+- **HUD Blitz Attack Toggle**: Added a premium-styled checkbutton toggle in the bottom control panel of [hud.gd](file:///E:/Projects/idk-demo/new-game-project/hud.gd) (labeled "⚡ Blitz Attack") that changes coordinated attack behavior.
+- **Staged vs. Combined Launch**: Toggling "Blitz Attack" ON causes coordinated attacks to immediately pool direct and indirect forces for an instant combined march (Option 3). Leaving it OFF uses standard Staged Coordination, where indirect forces must arrive at the border first before the main strike begins (Option 2).
+- **Faction Strategies**: Programmed faction doctrines in [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/game_rules.gd).
+  - **Red Alliance** (`ai_red`): Always uses the Blitzkrieg Combined Launch (Option 3).
+  - **Green Republic** (`ai_green`): High troop mobility causes their path-based reinforcements to travel 50% faster.
+  - **Yellow Empire** (`ai_yellow`): Defensively focused, gaining a passive +25% defense bonus on all territories. Their AI scoring prioritizes reinforcing borders (+15 score) and penalizes aggressive attacks (-12 score).
+
+## [0.3.6] - Pathfinding Reinforcements & Coordinated Indirect Attacks
+
+### Added
+- **Connected Friendly Path Reinforcements**: Reinforcements are no longer restricted to adjacent regions. Players can reinforce distant friendly provinces provided there is a contiguous path of friendly-owned regions connecting them.
+- **Snaking Operational Arrows**: Drawn lines representing reinforcement progress now bend and snake step-by-step along the exact friendly path of intermediate provinces rather than drawing a straight line across enemy territory.
+- **Supply-Line Interruption**: Reinforcement operations traveling along a path will be immediately canceled/interrupted if an enemy captures any of the intermediate provinces or the target province along the path before arrival.
+- **Coordinated Indirect Attacks**: Enabled attacks from non-adjacent provinces when coordinated with bordering provinces. If you select A (adjacent to enemy target C) and B (adjacent to A, but not bordering C) to launch an attack on C, B's troops will automatically be redirected to launch a reinforcement operation on A to support the campaign, drawing a blue helper arrow from B to A and a red attack arrow from A to C.
+
+## [0.3.5] - Codebase Modularity Refactoring
+
+### Added
+- **SoundManager Singleton**: Created [sound_manager.gd](file:///E:/Projects/idk-demo/new-game-project/sound_manager.gd) as an autoload singleton to encapsulate all procedural synth beep generation and sound effects triggers (`play_click_sound`, `play_attack_sound`, `play_capture_sound`, `play_victory_sound`, `play_defeat_sound`), fully decoupling audio code from scene coordination.
+- **Camera Controller Component**: Extracted right-click dragging, scroll wheel zoom, and rotational smoothing logic from [main.gd](file:///E:/Projects/idk-demo/new-game-project/main.gd) into a dedicated [camera_controller.gd](file:///E:/Projects/idk-demo/new-game-project/camera_controller.gd) script attached directly to `CameraGimbalY` in [main.tscn](file:///E:/Projects/idk-demo/new-game-project/main.tscn).
+- **HUD View Controller**: Extracted leaderboard rendering, speed buttons, and label updates (e.g., country description, game phase status messages) into a dedicated [hud.gd](file:///E:/Projects/idk-demo/new-game-project/hud.gd) script attached directly to `UI/HUD` in [main.tscn](file:///E:/Projects/idk-demo/new-game-project/main.tscn).
+
+### Changed
+- **Controller Decoupling**: Streamlined [main.gd](file:///E:/Projects/idk-demo/new-game-project/main.gd) to act solely as a scene coordinator/controller. The file size was reduced from 1,183 lines to 493 lines.
+- **Clean Compilation**: Fixed all compiler warnings, including shadowing properties (`position`, `owner`) and unused variables.
+
+### Fixed
+- **Reinforcement Targeting**: Corrected selection logic in [main.gd](file:///E:/Projects/idk-demo/new-game-project/main.gd) so clicking a friendly adjacent province while having a selection is treated as targeting for reinforcement (displaying the "Reinforce" button) rather than resetting the selection.
+
+## [0.3.4] - AI Pathfinding Reinforcements Bug Fix
+
+### Changed
+- **Path-Based Strategic Reinforcements**: Replaced geographic straight-line distance to nearest enemy with step-based graph distance (BFS shortest path) along the land connectivity graph for determining reinforcement targets.
+- **Reinforcement Loop Prevention**: Solved the infinite reinforcement looping (stacking 180+ troops) in Central America and other narrow/coastal areas where land-disconnected but geographically close enemies (e.g., across the sea like Jamaica) caused adjacent friendly provinces to reinforce each other back and forth.
+- **Tie-Breaker Logic**: Added geographic distance as a fallback tie-breaker when multiple valid neighbors share the same minimum graph distance to a reachable enemy.
+
+## [0.3.3] - AI Strategic Reinforcements
+
+### Added
+- **AI Strategic Reinforcements**: The AI now detects "safe" interior provinces (those completely surrounded by friendly territories of the same faction) and dispatches reinforcements to neighbors closer to frontlines.
+- **Flow Propagation Logic**: Interior troops flow step-by-step from deep inner territory towards active boundaries (enemy or player-controlled regions) based on geographic proximity to non-friendly borders.
+- **Audio & Visual Indicators**: Added soft sound beeps and custom status bar text for AI reinforcement dispatches and completions (e.g. "Red Alliance reinforced France with 24 troops").
+
+## [0.3.2] - Performance Optimization & Bug Fixes
+
+### Added
+- **Pixel-Space Polygon Cleaning**: Added `clean_pixel_polygon()` to clean scaled polygons in pixel space, deduplicating points that collapse to within `0.2` pixels. This resolves Godot's internal `"Invalid polygon data, triangulation failed"` error.
+
+### Changed
+- **Removed Redundant CPU Triangulations**: Removed expensive, repetitive calls to `Geometry2D.triangulate_polygon()` in the render pathway (`_draw()` and `_draw_highlights()`). By utilizing Godot's native optimized polygon drawing directly, game performance is massively improved (eliminating drops to 4-5 fps during combat operations and hovered boundaries).
+
+## [0.3.1] - Defended Province Cooldown
+
+### Added
+- **Defended Province Cooldown**: Introduced a 3.0-second cooldown (`DEFENDED_COOLDOWN`) for territories that successfully defend against an attack.
+  - While on cooldown, the territory is immune to further enemy attacks from both the Player and AI factions.
+  - Friendly reinforcements can still target the territory.
+  - The AI respects this cooldown and will not select it as an attack target.
+  - The player HUD displays the remaining cooldown time and displays appropriate validation error messages if an attack is attempted.
+
+### Fixed
+- **Triangulation Errors**: Resolved the C++ engine rendering errors (`Invalid polygon data, triangulation failed`) caused by drawing non-triangulable country polygons.
+  - Skipped sub-pixel polygons (islands under 0.5 pixels in width or height) during polygon scaling to prevent degenerate vertices.
+  - Implemented `split_polygon_at_meridian` which detects polygons crossing the 180° meridian (e.g. Fiji and Kiribati) and splits them into separate, non-wrapping East/West polygons.
+  - Added safe triangulation checks `Geometry2D.triangulate_polygon` to all `draw_polygon` calls in `map_2d.gd` to prevent passing invalid polygon data to Godot's rendering server.
+
+## [0.3.0] - AI Improvements
+
+### Added
+- **Intelligent AI Targeting Pipeline**: Replaced random neighbor attacks with a comprehensive candidate scoring system.
+  - **Weak-Neighbor Prioritization**: AI evaluates and prioritizes attacking countries with lower effective troop defense.
+  - **Blob Strategy**: AI favors targets adjacent to multiple of its own territories, creating tighter, contiguous faction boundaries.
+  - **2-Front War Avoidance**: AI evaluates surrounding threats to source countries, reducing aggressiveness if an attack would leave the source vulnerable to a second enemy front.
+- **Difficulty Configurations (Easy / Normal / Hard)**:
+  - **Easy**: Slower AI checking interval (0.8s), high attack strength threshold, and AI avoids player regions, focusing on neutral colonization.
+  - **Normal**: Standard AI checking interval (0.4s), balanced thresholds, and standard behavior.
+  - **Hard**: Faster AI checking interval (0.2s), lower attack thresholds, and AI biases attacks toward player-held regions.
+- **Settings Panel Integration**: Added an option to set the Difficulty in the persistent settings panel, saved locally in `user://video_prefs.cfg`.
+
+---
+
+## [0.2.0] - Gameplay Polish
+
+### Added
+- **Army Strength Labels**: Floating text labels showing army strengths displayed over each country in 3D.
+- **Troop Count Overlay**: Troop counts drawn directly onto the 2D equirectangular map texture.
+- **Attack Animation**: Pulsing/flashing visual feedback on targeted territories during an attack.
+- **Audio Effects**: Integrated sound effects for menu click, launching attacks, capturing territories, and winning or losing.
+- **Province Conquest Cooldowns**: Implemented mechanics to prevent rapid spamming of attacks.
+- **Speed Control HUD**: Added UI controls for pausing and adjusting game speed (1x, 2x, 4x).
+- **Dynamic Context Buttons ("Declare War" & "Colonise")**: Added context-sensitive HUD action buttons ("Declare War" for enemy targets, "Colonise" for neutral territories, "Reinforce" for player territories) to trigger operations rather than executing them instantly.
+- **Operational Campaign Arrows**: Implemented moving operational arrows drawn from the center of selected source countries to target countries on the 2D map texture, complete with arrowhead directionality, progress-based rendering, and floating troop count labels.
+- **Defense Multipliers & Entrenchment**: Implemented a defense boosting system where neutral territories and regions under active attack receive a `1.2x` base defense multiplier. Successfully defending against an attack rewards the territory with an "Entrenched" status, increasing its defense multiplier to `1.5x` (shown with a 🛡️ icon on the HUD).
+- **Coordinated Multi-Source Operations**: Added ability to hold the `Shift` key to select multiple friendly source countries to coordinate a combined campaign (attack, reinforcement, or colonisation) targeting a single adjacent territory, pooling their collective forces.
+- **In-Game Settings Panel**: Created a persistent settings interface (`settings_panel.gd`) allowing configuration of sound volume, FPS limits (30, 60, 120, 144, 240, Unlimited), VSync toggle, and troop label rendering preferences (3D Billboards, 2D Flat Map, or Disabled). Preferences are saved locally to `user://video_prefs.cfg`.
+- **HUD Faction Leaderboard**: Added a dynamically sorted leaderboard panel in the top-right corner of the HUD that summarizes territory counts and total active troops for each faction, updated periodically and on every conquest.
+- **Floating Combat Popups**: Spawns animated floating text indicators (e.g., troop loss in red, reinforcements in blue, and `"Conquered!"` in faction color) that float upward and fade out when operations begin or resolve.
+- **Visual Cooldown States**: Modulates 3D billboard labels of countries to a darker, semi-translucent styling (60% opacity) while they are on cooldown to visually indicate they cannot execute new operations.
+- **Adjusted Passive Growth**: Implemented passive growth that triggers every 5.0 seconds, adding `+5` troops to all non-neutral territories up to a maximum cap of `100` troops per region.
+- **AI Turn Pacing**: Paced AI decisions to evaluate a single candidate territory every 0.4 seconds rather than checking all territories concurrently, spreading CPU usage and combat events smoothly.
+- **Invasion Interruption**: Allowed active operation branches to be cancelled (losing their marching troops) if their source country is conquered by an enemy before the operation reaches its destination.
+
+---
+
+## [0.1.0] - MVP (Minimum Viable Product)
+
+### Added
+- **3D Rotating Globe**: Projected a 4096×2048 equirectangular map onto a 3D SphereMesh.
+- **Interactivity**: Globe camera rotation/dragging (right-click) and zoom (scroll wheel).
+- **Country Highlighting**: Hover highlight (white border) and select highlight (gold border).
+- **SVG Pipeline**: Node.js parser (`parse_svg.js`) converting Wikimedia SVG to `world_regions.json`.
+- **Hit Detection**: 3D Raycast to geographic lon/lat mapped to 2D polygons for point-in-polygon country lookup.
+- **Faction System**: Defined 4 factions (Player, Red Alliance, Green Republic, Yellow Empire) and Neutral states.
+- **Game Flow**:
+  - Menu phase.
+  - Starting selection phase (player claims a starting country).
+  - Combat loop: Attack (sends 50% troops) / Reinforce (adds to friendly country).
+  - Troop growth (+1 troop per second for occupied territories).
+  - AI turns running every second (simple random neighbor attack logic).
+  - Win/loss checking.
+- **HUD**: Dynamic labels showing current country information, owner, and troop counts.

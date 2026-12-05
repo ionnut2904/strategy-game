@@ -1,0 +1,427 @@
+extends BaseRule
+
+var ai_decision_timer: float = 0.0
+
+func get_dependencies() -> Array[String]:
+	return ["countries", "stockpiles", "operations", "cooldowns", "entrenched"]
+
+func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) -> void:
+	ai_decision_timer += delta
+	var interval = GameRules.get_difficulty_setting("decision_interval", 0.4)
+	if ai_decision_timer >= interval:
+		ai_decision_timer = 0.0
+		var ai_res = _run_single_ai_decision(context)
+		if not ai_res.is_empty():
+			tick_result["ai_attacks"].append(ai_res)
+
+func is_interior_province(code: String, faction_owner: String, context: RuleDataContext) -> bool:
+	var neighbors = GameRules.get_neighbors(code)
+	if neighbors.is_empty():
+		return false
+	var countries = context.get_countries()
+	for n_code in neighbors:
+		if countries[n_code]["owner"] != faction_owner:
+			return false
+	return true
+
+func find_best_reinforce_target(source_code: String, faction_owner: String, context: RuleDataContext) -> String:
+	var neighbors = GameRules.get_neighbors(source_code)
+	if neighbors.is_empty():
+		return ""
+		
+	var best_target = ""
+	var min_graph_dist = 999999
+	var min_geo_dist = 999999.0
+	
+	var countries = context.get_countries()
+	var valid_candidates = []
+	for n_code in neighbors:
+		if countries[n_code]["army_strength"] < 200:
+			valid_candidates.append(n_code)
+			
+	if valid_candidates.is_empty():
+		return ""
+	
+	for n_code in valid_candidates:
+		var graph_dist = get_graph_distance_to_enemy(n_code, faction_owner, context)
+		if graph_dist < min_graph_dist:
+			min_graph_dist = graph_dist
+			min_geo_dist = get_min_distance_to_enemy(n_code, faction_owner, context)
+			best_target = n_code
+		elif graph_dist == min_graph_dist and graph_dist != 999999:
+			var geo_dist = get_min_distance_to_enemy(n_code, faction_owner, context)
+			if geo_dist < min_geo_dist:
+				min_geo_dist = geo_dist
+				best_target = n_code
+				
+	if min_graph_dist == 999999:
+		return ""
+		
+	return best_target
+
+func get_graph_distance_to_enemy(start_code: String, faction_owner: String, context: RuleDataContext) -> int:
+	var queue = []
+	var visited = {}
+	
+	queue.append({"code": start_code, "dist": 0})
+	visited[start_code] = true
+	
+	var countries = context.get_countries()
+	while not queue.is_empty():
+		var current = queue.pop_front()
+		var curr_code = current["code"]
+		var curr_dist = current["dist"]
+		
+		if countries[curr_code]["owner"] != faction_owner:
+			return curr_dist
+			
+		var neighbors = GameRules.get_neighbors(curr_code)
+		for n_code in neighbors:
+			if not visited.has(n_code):
+				visited[n_code] = true
+				queue.append({"code": n_code, "dist": curr_dist + 1})
+				
+	return 999999
+
+func get_min_distance_to_enemy(code: String, faction_owner: String, context: RuleDataContext) -> float:
+	var countries = context.get_countries()
+	var center = countries[code]["center_2d"]
+	var min_dist = 999999.0
+	for other_code in countries.keys():
+		var other = countries[other_code]
+		if other["owner"] != faction_owner:
+			var dist = center.distance_to(other["center_2d"])
+			if dist < min_dist:
+				min_dist = dist
+	return min_dist
+
+func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> void:
+	var stockpiles = context.get_stockpiles()
+	var countries = context.get_countries()
+	var stockpile = stockpiles[faction]
+	
+	# 1. Mobilization
+	var cost = GameRules.get_mobilize_cost(faction)
+	if stockpile["money"] >= cost:
+		var mobilize_candidates = []
+		for code in countries.keys():
+			var c = countries[code]
+			if c["owner"] == faction and c["army_strength"] < 25:
+				var neighbors = GameRules.get_neighbors(code)
+				var is_border = false
+				for n_code in neighbors:
+					if countries[n_code]["owner"] != faction:
+						is_border = true
+						break
+				if is_border:
+					mobilize_candidates.append(code)
+					
+		if not mobilize_candidates.is_empty():
+			var target_code = mobilize_candidates.pick_random()
+			context.modify_stockpile(faction, "money", -cost)
+			var c = countries[target_code]
+			var max_troops = GameRules.MAX_TROOPS
+			var current_str = c["army_strength"]
+			var target_str = min(current_str + 10, max_troops)
+			context.modify_country_army_strength(target_code, target_str - current_str)
+			
+			var main = GameRules.get_node_or_null("/root/Main")
+			if main:
+				if main.has_method("update_country_label"):
+					main.update_country_label(target_code)
+				if main.has_method("spawn_floating_text"):
+					main.spawn_floating_text(target_code, "+10 Troops", GameState.FACTIONS[faction]["color"])
+			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
+				MultiplayerManager.broadcast_economic_action(target_code, "+10 Troops", GameState.FACTIONS[faction]["color"])
+				MultiplayerManager.broadcast_game_state()
+			return
+
+	# 2. Fortification: Cost: $150 Money, 50 Iron
+	if stockpile["money"] >= 150.0 and stockpile["iron"] >= 50.0:
+		var fortify_candidates = []
+		for code in countries.keys():
+			var c = countries[code]
+			if c["owner"] == faction and c.get("fortification_level", 0.0) < 4.0:
+				var neighbors = GameRules.get_neighbors(code)
+				var is_border = false
+				for n_code in neighbors:
+					if countries[n_code]["owner"] != faction:
+						is_border = true
+						break
+				if is_border:
+					fortify_candidates.append(code)
+					
+		if not fortify_candidates.is_empty():
+			var target_code = fortify_candidates.pick_random()
+			context.modify_stockpile(faction, "money", -150.0)
+			context.modify_stockpile(faction, "iron", -50.0)
+			context.increment_fortification_level(target_code)
+			
+			var lvl = int(countries[target_code].get("fortification_level", 0.0))
+			var main = GameRules.get_node_or_null("/root/Main")
+			if main:
+				if main.has_method("spawn_floating_text"):
+					main.spawn_floating_text(target_code, "🛡️ Fortified Lvl %d" % lvl, Color(0.4, 0.7, 1.0))
+			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
+				MultiplayerManager.broadcast_economic_action(target_code, "🛡️ Fortified Lvl %d" % lvl, Color(0.4, 0.7, 1.0))
+				MultiplayerManager.broadcast_game_state()
+			return
+
+	# 3. Industrialization: Cost: $200 Money, 50 Coal, 50 Iron
+	if stockpile["money"] >= 200.0 and stockpile["coal"] >= 50.0 and stockpile["iron"] >= 50.0:
+		var ind_candidates = []
+		for code in countries.keys():
+			var c = countries[code]
+			if c["owner"] == faction:
+				var neighbors = GameRules.get_neighbors(code)
+				var is_interior = true
+				for n_code in neighbors:
+					if countries[n_code]["owner"] != faction:
+						is_interior = false
+						break
+				if is_interior:
+					ind_candidates.append(code)
+					
+		if not ind_candidates.is_empty():
+			var target_code = ind_candidates.pick_random()
+			context.modify_stockpile(faction, "money", -200.0)
+			context.modify_stockpile(faction, "coal", -50.0)
+			context.modify_stockpile(faction, "iron", -50.0)
+			context.increment_industrial_level(target_code)
+			
+			var main = GameRules.get_node_or_null("/root/Main")
+			if main:
+				if main.has_method("spawn_floating_text"):
+					main.spawn_floating_text(target_code, "🏭 Factory Built", Color(1.0, 0.8, 0.2))
+			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
+				MultiplayerManager.broadcast_economic_action(target_code, "🏭 Factory Built", Color(1.0, 0.8, 0.2))
+				MultiplayerManager.broadcast_game_state()
+			return
+
+func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
+	# Run economic upgrades checks for each active AI faction (25% chance per tick to save CPU)
+	for ai_faction in ["player", "ai_red", "ai_green", "ai_yellow"]:
+		if MultiplayerManager.is_faction_human(ai_faction):
+			continue
+		if randf() < 0.25:
+			_run_ai_economy_decisions(ai_faction, context)
+
+	var aggression_chance = GameRules.get_difficulty_setting("aggression_chance", 1.0)
+	if randf() > aggression_chance:
+		return {}
+		
+	var advantage = GameRules.get_difficulty_setting("attack_advantage", 5)
+	var countries = context.get_countries()
+	
+	# Fetch pre-filtered candidate countries for all active AI factions
+	var active_ai_factions = ["ai_red", "ai_green", "ai_yellow"]
+	if not MultiplayerManager.is_faction_human("player"):
+		active_ai_factions.append("player")
+		
+	var candidates = []
+	for faction in active_ai_factions:
+		candidates.append_array(context.get_ai_eligible_sources(faction))
+	
+	var valid_actions = []
+	var evaluated_targets = {}
+	
+	for c in candidates:
+		var code = c["id"]
+		var attacker_faction = c["owner"]
+		var neighbors = GameRules.get_neighbors(code)
+		var is_interior = is_interior_province(code, attacker_faction, context)
+				
+		if is_interior:
+			# Reinforcement Candidate (Single Source)
+			var reinf_target_code = find_best_reinforce_target(code, attacker_faction, context)
+			if reinf_target_code != "" and not GameRules.is_on_cooldown(reinf_target_code):
+				var attack_force = int(c["army_strength"] * GameRules.AI_ATTACK_FORCE_RATIO)
+				var score = attack_force * 0.4
+				if not is_interior_province(reinf_target_code, attacker_faction, context):
+					score += 20.0
+				score += randf_range(-1.0, 1.0)
+				
+				valid_actions.append({
+					"sources": [{"code": code, "force": attack_force}],
+					"tgt": reinf_target_code,
+					"score": score,
+					"is_reinforcement": true
+				})
+		else:
+			# Attack Candidate (evaluating target to support Joint Attacks)
+			var local_advantage = advantage
+				
+			for target_code in neighbors:
+				var target = countries[target_code]
+				if target["owner"] == attacker_faction or GameRules.is_on_cooldown(target_code):
+					continue
+					
+				var eval_key = target_code + "_" + attacker_faction
+				if evaluated_targets.has(eval_key):
+					continue
+				evaluated_targets[eval_key] = true
+				
+				# Gather all adjacent friendly eligible sources for this target
+				var allies = []
+				var target_neighbors = GameRules.get_neighbors(target_code)
+				var min_strength = GameRules.get_difficulty_setting("min_attack_strength", 15)
+				for tn_code in target_neighbors:
+					if countries.has(tn_code):
+						var tn_country = countries[tn_code]
+						if tn_country["owner"] == attacker_faction and not GameRules.is_on_cooldown(tn_code) and tn_country["army_strength"] > min_strength:
+							allies.append(tn_code)
+							
+				if allies.is_empty():
+					continue
+					
+				var mult = GameRules.get_defense_multiplier(target_code)
+				if mult < GameRules.BASE_DEFENSE_MULTIPLIER:
+					mult = GameRules.BASE_DEFENSE_MULTIPLIER
+				var eff_strength = ceil(target["army_strength"] * mult)
+				
+				# Check if Single or Joint Attack
+				if allies.size() == 1:
+					var src_code = allies[0]
+					var src_country = countries[src_code]
+					if src_country["army_strength"] > eff_strength + local_advantage:
+						var attack_force = int(src_country["army_strength"] * GameRules.AI_ATTACK_FORCE_RATIO)
+						var score = (attack_force - eff_strength) * 0.5
+						
+						var other_enemy_threat = 0.0
+						var src_neighbors = GameRules.get_neighbors(src_code)
+						for sn_code in src_neighbors:
+							if sn_code == target_code:
+								continue
+							var sn_country = countries[sn_code]
+							if sn_country["owner"] != attacker_faction and sn_country["owner"] != "neutral":
+								other_enemy_threat = max(other_enemy_threat, sn_country["army_strength"])
+						
+						var remaining_troops = src_country["army_strength"] - attack_force
+						if other_enemy_threat > remaining_troops:
+							score -= (other_enemy_threat - remaining_troops) * 1.2
+							
+						var same_faction_neighbors = 0
+						var neighbors_tgt = GameRules.get_neighbors(target_code)
+						for n_code in neighbors_tgt:
+							if n_code != src_code and countries.has(n_code):
+								if countries[n_code]["owner"] == attacker_faction:
+									same_faction_neighbors += 1
+						score += same_faction_neighbors * 6.0
+						
+						var diff = GameState.difficulty if "difficulty" in GameState else "normal"
+						if diff == "hard" and MultiplayerManager.is_faction_human(target["owner"]):
+							score += 25.0
+						elif diff == "easy" and MultiplayerManager.is_faction_human(target["owner"]):
+							score -= 40.0
+						elif diff == "easy" and target["owner"] == "neutral":
+							score += 15.0
+							
+						score += randf_range(-1.0, 1.0)
+						
+						valid_actions.append({
+							"sources": [{"code": src_code, "force": attack_force}],
+							"tgt": target_code,
+							"score": score,
+							"is_reinforcement": false
+						})
+				else:
+					var sources_array = []
+					var combined_force = 0
+					for s_code in allies:
+						var s_country = countries[s_code]
+						var s_force = int(s_country["army_strength"] * GameRules.AI_ATTACK_FORCE_RATIO)
+						sources_array.append({"code": s_code, "force": s_force})
+						combined_force += s_force
+						
+					if combined_force > eff_strength + local_advantage:
+						var score = (combined_force - eff_strength) * 0.5
+						score += 18.0
+						
+						var same_faction_neighbors = 0
+						var neighbors_tgt = GameRules.get_neighbors(target_code)
+						for n_code in neighbors_tgt:
+							if not n_code in allies and countries.has(n_code):
+								if countries[n_code]["owner"] == attacker_faction:
+									same_faction_neighbors += 1
+						score += same_faction_neighbors * 6.0
+						
+						var diff = GameState.difficulty if "difficulty" in GameState else "normal"
+						if diff == "hard" and MultiplayerManager.is_faction_human(target["owner"]):
+							score += 25.0
+						elif diff == "easy" and MultiplayerManager.is_faction_human(target["owner"]):
+							score -= 40.0
+						elif diff == "easy" and target["owner"] == "neutral":
+							score += 15.0
+							
+						score += randf_range(-1.0, 1.0)
+						
+						valid_actions.append({
+							"sources": sources_array,
+							"tgt": target_code,
+							"score": score,
+							"is_reinforcement": false
+						})
+						
+	if valid_actions.is_empty():
+		return {}
+		
+	valid_actions.sort_custom(func(a, b):
+		return a["score"] > b["score"]
+	)
+	
+	var best_action = valid_actions[0]
+	var target_code = best_action["tgt"]
+	var is_reinf = best_action.get("is_reinforcement", false)
+	var sources = best_action["sources"]
+	
+	var tgt_country = countries[target_code]
+	var primary_src_code = sources[0]["code"]
+	var op_attacker_faction = countries[primary_src_code]["owner"]
+	
+	var total_force_amount = 0
+	var max_dist = 0.0
+	for src_entry in sources:
+		var s_code = src_entry["code"]
+		var s_force = src_entry["force"]
+		var s_country = countries[s_code]
+		
+		context.modify_country_army_strength(s_code, -s_force)
+		context.set_cooldown(s_code, GameRules.ATTACK_COOLDOWN)
+		total_force_amount += s_force
+		
+		var d = s_country["center_2d"].distance_to(tgt_country["center_2d"])
+		if d > max_dist:
+			max_dist = d
+			
+	var duration = clamp(max_dist / 8.0, 1.5, 4.0)
+	
+	if op_attacker_faction == "ai_red" and not is_reinf:
+		duration *= 0.67
+	elif op_attacker_faction == "ai_green" and is_reinf:
+		duration *= 0.67
+		
+	var op = {
+		"sources": sources,
+		"target_code": target_code,
+		"attacker_faction": op_attacker_faction,
+		"defender_faction": tgt_country["owner"],
+		"is_reinforcement": is_reinf,
+		"total_force": total_force_amount,
+		"duration": duration,
+		"progress": 0.0,
+		"canceled": false
+	}
+	context.add_operation(op)
+	
+	if GameRules:
+		GameRules.defense_multiplier_changed.emit(target_code, GameRules.get_defense_multiplier(target_code))
+	
+	return {
+		"sources": sources,
+		"source_code": primary_src_code,
+		"target_code": target_code,
+		"attacker_faction": op_attacker_faction,
+		"defender_faction": tgt_country["owner"],
+		"attack_force": total_force_amount,
+		"is_reinforcement": is_reinf
+	}
