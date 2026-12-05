@@ -1,0 +1,1387 @@
+extends Node2D
+class_name VectorMap2D
+
+## Subpixel-perfect native vector 2D map renderer and Camera2D controller for 2D Plan Mode.
+## Uses Web Mercator projection so countries and consolidated subnational regions keep their
+## true local proportions and render with batched GPU ArrayMeshes and shader-expanded
+## screen-space-constant borders at any zoom level.
+
+signal exit_to_3d_requested(center_lon_lat: Vector2)
+
+const WORLD_SCALE: float = 100.0 # 1° longitude = 100 world units (36,000 units full width)
+const WORLD_WIDTH: float = 360.0 * WORLD_SCALE
+const HALF_WORLD_WIDTH: float = 180.0 * WORLD_SCALE
+const MERCATOR_MAX_LAT: float = 85.05112878
+const WRAP_BAND_LON: float = 105.0 # Countries beyond +-105° also get edge-wrap copies
+
+const MIN_ZOOM: float = 0.08
+const MAX_ZOOM: float = 40.0
+const ZOOM_FACTOR: float = 1.18
+const PAN_KEY_SPEED: float = 750.0 # Screen pixels per second
+const PALETTE_SIZE: int = 512
+
+var is_active: bool = false
+var camera_2d: Camera2D = null
+
+var _ocean_layer: CanvasLayer = null
+var _ocean_rect: ColorRect = null
+var _mesh_root: Node2D = null
+var _fill_mesh_instance: MeshInstance2D = null
+var _country_borders_mesh_instance: MeshInstance2D = null
+var _sub_borders_mesh_instance: MeshInstance2D = null
+var _static_borders_node: Node2D = null
+var _highlights_root: Node2D = null
+var _highlight_node: Node2D = null
+var _hover_border_mi: MeshInstance2D = null
+var _hover_sub_border_mi: MeshInstance2D = null
+var _select_border_pool: Array[MeshInstance2D] = []
+var _combat_root: Node2D = null
+var _combat_node: Node2D = null
+var _combat_border_pool: Array[MeshInstance2D] = []
+var _overlay_layer: CanvasLayer = null
+var _overlay_control: Control = null
+
+# Shared shaders & GPU materials
+var _palette_image: Image = null
+var _palette_tex: ImageTexture = null
+var _fill_shader: Shader = null
+var _border_shader: Shader = null
+var _country_border_mat: ShaderMaterial = null
+var _sub_border_mat: ShaderMaterial = null
+var _hover_border_mat: ShaderMaterial = null
+var _hover_sub_border_mat: ShaderMaterial = null
+var _select_border_mat: ShaderMaterial = null
+
+# Camera smoothing state
+var target_pos: Vector2 = Vector2.ZERO
+var target_zoom: float = 1.5
+var _dragging: bool = false
+var _exit_scroll_cooldown: float = 0.0
+
+# Precomputed Mercator geometry
+var country_merc_polys: Dictionary = {}
+var country_merc_closed: Dictionary = {}
+var country_merc_bounds: Dictionary = {}
+var _country_total_bounds: Dictionary = {}
+var country_merc_center: Dictionary = {}
+var _country_palette_ids: Dictionary = {}
+var _country_border_meshes: Dictionary = {}
+
+# Subnational Mercator geometry
+var sub_merc_polys: Dictionary = {}
+var sub_merc_closed: Dictionary = {}
+var sub_merc_bounds: Dictionary = {}
+var _sub_total_bounds: Dictionary = {}
+var sub_merc_center: Dictionary = {}
+var sub_by_parent: Dictionary = {}
+var _sub_tri_cache: Dictionary = {}
+var _sub_border_meshes: Dictionary = {}
+
+# Precomputed capital Mercator coords
+var _capital_merc_cache: Dictionary = {}
+
+# Edge wrap offsets used for seamless horizontal scrolling across +-180°
+var _country_wrap_offsets: Dictionary = {}
+var _sub_wrap_offsets: Dictionary = {}
+
+# Lazy geometry & dirty state tracking
+var _geometry_dirty: bool = true
+var _subnational_built: bool = false
+var _built_country_count: int = -1
+var _colors_dirty: bool = true
+var _grid_dirty: bool = true
+var _highlights_dirty: bool = true
+var _last_grid_zoom: float = -1.0
+var _last_grid_rect: Rect2 = Rect2()
+var _last_overlay_zoom: float = -1.0
+var _last_overlay_pos: Vector2 = Vector2(1e9, 1e9)
+var _last_hover_world: Vector2 = Vector2(1e9, 1e9)
+var _last_hover_country: String = ""
+var _last_hover_sub: String = ""
+var _last_pick_country: String = ""
+var _last_pick_sub: String = ""
+var _last_show_subdivisions: bool = false
+var _last_border_zoom: float = -1.0
+
+var _main_node: Node = null
+var _map_2d: Node2D = null
+var _game_rules: Node = null
+
+static func lon_lat_to_mercator(lon: float, lat: float) -> Vector2:
+	var clamped_lat := clampf(lat, -MERCATOR_MAX_LAT, MERCATOR_MAX_LAT)
+	var lat_rad := deg_to_rad(clamped_lat)
+	var merc_y := rad_to_deg(log(tan(PI * 0.25 + lat_rad * 0.5)))
+	return Vector2(lon * WORLD_SCALE, -merc_y * WORLD_SCALE)
+
+static func mercator_to_lon_lat(pos: Vector2) -> Vector2:
+	var lon := wrapf(pos.x / WORLD_SCALE + 180.0, 0.0, 360.0) - 180.0
+	var merc_y_rad := deg_to_rad(-pos.y / WORLD_SCALE)
+	var lat := rad_to_deg(2.0 * atan(exp(merc_y_rad)) - PI * 0.5)
+	return Vector2(lon, clampf(lat, -90.0, 90.0))
+
+func _ready() -> void:
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
+	set_process(false)
+	set_process_unhandled_input(false)
+
+	# Layer -1: Ocean background quad (never needs redrawing on pan/zoom)
+	_ocean_layer = CanvasLayer.new()
+	_ocean_layer.name = "VectorOceanLayer"
+	_ocean_layer.layer = -1
+	_ocean_layer.visible = false
+	add_child(_ocean_layer)
+
+	_ocean_rect = ColorRect.new()
+	_ocean_rect.color = Color(0.06, 0.10, 0.16)
+	_ocean_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ocean_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ocean_layer.add_child(_ocean_rect)
+
+	# Shared palette texture & shaders
+	_palette_image = Image.create(PALETTE_SIZE, 1, false, Image.FORMAT_RGBA8)
+	_palette_tex = ImageTexture.create_from_image(_palette_image)
+
+	_fill_shader = Shader.new()
+	_fill_shader.code = """shader_type canvas_item;
+uniform sampler2D palette_tex : filter_nearest;
+void fragment() {
+	COLOR = texture(palette_tex, UV);
+}
+"""
+
+	_border_shader = Shader.new()
+	_border_shader.code = """shader_type canvas_item;
+uniform float half_width_world = 0.7;
+uniform vec4 line_color : source_color = vec4(0.06, 0.08, 0.11, 0.88);
+varying float v_edge;
+void vertex() {
+	vec2 dir = UV;
+	vec2 perp = vec2(-dir.y, dir.x);
+	float s_end = COLOR.r * 2.0 - 1.0;
+	float s_side = COLOR.g * 2.0 - 1.0;
+	float cap = 0.25 * half_width_world;
+	VERTEX += dir * (s_end * cap) + perp * (s_side * half_width_world);
+	v_edge = COLOR.g;
+}
+void fragment() {
+	float edge = 1.0 - abs(v_edge * 2.0 - 1.0);
+	float aa = smoothstep(0.0, 0.38, edge);
+	COLOR = vec4(line_color.rgb, line_color.a * aa);
+}
+"""
+
+	# z_index = 1: Single batched ArrayMesh for all countries + wrap copies
+	_mesh_root = Node2D.new()
+	_mesh_root.name = "CountryMeshes"
+	_mesh_root.z_index = 1
+	add_child(_mesh_root)
+
+	var fill_mat := ShaderMaterial.new()
+	fill_mat.shader = _fill_shader
+	fill_mat.set_shader_parameter("palette_tex", _palette_tex)
+
+	_fill_mesh_instance = MeshInstance2D.new()
+	_fill_mesh_instance.name = "CountryFillsMesh"
+	_fill_mesh_instance.material = fill_mat
+	_mesh_root.add_child(_fill_mesh_instance)
+
+	# z_index = 2: Culled lat/lon graticule + batched zoom-invariant country/subdivision border meshes
+	_static_borders_node = Node2D.new()
+	_static_borders_node.name = "StaticVectorBorders"
+	_static_borders_node.z_index = 2
+	_static_borders_node.draw.connect(_draw_static_borders)
+	add_child(_static_borders_node)
+
+	_sub_border_mat = _create_border_material(0.45, Color(0.14, 0.17, 0.22, 0.55))
+	_sub_borders_mesh_instance = MeshInstance2D.new()
+	_sub_borders_mesh_instance.name = "SubdivisionBordersMesh"
+	_sub_borders_mesh_instance.z_index = 2
+	_sub_borders_mesh_instance.material = _sub_border_mat
+	_sub_borders_mesh_instance.visible = false
+	add_child(_sub_borders_mesh_instance)
+
+	_country_border_mat = _create_border_material(0.70, Color(0.06, 0.08, 0.11, 0.88))
+	_country_borders_mesh_instance = MeshInstance2D.new()
+	_country_borders_mesh_instance.name = "CountryBordersMesh"
+	_country_borders_mesh_instance.z_index = 2
+	_country_borders_mesh_instance.material = _country_border_mat
+	add_child(_country_borders_mesh_instance)
+
+	# z_index = 3: Hovered & selected country/subnational highlights (GPU border meshes + fill cache)
+	_highlights_root = Node2D.new()
+	_highlights_root.name = "VectorHighlightsRoot"
+	_highlights_root.z_index = 3
+	add_child(_highlights_root)
+
+	_highlight_node = Node2D.new()
+	_highlight_node.name = "VectorHighlights"
+	_highlight_node.draw.connect(_draw_highlights)
+	_highlights_root.add_child(_highlight_node)
+
+	_hover_sub_border_mat = _create_border_material(1.0, Color(1.0, 1.0, 1.0, 0.85))
+	_hover_sub_border_mi = MeshInstance2D.new()
+	_hover_sub_border_mi.name = "HoverSubBorder"
+	_hover_sub_border_mi.material = _hover_sub_border_mat
+	_hover_sub_border_mi.visible = false
+	_highlights_root.add_child(_hover_sub_border_mi)
+
+	_hover_border_mat = _create_border_material(1.25, Color(1.0, 1.0, 1.0, 0.95))
+	_hover_border_mi = MeshInstance2D.new()
+	_hover_border_mi.name = "HoverCountryBorder"
+	_hover_border_mi.material = _hover_border_mat
+	_hover_border_mi.visible = false
+	_highlights_root.add_child(_hover_border_mi)
+
+	_select_border_mat = _create_border_material(1.80, Color(1.0, 0.85, 0.1, 1.0))
+
+	# z_index = 4: Active combat arrows & conflict pulses
+	_combat_root = Node2D.new()
+	_combat_root.name = "VectorCombatRoot"
+	_combat_root.z_index = 4
+	add_child(_combat_root)
+
+	_combat_node = Node2D.new()
+	_combat_node.name = "VectorCombat"
+	_combat_node.draw.connect(_draw_combat)
+	_combat_root.add_child(_combat_node)
+
+	camera_2d = Camera2D.new()
+	camera_2d.name = "PlanCamera2D"
+	camera_2d.enabled = false
+	camera_2d.position_smoothing_enabled = false
+	add_child(camera_2d)
+
+	# Layer 0: Screen-space crisp troop numbers, capitals, and granular region names
+	_overlay_layer = CanvasLayer.new()
+	_overlay_layer.name = "VectorPlanOverlayLayer"
+	_overlay_layer.layer = 0
+	_overlay_layer.visible = false
+	add_child(_overlay_layer)
+
+	_overlay_control = _VectorPlanTextOverlay.new(self)
+	_overlay_control.name = "VectorPlanTextOverlay"
+	_overlay_control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_layer.add_child(_overlay_control)
+
+func _create_border_material(half_width: float, color: Color) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _border_shader
+	mat.set_shader_parameter("half_width_world", half_width)
+	mat.set_shader_parameter("line_color", color)
+	return mat
+
+func setup(main_node: Node, map_2d: Node2D) -> void:
+	_main_node = main_node
+	_map_2d = map_2d
+	_game_rules = get_node_or_null("/root/GameRules")
+	_geometry_dirty = true
+
+func mark_geometry_dirty() -> void:
+	_geometry_dirty = true
+	if is_active:
+		_ensure_geometry_built()
+
+func _ensure_geometry_built() -> void:
+	if _geometry_dirty or _built_country_count != GameState.countries.size():
+		build_vector_geometry()
+
+func build_vector_geometry() -> void:
+	_geometry_dirty = false
+	_built_country_count = GameState.countries.size()
+
+	country_merc_polys.clear()
+	country_merc_closed.clear()
+	country_merc_bounds.clear()
+	_country_total_bounds.clear()
+	country_merc_center.clear()
+	_country_palette_ids.clear()
+	_country_border_meshes.clear()
+	_country_wrap_offsets.clear()
+
+	sub_merc_polys.clear()
+	sub_merc_closed.clear()
+	sub_merc_bounds.clear()
+	_sub_total_bounds.clear()
+	sub_merc_center.clear()
+	sub_by_parent.clear()
+	_sub_tri_cache.clear()
+	_sub_border_meshes.clear()
+	_sub_wrap_offsets.clear()
+	_subnational_built = false
+	_sub_borders_mesh_instance.mesh = null
+	_sub_borders_mesh_instance.visible = false
+	_capital_merc_cache.clear()
+
+	if _overlay_control and _overlay_control.has_method("clear_text_caches"):
+		_overlay_control.clear_text_caches()
+
+	var fill_verts := PackedVector2Array()
+	var fill_uvs := PackedVector2Array()
+	var fill_indices := PackedInt32Array()
+
+	var border_verts := PackedVector2Array()
+	var border_uvs := PackedVector2Array()
+	var border_cols := PackedColorArray()
+	var border_indices := PackedInt32Array()
+
+	var next_palette_id: int = 0
+
+	# 1. Build batched GPU country fill mesh & batched country border mesh
+	for code: String in GameState.countries.keys():
+		var c_data: Dictionary = GameState.countries[code]
+		var palette_id: int = mini(next_palette_id, PALETTE_SIZE - 1)
+		next_palette_id += 1
+		_country_palette_ids[code] = palette_id
+		var uv_pt := Vector2((float(palette_id) + 0.5) / float(PALETTE_SIZE), 0.5)
+
+		var merc_polys: Array = []
+		var closed_polys: Array = []
+		var bounds_list: Array = []
+		var c_verts := PackedVector2Array()
+		var c_indices := PackedInt32Array()
+
+		var min_lon := 999.0
+		var max_lon := -999.0
+		var total_bounds := Rect2()
+		var has_total := false
+
+		for raw_poly: PackedVector2Array in c_data["polygons"]:
+			var split_list := _split_at_meridian(raw_poly, code)
+			for sub_poly: PackedVector2Array in split_list:
+				if sub_poly.size() < 3:
+					continue
+				var conv := _convert_poly_to_mercator(sub_poly)
+				var poly_min_lon: float = conv["min_lon"]
+				var poly_max_lon: float = conv["max_lon"]
+				if poly_min_lon < min_lon: min_lon = poly_min_lon
+				if poly_max_lon > max_lon: max_lon = poly_max_lon
+				var merc: PackedVector2Array = conv["merc"]
+				if merc.size() < 3:
+					continue
+				var b: Rect2 = conv["bounds"]
+				if b.size.x < 0.01 or b.size.y < 0.01:
+					continue
+
+				if not has_total:
+					total_bounds = b
+					has_total = true
+				else:
+					total_bounds = total_bounds.merge(b)
+
+				merc_polys.append(merc)
+				var closed := PackedVector2Array(merc)
+				closed.append(merc[0])
+				closed_polys.append(closed)
+				bounds_list.append(b)
+
+				var tris := Geometry2D.triangulate_polygon(merc)
+				if tris.is_empty():
+					var offset_polys := Geometry2D.offset_polygon(merc, 0.25)
+					for op: PackedVector2Array in offset_polys:
+						var o_tris := Geometry2D.triangulate_polygon(op)
+						if not o_tris.is_empty():
+							_append_triangulated(c_verts, c_indices, op, o_tris)
+				else:
+					_append_triangulated(c_verts, c_indices, merc, tris)
+
+		country_merc_polys[code] = merc_polys
+		country_merc_closed[code] = closed_polys
+		country_merc_bounds[code] = bounds_list
+		_country_total_bounds[code] = total_bounds
+		var center_ll: Vector2 = c_data["center_2d"]
+		country_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
+
+		var wrap_offsets: Array = [0.0]
+		if min_lon < -WRAP_BAND_LON:
+			wrap_offsets.append(WORLD_WIDTH)
+		if max_lon > WRAP_BAND_LON:
+			wrap_offsets.append(-WORLD_WIDTH)
+		_country_wrap_offsets[code] = wrap_offsets
+
+		# Bake fills + wraps into unified CountryFillsMesh
+		if c_verts.size() >= 3 and c_indices.size() >= 3:
+			for offset_x: float in wrap_offsets:
+				var base_v := fill_verts.size()
+				if is_zero_approx(offset_x):
+					fill_verts.append_array(c_verts)
+				else:
+					for v: Vector2 in c_verts:
+						fill_verts.append(Vector2(v.x + offset_x, v.y))
+				for _i in range(c_verts.size()):
+					fill_uvs.append(uv_pt)
+				for idx: int in c_indices:
+					fill_indices.append(base_v + idx)
+
+		# Bake outer borders + wraps into unified CountryBordersMesh
+		for offset_x: float in wrap_offsets:
+			for cp: PackedVector2Array in closed_polys:
+				_append_ribbon_polyline(cp, offset_x, border_verts, border_uvs, border_cols, border_indices)
+
+	if fill_verts.size() >= 3 and fill_indices.size() >= 3:
+		var fill_mesh := ArrayMesh.new()
+		var f_arrays := []
+		f_arrays.resize(Mesh.ARRAY_MAX)
+		f_arrays[Mesh.ARRAY_VERTEX] = fill_verts
+		f_arrays[Mesh.ARRAY_TEX_UV] = fill_uvs
+		f_arrays[Mesh.ARRAY_INDEX] = fill_indices
+		fill_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, f_arrays)
+		_fill_mesh_instance.mesh = fill_mesh
+	else:
+		_fill_mesh_instance.mesh = null
+
+	if border_verts.size() >= 3 and border_indices.size() >= 3:
+		var c_border_mesh := ArrayMesh.new()
+		var cb_arrays := []
+		cb_arrays.resize(Mesh.ARRAY_MAX)
+		cb_arrays[Mesh.ARRAY_VERTEX] = border_verts
+		cb_arrays[Mesh.ARRAY_TEX_UV] = border_uvs
+		cb_arrays[Mesh.ARRAY_COLOR] = border_cols
+		cb_arrays[Mesh.ARRAY_INDEX] = border_indices
+		c_border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cb_arrays)
+		_country_borders_mesh_instance.mesh = c_border_mesh
+	else:
+		_country_borders_mesh_instance.mesh = null
+
+	# Precompute capital Mercator coordinates
+	for code: String in GameState.capital_cities.keys():
+		var cap: Dictionary = GameState.capital_cities[code]
+		if cap.get("city", "N/A") != "N/A":
+			_capital_merc_cache[code] = lon_lat_to_mercator(float(cap["lon"]), float(cap["lat"]))
+
+	_colors_dirty = true
+	_grid_dirty = true
+	_highlights_dirty = true
+
+func _ensure_subnational_built() -> void:
+	if _subnational_built:
+		return
+	_subnational_built = true
+
+	var sub_verts := PackedVector2Array()
+	var sub_uvs := PackedVector2Array()
+	var sub_cols := PackedColorArray()
+	var sub_indices := PackedInt32Array()
+
+	for code: String in GameState.subnational_regions.keys():
+		var r_data: Dictionary = GameState.subnational_regions[code]
+		var merc_polys: Array = []
+		var closed_polys: Array = []
+		var bounds_list: Array = []
+		var min_lon := 999.0
+		var max_lon := -999.0
+		var sub_total := Rect2()
+		var has_sub_total := false
+
+		for raw_poly: PackedVector2Array in r_data["polygons"]:
+			var split_list := _split_at_meridian(raw_poly, code)
+			for sub_poly: PackedVector2Array in split_list:
+				if sub_poly.size() < 3:
+					continue
+				var conv := _convert_poly_to_mercator(sub_poly)
+				var poly_min_lon: float = conv["min_lon"]
+				var poly_max_lon: float = conv["max_lon"]
+				if poly_min_lon < min_lon: min_lon = poly_min_lon
+				if poly_max_lon > max_lon: max_lon = poly_max_lon
+				var merc: PackedVector2Array = conv["merc"]
+				if merc.size() < 3:
+					continue
+				var b: Rect2 = conv["bounds"]
+				if b.size.x < 0.01 or b.size.y < 0.01:
+					continue
+				if not has_sub_total:
+					sub_total = b
+					has_sub_total = true
+				else:
+					sub_total = sub_total.merge(b)
+				merc_polys.append(merc)
+				var closed := PackedVector2Array(merc)
+				closed.append(merc[0])
+				closed_polys.append(closed)
+				bounds_list.append(b)
+
+		sub_merc_polys[code] = merc_polys
+		sub_merc_closed[code] = closed_polys
+		sub_merc_bounds[code] = bounds_list
+		_sub_total_bounds[code] = sub_total
+		var center_ll: Vector2 = r_data["center_2d"]
+		sub_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
+
+		var wrap_offsets: Array = [0.0]
+		if min_lon < -WRAP_BAND_LON:
+			wrap_offsets.append(WORLD_WIDTH)
+		if max_lon > WRAP_BAND_LON:
+			wrap_offsets.append(-WORLD_WIDTH)
+		_sub_wrap_offsets[code] = wrap_offsets
+
+		for offset_x: float in wrap_offsets:
+			for cp: PackedVector2Array in closed_polys:
+				_append_ribbon_polyline(cp, offset_x, sub_verts, sub_uvs, sub_cols, sub_indices)
+
+		var parent_code: String = r_data.get("parent_country", "")
+		if parent_code != "":
+			if not sub_by_parent.has(parent_code):
+				sub_by_parent[parent_code] = []
+			sub_by_parent[parent_code].append(code)
+
+	if sub_verts.size() >= 3 and sub_indices.size() >= 3:
+		var s_border_mesh := ArrayMesh.new()
+		var sb_arrays := []
+		sb_arrays.resize(Mesh.ARRAY_MAX)
+		sb_arrays[Mesh.ARRAY_VERTEX] = sub_verts
+		sb_arrays[Mesh.ARRAY_TEX_UV] = sub_uvs
+		sb_arrays[Mesh.ARRAY_COLOR] = sub_cols
+		sb_arrays[Mesh.ARRAY_INDEX] = sub_indices
+		s_border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sb_arrays)
+		_sub_borders_mesh_instance.mesh = s_border_mesh
+	else:
+		_sub_borders_mesh_instance.mesh = null
+
+func _convert_poly_to_mercator(sub_poly: PackedVector2Array) -> Dictionary:
+	var merc := PackedVector2Array()
+	var min_lon := 999.0
+	var max_lon := -999.0
+	var min_x := 1e12
+	var max_x := -1e12
+	var min_y := 1e12
+	var max_y := -1e12
+	var last_pt := Vector2(1e12, 1e12)
+	var has_last := false
+	const RAD_TO_DEG_SCALE: float = -WORLD_SCALE * (180.0 / PI)
+	const HALF_DEG_TO_RAD: float = PI / 360.0
+
+	for pt in sub_poly:
+		if pt.x < min_lon: min_lon = pt.x
+		if pt.x > max_lon: max_lon = pt.x
+		var clamped_lat := clampf(pt.y, -MERCATOR_MAX_LAT, MERCATOR_MAX_LAT)
+		var m := Vector2(pt.x * WORLD_SCALE, log(tan(PI * 0.25 + clamped_lat * HALF_DEG_TO_RAD)) * RAD_TO_DEG_SCALE)
+		if has_last and last_pt.distance_squared_to(m) <= 0.0001:
+			continue
+		merc.append(m)
+		last_pt = m
+		has_last = true
+		if m.x < min_x: min_x = m.x
+		if m.x > max_x: max_x = m.x
+		if m.y < min_y: min_y = m.y
+		if m.y > max_y: max_y = m.y
+
+	if merc.size() >= 2 and merc[0].distance_squared_to(merc[merc.size() - 1]) <= 0.0001:
+		merc.remove_at(merc.size() - 1)
+
+	return {
+		"merc": merc,
+		"bounds": Rect2(min_x, min_y, max_x - min_x, max_y - min_y) if merc.size() >= 3 else Rect2(),
+		"min_lon": min_lon,
+		"max_lon": max_lon
+	}
+
+func enter_mode(center_lon_lat: Vector2, initial_zoom: float = 1.6, start_zoom: float = -1.0) -> void:
+	process_mode = Node.PROCESS_MODE_INHERIT
+	_ensure_geometry_built()
+
+	is_active = true
+	visible = true
+	_ocean_layer.visible = true
+	_overlay_layer.visible = true
+	set_process(true)
+	set_process_unhandled_input(true)
+
+	var merc := lon_lat_to_mercator(center_lon_lat.x, center_lon_lat.y)
+	target_pos = Vector2(merc.x, clampf(merc.y, -15500.0, 15500.0))
+	target_zoom = clampf(initial_zoom, MIN_ZOOM, MAX_ZOOM)
+
+	camera_2d.position = target_pos
+	var init_z := target_zoom if start_zoom <= 0.0 else clampf(start_zoom, MIN_ZOOM, MAX_ZOOM)
+	camera_2d.zoom = Vector2(init_z, init_z)
+	camera_2d.enabled = true
+	camera_2d.make_current()
+
+	_dragging = false
+	_exit_scroll_cooldown = 0.25
+	_last_hover_world = Vector2(1e9, 1e9)
+	_last_grid_zoom = -1.0
+	_last_grid_rect = Rect2()
+	_last_border_zoom = -1.0
+	_last_overlay_zoom = -1.0
+	_colors_dirty = true
+	_grid_dirty = true
+	_highlights_dirty = true
+
+	_refresh_colors()
+	_update_zoom_shader_uniforms(init_z)
+	_static_borders_node.queue_redraw()
+	_sync_highlight_meshes(init_z)
+	_highlight_node.queue_redraw()
+	_combat_node.queue_redraw()
+	if _overlay_control:
+		_overlay_control.queue_redraw()
+
+func exit_mode() -> Vector2:
+	var center_ll := mercator_to_lon_lat(camera_2d.position)
+	is_active = false
+	_dragging = false
+	visible = false
+	_ocean_layer.visible = false
+	_overlay_layer.visible = false
+	camera_2d.enabled = false
+	set_process(false)
+	set_process_unhandled_input(false)
+	process_mode = Node.PROCESS_MODE_DISABLED
+	return center_ll
+
+func focus_on_lon_lat(lon: float, lat: float) -> void:
+	var merc := lon_lat_to_mercator(lon, lat)
+	target_pos = Vector2(merc.x, clampf(merc.y, -15500.0, 15500.0))
+
+func mark_state_dirty() -> void:
+	_colors_dirty = true
+	_highlights_dirty = true
+	if is_active and _overlay_control:
+		_overlay_control.queue_redraw()
+
+func mark_highlights_dirty() -> void:
+	_colors_dirty = true
+	_highlights_dirty = true
+
+func get_center_lon_lat() -> Vector2:
+	if camera_2d:
+		return mercator_to_lon_lat(camera_2d.position)
+	return Vector2.ZERO
+
+func _process(delta: float) -> void:
+	if not is_active:
+		return
+
+	if _exit_scroll_cooldown > 0.0:
+		_exit_scroll_cooldown = maxf(0.0, _exit_scroll_cooldown - delta)
+
+	# Keyboard panning (WASD / Arrow keys) when no modal blocks input
+	if not _is_modal_blocking():
+		var pan_dir := Vector2.ZERO
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			pan_dir.x -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			pan_dir.x += 1.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			pan_dir.y -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			pan_dir.y += 1.0
+		if pan_dir != Vector2.ZERO:
+			target_pos += pan_dir.normalized() * (PAN_KEY_SPEED / maxf(0.05, camera_2d.zoom.x)) * delta
+
+	# Horizontal wrap around +-18000 (keeps target_pos and camera_2d.position in sync)
+	if target_pos.x > HALF_WORLD_WIDTH:
+		target_pos.x -= WORLD_WIDTH
+		camera_2d.position.x -= WORLD_WIDTH
+	elif target_pos.x < -HALF_WORLD_WIDTH:
+		target_pos.x += WORLD_WIDTH
+		camera_2d.position.x += WORLD_WIDTH
+	target_pos.y = clampf(target_pos.y, -15500.0, 15500.0)
+
+	# Smooth camera damping
+	var weight := 1.0 - exp(-14.0 * delta)
+	camera_2d.position = camera_2d.position.lerp(target_pos, weight)
+	var cur_z := lerpf(camera_2d.zoom.x, target_zoom, weight)
+	camera_2d.zoom = Vector2(cur_z, cur_z)
+
+	# Check if show_subdivisions toggle changed
+	var cur_show_sub: bool = _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	if cur_show_sub != _last_show_subdivisions:
+		_last_show_subdivisions = cur_show_sub
+		_last_border_zoom = -1.0
+		_highlights_dirty = true
+
+	# Tick & refresh batched palette texture (updates all 201 country colors in 1 GPU texture upload)
+	if _map_2d and not _map_2d.active_flashes.is_empty():
+		var expired_flashes: Array = []
+		for f_code: String in _map_2d.active_flashes.keys():
+			var flash: Dictionary = _map_2d.active_flashes[f_code]
+			flash["timer"] -= delta
+			if flash["timer"] <= 0.0:
+				expired_flashes.append(f_code)
+		for f_code: String in expired_flashes:
+			_map_2d.active_flashes.erase(f_code)
+		_colors_dirty = true
+	if _colors_dirty:
+		_refresh_colors()
+		_colors_dirty = false
+
+	# Update border shader uniforms with zero CPU redraws on zoom/pan!
+	if absf(cur_z - _last_border_zoom) / maxf(0.01, _last_border_zoom) >= 0.005 or _last_border_zoom < 0.0:
+		_last_border_zoom = cur_z
+		_update_zoom_shader_uniforms(cur_z)
+
+	# Only redraw culled lat/lon graticule when camera pans out of cached rect or zoom crosses threshold
+	var view_rect := _get_visible_world_rect(120.0)
+	var zoom_rel_diff := absf(cur_z - _last_grid_zoom) / maxf(0.01, _last_grid_zoom)
+	if _grid_dirty or _last_grid_zoom < 0.0 or zoom_rel_diff >= 0.08 or not _last_grid_rect.encloses(view_rect):
+		_last_grid_zoom = cur_z
+		_last_grid_rect = _get_visible_world_rect(800.0)
+		_grid_dirty = false
+		_static_borders_node.queue_redraw()
+
+	if _highlights_dirty:
+		_highlights_dirty = false
+		_sync_highlight_meshes(cur_z)
+		_highlight_node.queue_redraw()
+
+	# Combat layer updates border pool & arrows only when active operations exist
+	if _game_rules and not _game_rules.active_operations.is_empty():
+		_combat_node.set_meta("_had_ops", true)
+		_combat_node.queue_redraw()
+	elif _combat_node.get_meta("_had_ops", false):
+		_combat_node.set_meta("_had_ops", false)
+		for mi in _combat_border_pool:
+			mi.visible = false
+		_combat_node.queue_redraw()
+
+	# Screen-space text overlay updates when camera moved/zoomed
+	if absf(cur_z - _last_overlay_zoom) > 0.001 or camera_2d.position.distance_squared_to(_last_overlay_pos) > 1.0:
+		_last_overlay_zoom = cur_z
+		_last_overlay_pos = camera_2d.position
+		if _overlay_control:
+			_overlay_control.queue_redraw()
+
+func _update_zoom_shader_uniforms(zoom: float) -> void:
+	var inv_z := 1.0 / maxf(0.01, zoom)
+	_country_border_mat.set_shader_parameter("half_width_world", 0.70 * inv_z)
+
+	var sub_alpha := 0.0
+	if _map_2d and bool(_map_2d.get("show_subdivisions")):
+		sub_alpha = 0.65
+	elif zoom >= 1.5:
+		sub_alpha = clampf((zoom - 1.5) / 1.0, 0.0, 0.55)
+
+	if sub_alpha > 0.01:
+		_ensure_subnational_built()
+		_sub_borders_mesh_instance.visible = true
+		_sub_border_mat.set_shader_parameter("half_width_world", 0.45 * inv_z)
+		_sub_border_mat.set_shader_parameter("line_color", Color(0.14, 0.17, 0.22, sub_alpha))
+	else:
+		_sub_borders_mesh_instance.visible = false
+
+	_hover_sub_border_mat.set_shader_parameter("half_width_world", 1.0 * inv_z)
+	_hover_border_mat.set_shader_parameter("half_width_world", 1.25 * inv_z)
+	_select_border_mat.set_shader_parameter("half_width_world", 1.80 * inv_z)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_active:
+		return
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_dragging = mb.pressed
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_zoom_at_screen_pos(mb.position, target_zoom * ZOOM_FACTOR)
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			if target_zoom <= MIN_ZOOM + 0.006 and _exit_scroll_cooldown <= 0.0:
+				exit_to_3d_requested.emit(mercator_to_lon_lat(camera_2d.position))
+			else:
+				_zoom_at_screen_pos(mb.position, target_zoom / ZOOM_FACTOR)
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not _dragging:
+			var world_pos := _screen_to_world(mb.position)
+			var c_code := get_country_at_mercator(world_pos)
+			if _main_node and _main_node.has_method("select_country"):
+				_main_node.select_country(c_code)
+				_colors_dirty = true
+				_highlights_dirty = true
+				if _overlay_control:
+					_overlay_control.queue_redraw()
+			get_viewport().set_input_as_handled()
+
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _dragging:
+			var inv_z := 1.0 / maxf(0.01, camera_2d.zoom.x)
+			target_pos -= mm.relative * inv_z
+			get_viewport().set_input_as_handled()
+			return
+
+		var world_pos := _screen_to_world(mm.position)
+		if world_pos.distance_squared_to(_last_hover_world) < pow(1.5 / maxf(0.05, camera_2d.zoom.x), 2):
+			return
+		_last_hover_world = world_pos
+
+		var c_code := get_country_at_mercator(world_pos)
+		var show_sub: bool = (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or camera_2d.zoom.x >= 1.5
+		var sub_code := get_subnational_at_mercator(world_pos, c_code) if show_sub else ""
+
+		if c_code != _last_hover_country or sub_code != _last_hover_sub:
+			_last_hover_country = c_code
+			_last_hover_sub = sub_code
+			if _main_node:
+				_main_node.last_hovered_country = c_code
+			if _map_2d:
+				_map_2d.hovered_country_id = c_code
+				_map_2d.hovered_subnational_id = sub_code
+			_colors_dirty = true
+			_highlights_dirty = true
+			if _overlay_control:
+				_overlay_control.queue_redraw()
+			if _main_node and _main_node.has_method("update_hud"):
+				_main_node.update_hud()
+
+func _zoom_at_screen_pos(screen_pos: Vector2, new_zoom_raw: float) -> void:
+	var new_zoom := clampf(new_zoom_raw, MIN_ZOOM, MAX_ZOOM)
+	if is_equal_approx(new_zoom, target_zoom):
+		return
+	var vp_size := get_viewport().get_visible_rect().size
+	var offset_from_center := screen_pos - vp_size * 0.5
+	var world_before := target_pos + offset_from_center / target_zoom
+	target_zoom = new_zoom
+	var world_after := target_pos + offset_from_center / target_zoom
+	target_pos += (world_before - world_after)
+	target_pos.y = clampf(target_pos.y, -15500.0, 15500.0)
+
+func _screen_to_world(screen_pos: Vector2) -> Vector2:
+	var vp_size := get_viewport().get_visible_rect().size
+	return camera_2d.position + (screen_pos - vp_size * 0.5) / maxf(0.01, camera_2d.zoom.x)
+
+func _world_to_screen(world_pos: Vector2) -> Vector2:
+	var vp_size := get_viewport().get_visible_rect().size
+	return (world_pos - camera_2d.position) * camera_2d.zoom.x + vp_size * 0.5
+
+func _get_visible_world_rect(pad: float = 200.0) -> Rect2:
+	var vp_size := get_viewport().get_visible_rect().size
+	var half_ext := (vp_size * 0.5) / maxf(0.01, camera_2d.zoom.x) + Vector2(pad, pad)
+	return Rect2(camera_2d.position - half_ext, half_ext * 2.0)
+
+func _point_in_country(wrapped: Vector2, code: String) -> bool:
+	var total_b: Rect2 = _country_total_bounds.get(code, Rect2())
+	if not total_b.has_point(wrapped):
+		return false
+	var b_list: Array = country_merc_bounds[code]
+	var p_list: Array = country_merc_polys[code]
+	for i in range(p_list.size()):
+		if b_list[i].has_point(wrapped) and Geometry2D.is_point_in_polygon(wrapped, p_list[i]):
+			return true
+	return false
+
+func _point_in_sub(wrapped: Vector2, code: String) -> bool:
+	var total_b: Rect2 = _sub_total_bounds.get(code, Rect2())
+	if not total_b.has_point(wrapped):
+		return false
+	var b_list: Array = sub_merc_bounds[code]
+	var p_list: Array = sub_merc_polys[code]
+	for i in range(p_list.size()):
+		if b_list[i].has_point(wrapped) and Geometry2D.is_point_in_polygon(wrapped, p_list[i]):
+			return true
+	return false
+
+func get_country_at_mercator(world_pos: Vector2) -> String:
+	var wrapped := Vector2(wrapf(world_pos.x + HALF_WORLD_WIDTH, 0.0, WORLD_WIDTH) - HALF_WORLD_WIDTH, world_pos.y)
+	if _last_pick_country != "" and country_merc_polys.has(_last_pick_country):
+		if _point_in_country(wrapped, _last_pick_country):
+			return _last_pick_country
+	for code: String in country_merc_polys.keys():
+		if code == _last_pick_country:
+			continue
+		if _point_in_country(wrapped, code):
+			_last_pick_country = code
+			return code
+	_last_pick_country = ""
+	return ""
+
+func get_subnational_at_mercator(world_pos: Vector2, parent_hint: String = "") -> String:
+	_ensure_subnational_built()
+	var wrapped := Vector2(wrapf(world_pos.x + HALF_WORLD_WIDTH, 0.0, WORLD_WIDTH) - HALF_WORLD_WIDTH, world_pos.y)
+	if _last_pick_sub != "" and sub_merc_polys.has(_last_pick_sub):
+		if _point_in_sub(wrapped, _last_pick_sub):
+			return _last_pick_sub
+	var hint_code := parent_hint
+	if hint_code == "":
+		hint_code = get_country_at_mercator(world_pos)
+	if hint_code != "" and sub_by_parent.has(hint_code):
+		for code: String in sub_by_parent[hint_code]:
+			if code == _last_pick_sub:
+				continue
+			if _point_in_sub(wrapped, code):
+				_last_pick_sub = code
+				return code
+	for code: String in sub_merc_polys.keys():
+		if code == _last_pick_sub:
+			continue
+		if _point_in_sub(wrapped, code):
+			_last_pick_sub = code
+			return code
+	_last_pick_sub = ""
+	return ""
+
+func _refresh_colors() -> void:
+	if _country_palette_ids.is_empty():
+		return
+	var use_fow := GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"
+	var visible_dict := {}
+	if use_fow and _game_rules and _game_rules.has_method("get_visible_countries"):
+		visible_dict = _game_rules.get_visible_countries(MultiplayerManager.local_faction)
+
+	var hovered_c: String = str(_map_2d.get("hovered_country_id")) if _map_2d else _last_hover_country
+	var selected_list: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+
+	for code: String in _country_palette_ids.keys():
+		var c_data: Dictionary = GameState.countries[code]
+		var faction_id: String = c_data["owner"]
+		var faction: Dictionary = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+		var col: Color = faction["color"]
+
+		if not visible_dict.is_empty() and not visible_dict.has(code):
+			col = col.lerp(Color(0.05, 0.07, 0.12), 0.62)
+
+		if selected_list.has(code):
+			col = col.lightened(0.30)
+		elif code == hovered_c:
+			col = col.lightened(0.15)
+
+		if _map_2d and _map_2d.active_flashes.has(code):
+			var flash: Dictionary = _map_2d.active_flashes[code]
+			var alpha: float = clampf(flash["timer"] / maxf(0.01, flash["max_duration"]), 0.0, 1.0)
+			col = col.lerp(flash["color"], alpha * 0.6)
+
+		var pid: int = _country_palette_ids[code]
+		_palette_image.set_pixel(pid, 0, col)
+
+	_palette_tex.update(_palette_image)
+
+func _draw_static_borders() -> void:
+	if not is_active or not camera_2d:
+		return
+
+	var zoom := maxf(0.01, camera_2d.zoom.x)
+	var draw_rect := _last_grid_rect if _last_grid_rect.size.x > 0.0 else _get_visible_world_rect(800.0)
+
+	# Culled world lat/lon graticule (only lines intersecting padded viewport)
+	var grid_step := 15.0
+	if zoom >= 4.0:
+		grid_step = 2.0
+	elif zoom >= 1.4:
+		grid_step = 5.0
+	var grid_color := Color(0.16, 0.25, 0.38, 0.22)
+	var grid_w := 1.0 / zoom
+	var abs_max_y := lon_lat_to_mercator(0.0, -82.0).y
+	var abs_min_y := lon_lat_to_mercator(0.0, 82.0).y
+	var draw_min_y := maxf(abs_min_y, draw_rect.position.y)
+	var draw_max_y := minf(abs_max_y, draw_rect.end.y)
+	var draw_min_x := maxf(-300.0 * WORLD_SCALE, draw_rect.position.x)
+	var draw_max_x := minf(300.0 * WORLD_SCALE, draw_rect.end.x)
+
+	if draw_max_y > draw_min_y and draw_max_x > draw_min_x:
+		var start_lon := floorf(draw_min_x / (WORLD_SCALE * grid_step)) * grid_step
+		var end_lon := ceilf(draw_max_x / (WORLD_SCALE * grid_step)) * grid_step
+		var lon_g := clampf(start_lon, -300.0, 300.0)
+		while lon_g <= end_lon and lon_g <= 300.0:
+			var gx := lon_g * WORLD_SCALE
+			_static_borders_node.draw_line(Vector2(gx, draw_min_y), Vector2(gx, draw_max_y), grid_color, grid_w)
+			lon_g += grid_step
+
+		var lat_g := -75.0
+		while lat_g <= 80.0:
+			var gy := lon_lat_to_mercator(0.0, lat_g).y
+			if gy >= draw_min_y and gy <= draw_max_y:
+				_static_borders_node.draw_line(Vector2(draw_min_x, gy), Vector2(draw_max_x, gy), grid_color, grid_w)
+			lat_g += grid_step
+
+func _sync_highlight_meshes(zoom: float) -> void:
+	var sub_visible := (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or zoom >= 1.5
+	var hovered_sub: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else _last_hover_sub
+	if hovered_sub != "" and sub_merc_closed.has(hovered_sub) and sub_visible:
+		_hover_sub_border_mi.mesh = _get_or_build_sub_border_mesh(hovered_sub)
+		_hover_sub_border_mi.visible = _hover_sub_border_mi.mesh != null
+	else:
+		_hover_sub_border_mi.visible = false
+
+	var hovered_c: String = str(_map_2d.get("hovered_country_id")) if _map_2d else _last_hover_country
+	var selected_list: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+
+	if hovered_c != "" and country_merc_closed.has(hovered_c) and not selected_list.has(hovered_c):
+		_hover_border_mi.mesh = _get_or_build_country_border_mesh(hovered_c)
+		_hover_border_mi.visible = _hover_border_mi.mesh != null
+	else:
+		_hover_border_mi.visible = false
+
+	var sel_idx: int = 0
+	for sel_code: String in selected_list:
+		if sel_code != "" and country_merc_closed.has(sel_code):
+			var mi := _get_select_border_mi(sel_idx)
+			mi.mesh = _get_or_build_country_border_mesh(sel_code)
+			mi.visible = mi.mesh != null
+			sel_idx += 1
+	for i in range(sel_idx, _select_border_pool.size()):
+		_select_border_pool[i].visible = false
+
+func _get_select_border_mi(idx: int) -> MeshInstance2D:
+	while _select_border_pool.size() <= idx:
+		var mi := MeshInstance2D.new()
+		mi.name = "SelectBorder_%d" % _select_border_pool.size()
+		mi.material = _select_border_mat
+		mi.visible = false
+		_highlights_root.add_child(mi)
+		_select_border_pool.append(mi)
+	return _select_border_pool[idx]
+
+func _get_combat_border_mi(idx: int) -> MeshInstance2D:
+	while _combat_border_pool.size() <= idx:
+		var mi := MeshInstance2D.new()
+		mi.name = "CombatBorder_%d" % _combat_border_pool.size()
+		mi.material = _create_border_material(1.5, Color.WHITE)
+		mi.visible = false
+		_combat_root.add_child(mi)
+		_combat_border_pool.append(mi)
+	return _combat_border_pool[idx]
+
+func _get_or_build_country_border_mesh(code: String) -> ArrayMesh:
+	if _country_border_meshes.has(code):
+		return _country_border_meshes[code]
+	var mesh := _build_single_border_mesh(country_merc_closed.get(code, []), _country_wrap_offsets.get(code, [0.0]))
+	_country_border_meshes[code] = mesh
+	return mesh
+
+func _get_or_build_sub_border_mesh(code: String) -> ArrayMesh:
+	if _sub_border_meshes.has(code):
+		return _sub_border_meshes[code]
+	var mesh := _build_single_border_mesh(sub_merc_closed.get(code, []), _sub_wrap_offsets.get(code, [0.0]))
+	_sub_border_meshes[code] = mesh
+	return mesh
+
+func _build_single_border_mesh(closed_list: Array, offsets: Array) -> ArrayMesh:
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+	for offset_x: float in offsets:
+		for cp: PackedVector2Array in closed_list:
+			_append_ribbon_polyline(cp, offset_x, verts, uvs, cols, indices)
+	if verts.size() < 3 or indices.is_empty():
+		return null
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _get_sub_tris(code: String) -> Array:
+	if _sub_tri_cache.has(code):
+		return _sub_tri_cache[code]
+	var list: Array = []
+	for poly: PackedVector2Array in sub_merc_polys.get(code, []):
+		var tris := Geometry2D.triangulate_polygon(poly)
+		if not tris.is_empty():
+			list.append({ "verts": poly, "tris": tris })
+	_sub_tri_cache[code] = list
+	return list
+
+func _draw_highlights() -> void:
+	if not is_active or not camera_2d:
+		return
+
+	var zoom := maxf(0.01, camera_2d.zoom.x)
+	var sub_visible := (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or zoom >= 1.5
+
+	# Draw translucent hovered subnational fill via cached triangulated arrays
+	var hovered_sub: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else _last_hover_sub
+	if hovered_sub != "" and sub_merc_polys.has(hovered_sub) and sub_visible:
+		var tri_list := _get_sub_tris(hovered_sub)
+		if not tri_list.is_empty():
+			var ci := _highlight_node.get_canvas_item()
+			var fill_colors := PackedColorArray([Color(1.0, 1.0, 1.0, 0.18)])
+			for offset_x: float in _sub_wrap_offsets.get(hovered_sub, [0.0]):
+				_highlight_node.draw_set_transform(Vector2(offset_x, 0.0), 0.0, Vector2.ONE)
+				for item: Dictionary in tri_list:
+					RenderingServer.canvas_item_add_triangle_array(ci, item["tris"], item["verts"], fill_colors)
+			_highlight_node.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_combat() -> void:
+	if not is_active or not camera_2d:
+		return
+	if not _game_rules or _game_rules.active_operations.is_empty():
+		return
+
+	var zoom := maxf(0.01, camera_2d.zoom.x)
+	var inv_z := 1.0 / zoom
+	var view_rect := _get_visible_world_rect(400.0)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+
+	var combat_idx: int = 0
+	for op: Dictionary in _game_rules.active_operations:
+		if op.get("canceled", false):
+			continue
+		var tgt_code: String = op["target_code"]
+		if not country_merc_center.has(tgt_code):
+			continue
+		var faction: Dictionary = GameState.FACTIONS.get(op["attacker_faction"], GameState.FACTIONS["neutral"])
+		var f_col: Color = faction["color"]
+		var is_staged: bool = op.get("is_staged", false)
+		var ratio := 1.0 if is_staged else clampf(op["progress"] / maxf(0.01, op["duration"]), 0.0, 1.0)
+		var tgt_pos: Vector2 = country_merc_center[tgt_code]
+
+		var border_mesh := _get_or_build_country_border_mesh(tgt_code)
+		if border_mesh:
+			var mi := _get_combat_border_mi(combat_idx)
+			mi.mesh = border_mesh
+			var c_mat := mi.material as ShaderMaterial
+			c_mat.set_shader_parameter("half_width_world", 1.5 * inv_z)
+			c_mat.set_shader_parameter("line_color", Color(f_col.r, f_col.g, f_col.b, 0.4 + 0.6 * pulse))
+			mi.visible = true
+			combat_idx += 1
+
+		for src: Dictionary in op["sources"]:
+			var src_code: String = src["code"]
+			if not country_merc_center.has(src_code):
+				continue
+			var src_pos: Vector2 = country_merc_center[src_code]
+			var end_pos := tgt_pos
+			var dx := end_pos.x - src_pos.x
+			if dx > HALF_WORLD_WIDTH:
+				end_pos.x -= WORLD_WIDTH
+			elif dx < -HALF_WORLD_WIDTH:
+				end_pos.x += WORLD_WIDTH
+
+			var cur_tip := src_pos.lerp(end_pos, ratio)
+			var dir := (end_pos - src_pos).normalized()
+			var arrow_col := f_col
+			if is_staged:
+				arrow_col.a = 0.45
+
+			for wrap_shift: float in [-WORLD_WIDTH, 0.0, WORLD_WIDTH]:
+				var p0 := src_pos + Vector2(wrap_shift, 0.0)
+				var p1 := cur_tip + Vector2(wrap_shift, 0.0)
+				if not view_rect.intersects(Rect2(p0, Vector2.ZERO).expand(p1)):
+					continue
+				_combat_node.draw_line(p0, p1, arrow_col, 3.5 * inv_z, false)
+				if ratio > 0.08:
+					var head_len := 14.0 * inv_z
+					var perp := Vector2(-dir.y, dir.x)
+					var tri := PackedVector2Array([
+						p1 + dir * (head_len * 0.4),
+						p1 - dir * head_len + perp * (head_len * 0.55),
+						p1 - dir * head_len - perp * (head_len * 0.55)
+					])
+					_combat_node.draw_colored_polygon(tri, arrow_col)
+
+	for i in range(combat_idx, _combat_border_pool.size()):
+		_combat_border_pool[i].visible = false
+
+func _is_modal_blocking() -> bool:
+	if not _main_node:
+		return false
+	if _main_node.settings_panel and _main_node.settings_panel.visible:
+		return true
+	if _main_node.save_load_dialog and _main_node.save_load_dialog.visible:
+		return true
+	return false
+
+func _split_at_meridian(poly: PackedVector2Array, code: String) -> Array:
+	if _map_2d and _map_2d.has_method("split_polygon_at_meridian"):
+		return _map_2d.split_polygon_at_meridian(poly, code)
+	return [poly]
+
+func _dedupe_consecutive(poly: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for pt in poly:
+		if out.is_empty() or out[out.size() - 1].distance_squared_to(pt) > 0.0001:
+			out.append(pt)
+	if out.size() >= 2 and out[0].distance_squared_to(out[out.size() - 1]) <= 0.0001:
+		out.remove_at(out.size() - 1)
+	return out
+
+func _compute_rect(poly: PackedVector2Array) -> Rect2:
+	var min_pt := poly[0]
+	var max_pt := poly[0]
+	for pt in poly:
+		if pt.x < min_pt.x: min_pt.x = pt.x
+		elif pt.x > max_pt.x: max_pt.x = pt.x
+		if pt.y < min_pt.y: min_pt.y = pt.y
+		elif pt.y > max_pt.y: max_pt.y = pt.y
+	return Rect2(min_pt, max_pt - min_pt)
+
+func _append_triangulated(verts: PackedVector2Array, indices: PackedInt32Array, poly: PackedVector2Array, tris: PackedInt32Array) -> void:
+	var base := verts.size()
+	verts.append_array(poly)
+	for idx in tris:
+		indices.append(base + idx)
+
+func _append_ribbon_polyline(closed_poly: PackedVector2Array, offset_x: float, out_verts: PackedVector2Array, out_uvs: PackedVector2Array, out_cols: PackedColorArray, out_indices: PackedInt32Array) -> void:
+	if closed_poly.size() < 2:
+		return
+	var base_v := out_verts.size()
+	var c0 := Color(0.0, 0.0, 0.0, 1.0)
+	var c1 := Color(0.0, 1.0, 0.0, 1.0)
+	var c2 := Color(1.0, 1.0, 0.0, 1.0)
+	var c3 := Color(1.0, 0.0, 0.0, 1.0)
+	for i in range(closed_poly.size() - 1):
+		var p0 := closed_poly[i]
+		var p1 := closed_poly[i + 1]
+		var seg := p1 - p0
+		var len_sq := seg.length_squared()
+		if len_sq < 0.0001:
+			continue
+		var dir_norm := seg / sqrt(len_sq)
+		var q0 := Vector2(p0.x + offset_x, p0.y)
+		var q1 := Vector2(p1.x + offset_x, p1.y)
+		out_verts.append(q0)
+		out_verts.append(q0)
+		out_verts.append(q1)
+		out_verts.append(q1)
+		out_uvs.append(dir_norm)
+		out_uvs.append(dir_norm)
+		out_uvs.append(dir_norm)
+		out_uvs.append(dir_norm)
+		out_cols.append(c0)
+		out_cols.append(c1)
+		out_cols.append(c2)
+		out_cols.append(c3)
+		out_indices.append(base_v)
+		out_indices.append(base_v + 1)
+		out_indices.append(base_v + 2)
+		out_indices.append(base_v)
+		out_indices.append(base_v + 2)
+		out_indices.append(base_v + 3)
+		base_v += 4
+
+class _VectorPlanTextOverlay extends Control:
+	var _owner_map: VectorMap2D
+	var _troop_cache: Dictionary = {} # code -> { "txt": String, "sz": Vector2 }
+	var _cap_cache: Dictionary = {} # code -> Vector2
+	var _sub_cache: Dictionary = {} # sub_code -> { "name": String, "sz": Vector2 }
+	var _pill_cache: Dictionary = {} # zoom_str -> Vector2
+
+	func _init(owner_map: VectorMap2D) -> void:
+		_owner_map = owner_map
+
+	func clear_text_caches() -> void:
+		_troop_cache.clear()
+		_cap_cache.clear()
+		_sub_cache.clear()
+		_pill_cache.clear()
+
+	func _draw() -> void:
+		if not _owner_map or not _owner_map.is_active or not _owner_map.camera_2d:
+			return
+
+		var zoom := maxf(0.01, _owner_map.camera_2d.zoom.x)
+		var vp_size := get_viewport().get_visible_rect().size
+		var half_vp := vp_size * 0.5
+		var cam_pos := _owner_map.camera_2d.position
+		var half_ext := half_vp / zoom + Vector2(300.0, 300.0)
+		var view_rect := Rect2(cam_pos - half_ext, half_ext * 2.0)
+
+		var font := ThemeDB.fallback_font
+		var use_fow := GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"
+		var visible_dict := {}
+		if use_fow and _owner_map._game_rules and _owner_map._game_rules.has_method("get_visible_countries"):
+			visible_dict = _owner_map._game_rules.get_visible_countries(MultiplayerManager.local_faction)
+
+		var show_troops: bool = GameState.show_troop_labels != "none"
+		var show_capitals: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_all_capitals"))
+		var hovered_c: String = str(_owner_map._map_2d.get("hovered_country_id")) if _owner_map._map_2d else _owner_map._last_hover_country
+
+		# 1. Subnational region names when zoomed in granularly
+		var show_sub_names: bool = zoom >= 2.2 or (_owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2)
+		if show_sub_names:
+			var sub_font_size := 11
+			for sub_code: String in _owner_map.sub_merc_center.keys():
+				var sub_info: Dictionary = GameState.subnational_regions.get(sub_code, {})
+				var parent_c: String = sub_info.get("parent_country", "")
+				if not visible_dict.is_empty() and parent_c != "" and not visible_dict.has(parent_c):
+					continue
+				var b_list: Array = _owner_map.sub_merc_bounds.get(sub_code, [])
+				if b_list.is_empty():
+					continue
+				var main_b: Rect2 = b_list[0]
+				if main_b.size.x * zoom < 48.0 and main_b.size.y * zoom < 36.0:
+					continue
+
+				var center_merc: Vector2 = _owner_map.sub_merc_center[sub_code]
+				for offset_x: float in _owner_map._sub_wrap_offsets.get(sub_code, [0.0]):
+					var wp := Vector2(center_merc.x + offset_x, center_merc.y)
+					if not view_rect.has_point(wp):
+						continue
+					var sp := (wp - cam_pos) * zoom + half_vp + Vector2(0, 14)
+					var cached_sub: Dictionary
+					if _sub_cache.has(sub_code):
+						cached_sub = _sub_cache[sub_code]
+					else:
+						var label_txt: String = sub_info.get("name", sub_code)
+						var paren_idx := label_txt.find(" (")
+						if paren_idx > 0:
+							label_txt = label_txt.substr(0, paren_idx)
+						var sub_sz := font.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, sub_font_size)
+						cached_sub = { "name": label_txt, "sz": sub_sz }
+						_sub_cache[sub_code] = cached_sub
+					var tp := sp - Vector2((cached_sub["sz"] as Vector2).x * 0.5, 0)
+					draw_string(font, tp + Vector2(1, 1), cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(0, 0, 0, 0.75))
+					draw_string(font, tp, cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(0.88, 0.92, 0.98, 0.85))
+
+		# 2. Country troop labels & capital markers
+		var troop_font_size := 13
+		var troop_ascent_off := font.get_ascent(troop_font_size) * 0.35
+		var cap_font_size := 11
+		for code: String in _owner_map.country_merc_center.keys():
+			var c_data: Dictionary = GameState.countries[code]
+			var center_merc: Vector2 = _owner_map.country_merc_center[code]
+			var is_vis := visible_dict.is_empty() or visible_dict.has(code)
+			var b_list: Array = _owner_map.country_merc_bounds.get(code, [])
+			var screen_w := 0.0
+			if not b_list.is_empty():
+				screen_w = (b_list[0] as Rect2).size.x * zoom
+
+			var has_cap := (show_capitals or code == hovered_c) and is_vis and _owner_map._capital_merc_cache.has(code)
+			var cap_merc: Vector2 = _owner_map._capital_merc_cache.get(code, Vector2.ZERO)
+
+			for offset_x: float in _owner_map._country_wrap_offsets.get(code, [0.0]):
+				var wp := Vector2(center_merc.x + offset_x, center_merc.y)
+				if view_rect.has_point(wp):
+					var sp := (wp - cam_pos) * zoom + half_vp
+					if show_troops and (screen_w >= 16.0 or code == hovered_c):
+						var txt := str(c_data["army_strength"]) if is_vis else "???"
+						var sz: Vector2
+						if _troop_cache.has(code) and _troop_cache[code]["txt"] == txt:
+							sz = _troop_cache[code]["sz"]
+						else:
+							sz = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, troop_font_size)
+							_troop_cache[code] = { "txt": txt, "sz": sz }
+						var pill := Rect2(sp - Vector2(sz.x * 0.5 + 5.0, sz.y * 0.5 + 2.0), Vector2(sz.x + 10.0, sz.y + 4.0))
+						draw_rect(pill, Color(0.05, 0.08, 0.14, 0.72), true)
+						var t_col := Color.WHITE if is_vis else Color(0.65, 0.72, 0.82, 0.8)
+						draw_string(font, Vector2(sp.x - sz.x * 0.5, sp.y + troop_ascent_off), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, troop_font_size, t_col)
+
+				if has_cap:
+					var cap_wp := Vector2(cap_merc.x + offset_x, cap_merc.y)
+					if view_rect.has_point(cap_wp):
+						var cap_sp := (cap_wp - cam_pos) * zoom + half_vp
+						draw_circle(cap_sp, 4.0, Color(1.0, 0.88, 0.2, 0.95))
+						draw_arc(cap_sp, 4.5, 0.0, TAU, 16, Color(0.1, 0.1, 0.1, 0.9), 1.2, true)
+						if zoom >= 0.65 or code == hovered_c:
+							var cname: String = GameState.capital_cities[code]["city"]
+							var csz: Vector2
+							if _cap_cache.has(code):
+								csz = _cap_cache[code]
+							else:
+								csz = font.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size)
+								_cap_cache[code] = csz
+							var cpos := cap_sp + Vector2(-csz.x * 0.5, -8.0)
+							draw_string(font, cpos + Vector2(1, 1), cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size, Color(0, 0, 0, 0.85))
+							draw_string(font, cpos, cname, HORIZONTAL_ALIGNMENT_LEFT, -1, cap_font_size, Color(1.0, 0.95, 0.75, 0.95))
+
+		# 3. Subtle 2D Plan mode indicator pill at top-left below TopBar
+		var info_txt := "2D Vector Plan (Zoom: %.1fx) • Right-drag to pan • Scroll out or [M] for 3D Globe" % zoom
+		var info_sz: Vector2
+		if _pill_cache.has(info_txt):
+			info_sz = _pill_cache[info_txt]
+		else:
+			info_sz = font.get_string_size(info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			if _pill_cache.size() > 64:
+				_pill_cache.clear()
+			_pill_cache[info_txt] = info_sz
+		var pill_rect := Rect2(Vector2(14, 100), Vector2(info_sz.x + 18, 22))
+		draw_rect(pill_rect, Color(0.05, 0.08, 0.14, 0.72), true)
+		draw_rect(pill_rect, Color(0.25, 0.45, 0.75, 0.45), false, 1.0)
+		draw_string(font, Vector2(23, 115), info_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.82, 0.90, 1.0, 0.92))

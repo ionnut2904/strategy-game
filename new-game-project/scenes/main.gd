@@ -52,6 +52,13 @@ var _dirty_labels_pending_flush: bool = false
 var _label_normals: Dictionary = {} # code -> Vector3 unit sphere local normal
 var _last_label_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
 var _cooldown_hud_timer: float = 0.0
+const FLOATING_LABEL_POOL_SIZE: int = 20
+var _floating_label_pool: Array[Label3D] = []
+var _floating_label_tweens: Array[Tween] = []
+var _floating_pool_cursor: int = 0
+var _defer_leaderboard_update: bool = false
+var _leaderboard_dirty: bool = false
+var vector_map_2d: VectorMap2D = null
 
 func _ready():
 	# Setup atmospheric glow, starfield background, and globe night shader
@@ -73,7 +80,16 @@ func _ready():
 	
 	# Setup v0.2 features
 	_create_country_labels()
+	_create_floating_label_pool()
 	
+	# Setup 2D Vector Plan Mode renderer (subpixel-perfect native vector view)
+	vector_map_2d = VectorMap2D.new()
+	vector_map_2d.name = "VectorMap2D"
+	add_child(vector_map_2d)
+	vector_map_2d.setup(self, map_2d)
+	vector_map_2d.exit_to_3d_requested.connect(_on_exit_2d_plan_requested)
+	camera_controller.zoom_in_to_2d_requested.connect(_on_zoom_in_to_2d_requested)
+
 	# Connect camera drag ended to reset hover pos
 	camera_controller.drag_ended.connect(func():
 		_last_hover_screen_pos = Vector2(-9999, -9999)
@@ -178,12 +194,13 @@ func _process(delta):
 	# Rotate the globe slowly for a cinematic main menu background
 	if GameState.current_phase == "menu":
 		globe_mesh.rotate_y(0.04 * delta)
-		
-	# Update starfield position and light uniforms
-	_update_v05_visuals()
-	
-	# Dynamic reactive visibility culling & update of visible 3D troop labels
-	_update_labels_and_dirty()
+
+	if not is_2d_plan_active():
+		# Update starfield position and light uniforms
+		_update_v05_visuals()
+
+		# Dynamic reactive visibility culling & update of visible 3D troop labels
+		_update_labels_and_dirty()
 
 func process_game_loop(delta: float):
 	if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
@@ -194,13 +211,15 @@ func process_game_loop(delta: float):
 	if tick["growth_occurred"]:
 		for code in tick["grown_regions"]:
 			update_country_label(code)
+		if is_2d_plan_active():
+			vector_map_2d.mark_state_dirty()
 		hud.update_leaderboard()
 		update_hud()
 		if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
 			MultiplayerManager.broadcast_game_state()
 		
-	# 1. Visualize active operation updates
-	if not GameRules.active_operations.is_empty():
+	# 1. Visualize active operation updates (only animate 3D SubViewport when in 3D mode)
+	if not GameRules.active_operations.is_empty() and not is_2d_plan_active():
 		map_2d.set_process(true)
 		
 	# 2. Visualize newly started AI operations (supports Joint Attacks)
@@ -230,13 +249,21 @@ func process_game_loop(delta: float):
 		if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
 			MultiplayerManager.broadcast_operation_started(sources, tgt_code, { "attacker_faction": faction_id, "is_reinforcement": is_reinf, "total_force": force })
 			MultiplayerManager.broadcast_game_state()
+	if not tick["ai_attacks"].is_empty() and is_2d_plan_active():
+		vector_map_2d.mark_state_dirty()
 		
 	# 3. Visualize finished operations (combats resolved)
+	_defer_leaderboard_update = true
+	_leaderboard_dirty = false
 	for outcome in tick["finished_operations"]:
 		_visualize_multi_combat_event(outcome)
 		if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
 			MultiplayerManager.broadcast_combat_event(outcome)
 			MultiplayerManager.broadcast_game_state()
+	_defer_leaderboard_update = false
+	if _leaderboard_dirty:
+		_leaderboard_dirty = false
+		hud.update_leaderboard()
 		
 	# 4. Visualize canceled/interrupted operations
 	for op in tick["canceled_operations"]:
@@ -263,6 +290,8 @@ func _visualize_combat_event(event: Dictionary):
 		SoundManager.play_attack_sound()
 		map_2d.flash_country(tgt_code, Color.BLUE, 0.4)
 		spawn_floating_text(tgt_code, "+" + str(attack_force), Color(0.2, 0.6, 1.0))
+		if is_2d_plan_active():
+			vector_map_2d.mark_state_dirty()
 		if attacker_faction == MultiplayerManager.local_faction:
 			hud.set_status_text("Reinforced " + GameState.countries[tgt_code]["name"] + " with " + str(attack_force) + " troops.")
 		else:
@@ -285,10 +314,15 @@ func _visualize_combat_event(event: Dictionary):
 				
 			check_win_conditions()
 			map_2d.trigger_redraw()
-			hud.update_leaderboard()
+			if _defer_leaderboard_update:
+				_leaderboard_dirty = true
+			else:
+				hud.update_leaderboard()
 		else:
 			map_2d.flash_country(tgt_code, Color.RED, 0.4)
 			spawn_floating_text(tgt_code, "-" + str(attack_force), Color(1.0, 0.3, 0.3))
+			if is_2d_plan_active():
+				vector_map_2d.mark_state_dirty()
 			if attacker_faction == MultiplayerManager.local_faction:
 				hud.set_status_text("Attack failed on " + GameState.countries[tgt_code]["name"] + ".")
 
@@ -309,6 +343,8 @@ func _visualize_multi_combat_event(event: Dictionary):
 		SoundManager.play_attack_sound()
 		map_2d.flash_country(tgt_code, Color.BLUE, 0.4)
 		spawn_floating_text(tgt_code, "+" + str(attack_force), Color(0.2, 0.6, 1.0))
+		if is_2d_plan_active():
+			vector_map_2d.mark_state_dirty()
 		if attacker_faction == MultiplayerManager.local_faction:
 			hud.set_status_text("Reinforced " + GameState.countries[tgt_code]["name"] + " with " + str(attack_force) + " troops.")
 		else:
@@ -317,7 +353,6 @@ func _visualize_multi_combat_event(event: Dictionary):
 	else:
 		if conquered:
 			GameRules.invalidate_vision_cache()
-			GameState.update_faction_incomes()
 			var faction_color = GameState.FACTIONS[attacker_faction]["color"]
 			map_2d.flash_country(tgt_code, faction_color, 0.6)
 			spawn_floating_text(tgt_code, "Conquered!", faction_color)
@@ -346,10 +381,15 @@ func _visualize_multi_combat_event(event: Dictionary):
 				
 			check_win_conditions()
 			map_2d.trigger_redraw()
-			hud.update_leaderboard()
+			if _defer_leaderboard_update:
+				_leaderboard_dirty = true
+			else:
+				hud.update_leaderboard()
 		else:
 			SoundManager.play_attack_sound()
 			map_2d.flash_country(tgt_code, Color.RED, 0.4)
+			if is_2d_plan_active():
+				vector_map_2d.mark_state_dirty()
 			spawn_floating_text(tgt_code, "-" + str(attack_force), Color(1.0, 0.3, 0.3))
 			if attacker_faction == MultiplayerManager.local_faction:
 				hud.set_status_text("Attack failed on " + GameState.countries[tgt_code]["name"] + ".")
@@ -536,12 +576,14 @@ func update_all_country_labels():
 func update_troop_labels_mode():
 	var mode = GameState.show_troop_labels
 	
-	# Toggle 3D Labels visibility
-	var labels_visible = (mode == "3d" and GameState.current_phase != "menu")
+	# Toggle 3D Labels visibility (hidden while 2D Plan Mode is active)
+	var labels_visible = (mode == "3d" and GameState.current_phase != "menu" and not is_2d_plan_active())
 	set_country_labels_visible(labels_visible)
 	
 	# Redraw the 2D map to apply/remove flat labels
 	map_2d.trigger_redraw()
+	if vector_map_2d:
+		vector_map_2d.mark_state_dirty()
 
 func set_country_labels_visible(visible_state: bool):
 	var container = globe_mesh.get_node_or_null("CountryLabels")
@@ -554,7 +596,38 @@ func set_country_labels_visible(visible_state: bool):
 			_dirty_labels_pending_flush = true
 			_last_label_cam_local_pos = Vector3(9999, 9999, 9999)
 
+func _create_floating_label_pool():
+	var container = Node3D.new()
+	container.name = "FloatingLabels"
+	globe_mesh.add_child(container)
+	
+	for i in range(FLOATING_LABEL_POOL_SIZE):
+		var label = Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 16
+		label.pixel_size = 0.002
+		label.outline_size = 4
+		label.outline_modulate = Color.BLACK
+		label.visible = false
+		container.add_child(label)
+		_floating_label_pool.append(label)
+		_floating_label_tweens.append(null)
+		
+	# Pre-warm font & emoji glyphs at startup so first capture/defense never stalls FreeType/Windows emoji font
+	if not _floating_label_pool.is_empty():
+		var warm_lbl = _floating_label_pool[0]
+		warm_lbl.text = "0123456789+-Conquered!TroopsFactoryBuiltFortifiedRadarSupplyDepot🛡️🏆"
+		warm_lbl.position = Vector3(0, 0, 1.05)
+		warm_lbl.modulate = Color(1, 1, 1, 0.004)
+		warm_lbl.visible = true
+		get_tree().process_frame.connect(func():
+			if is_instance_valid(warm_lbl) and warm_lbl.modulate.a < 0.01:
+				warm_lbl.visible = false
+		, CONNECT_ONE_SHOT)
+
 func spawn_floating_text(code: String, text_val: String, color: Color):
+	if is_2d_plan_active():
+		return
 	if GameState.current_phase == "menu" or not GameState.countries.has(code):
 		return
 	# Skip floating text for territories shrouded by Fog of War
@@ -570,23 +643,38 @@ func spawn_floating_text(code: String, text_val: String, color: Color):
 		if pos.dot(cam_local_dir) < -0.15:
 			return
 	
-	var label = Label3D.new()
+	if _floating_label_pool.is_empty():
+		return
+		
+	# Reuse an idle Label3D from the pool (or recycle oldest active slot)
+	var chosen_idx = -1
+	for i in range(_floating_label_pool.size()):
+		if not _floating_label_pool[i].visible:
+			chosen_idx = i
+			break
+	if chosen_idx == -1:
+		chosen_idx = _floating_pool_cursor
+		_floating_pool_cursor = (_floating_pool_cursor + 1) % _floating_label_pool.size()
+		
+	var old_tween = _floating_label_tweens[chosen_idx]
+	if old_tween and old_tween.is_valid():
+		old_tween.kill()
+		
+	var label = _floating_label_pool[chosen_idx]
 	label.text = text_val
 	label.position = pos * 1.04
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 16
-	label.pixel_size = 0.002 # Make it smaller and cleaner!
-	label.outline_size = 4
-	label.outline_modulate = Color.BLACK
-	label.modulate = color
-	
-	globe_mesh.add_child(label)
+	label.modulate = Color(color.r, color.g, color.b, 1.0)
+	label.visible = true
 	
 	var tween = create_tween()
+	_floating_label_tweens[chosen_idx] = tween
 	tween.set_parallel(true)
 	tween.tween_property(label, "position", pos * 1.15, 0.8)
 	tween.tween_property(label, "modulate:a", 0.0, 0.8)
-	tween.chain().tween_callback(label.queue_free)
+	tween.chain().tween_callback(func():
+		if is_instance_valid(label):
+			label.visible = false
+	)
 
 # Convert a 3D point on the unit sphere surface to geographic Lon/Lat (degrees).
 # Standard un-mirrored SphereMesh UV formula: U = atan2(x, z) / (2*PI) + 0.5
@@ -864,6 +952,8 @@ func check_win_conditions():
 
 # UI Control functions
 func show_menu():
+	if is_2d_plan_active():
+		exit_2d_plan_mode(Vector2(0.0, 20.0), false)
 	GameState.current_phase = "menu"
 	main_menu.show()
 	hud.hide()
@@ -917,6 +1007,149 @@ func start_selection_phase():
 	await get_tree().create_timer(0.15).timeout
 	can_select_yet = true
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_M and GameState.current_phase != "menu":
+			if not (settings_panel and settings_panel.visible) and not (save_load_dialog and save_load_dialog.visible):
+				toggle_2d_plan_mode()
+				get_viewport().set_input_as_handled()
+
+func is_2d_plan_active() -> bool:
+	return vector_map_2d != null and vector_map_2d.is_active
+
+func toggle_2d_plan_mode() -> void:
+	if is_2d_plan_active():
+		exit_2d_plan_mode()
+	else:
+		var center_ll := _get_3d_camera_lon_lat()
+		var cam_z: float = camera_controller.camera.position.z
+		var target_2d_zoom := clampf(1.4 / maxf(0.25, cam_z - 0.9), 0.25, 2.2)
+		enter_2d_plan_mode(center_ll, target_2d_zoom, target_2d_zoom * 0.85)
+
+func enter_2d_plan_mode(center_lon_lat: Vector2, target_2d_zoom: float = 1.6, start_zoom: float = -1.0) -> void:
+	if not vector_map_2d or GameState.current_phase == "menu":
+		return
+	camera_controller.dragging_camera = false
+	camera_controller.set_process_unhandled_input(false)
+	camera_controller.set_process(false)
+	camera_controller.process_mode = Node.PROCESS_MODE_DISABLED
+	if camera_controller.camera:
+		camera_controller.camera.current = false
+	click_area.input_ray_pickable = false
+	click_area.process_mode = Node.PROCESS_MODE_DISABLED
+	globe_mesh.visible = false
+	globe_mesh.process_mode = Node.PROCESS_MODE_DISABLED
+	var dir_light := get_node_or_null("DirectionalLight3D")
+	if dir_light:
+		dir_light.visible = false
+		dir_light.process_mode = Node.PROCESS_MODE_DISABLED
+	if _atmosphere_node:
+		_atmosphere_node.visible = false
+		_atmosphere_node.process_mode = Node.PROCESS_MODE_DISABLED
+	if _starfield_node:
+		_starfield_node.visible = false
+		_starfield_node.process_mode = Node.PROCESS_MODE_DISABLED
+	set_country_labels_visible(false)
+	var labels_container := globe_mesh.get_node_or_null("CountryLabels")
+	if labels_container:
+		labels_container.process_mode = Node.PROCESS_MODE_DISABLED
+	var float_container := globe_mesh.get_node_or_null("FloatingLabels")
+	if float_container:
+		float_container.visible = false
+		float_container.process_mode = Node.PROCESS_MODE_DISABLED
+
+	# Pause 8K/4K 3D globe SubViewports completely while in 2D Vector Plan Mode
+	if map_2d:
+		map_2d.set_process(false)
+		if map_2d.overlay_viewport:
+			map_2d.overlay_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			map_2d.overlay_viewport.process_mode = Node.PROCESS_MODE_DISABLED
+	if map_viewport:
+		map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		map_viewport.process_mode = Node.PROCESS_MODE_DISABLED
+
+	vector_map_2d.enter_mode(center_lon_lat, target_2d_zoom, start_zoom)
+	if hud and hud.bottom_hud and hud.bottom_hud.has_method("_update_toggle_visuals"):
+		hud.bottom_hud._update_toggle_visuals()
+
+func exit_2d_plan_mode(override_lon_lat: Vector2 = Vector2(999.0, 999.0), pull_out_zoom: bool = false) -> void:
+	if not vector_map_2d or not vector_map_2d.is_active:
+		return
+	var center_ll := vector_map_2d.exit_mode()
+	if absf(override_lon_lat.x) <= 180.0 and absf(override_lon_lat.y) <= 90.0:
+		center_ll = override_lon_lat
+
+	# Resume 3D globe & SubViewports
+	if map_viewport:
+		map_viewport.process_mode = Node.PROCESS_MODE_INHERIT
+	if map_2d and map_2d.overlay_viewport:
+		map_2d.overlay_viewport.process_mode = Node.PROCESS_MODE_INHERIT
+	var labels_container := globe_mesh.get_node_or_null("CountryLabels")
+	if labels_container:
+		labels_container.process_mode = Node.PROCESS_MODE_INHERIT
+	var float_container := globe_mesh.get_node_or_null("FloatingLabels")
+	if float_container:
+		float_container.process_mode = Node.PROCESS_MODE_INHERIT
+		float_container.visible = true
+	globe_mesh.process_mode = Node.PROCESS_MODE_INHERIT
+	globe_mesh.visible = true
+	var dir_light := get_node_or_null("DirectionalLight3D")
+	if dir_light:
+		dir_light.process_mode = Node.PROCESS_MODE_INHERIT
+		dir_light.visible = true
+	if _atmosphere_node:
+		_atmosphere_node.process_mode = Node.PROCESS_MODE_INHERIT
+		_atmosphere_node.visible = true
+	if _starfield_node:
+		_starfield_node.process_mode = Node.PROCESS_MODE_INHERIT
+		_starfield_node.visible = true
+	click_area.process_mode = Node.PROCESS_MODE_INHERIT
+	click_area.input_ray_pickable = true
+	camera_controller.process_mode = Node.PROCESS_MODE_INHERIT
+	camera_controller.set_process_unhandled_input(true)
+	camera_controller.set_process(true)
+	camera_controller._zoom_transition_cooldown = 0.4
+	if camera_controller.camera:
+		camera_controller.camera.make_current()
+
+	var ry := deg_to_rad(center_ll.x)
+	var rx := clampf(-deg_to_rad(center_ll.y), -PI / 2.5, PI / 2.5)
+	camera_controller.rotation.y = ry
+	camera_controller.target_rotation_y = ry
+	camera_controller.camera_gimbal_x.rotation.x = rx
+	camera_controller.target_rotation_x = rx
+	if pull_out_zoom:
+		camera_controller.target_zoom = clampf(camera_controller.min_zoom + 0.22, camera_controller.min_zoom, camera_controller.max_zoom)
+		camera_controller.camera.position.z = camera_controller.min_zoom + 0.04
+
+	# Sync all territory/label changes made during 2D Plan Mode back to 3D globe
+	update_all_country_labels()
+	update_troop_labels_mode()
+	if map_2d:
+		map_2d.trigger_redraw()
+		map_2d.queue_highlight_redraw()
+		if not GameRules.active_operations.is_empty():
+			map_2d.set_process(true)
+	if hud and hud.bottom_hud and hud.bottom_hud.has_method("_update_toggle_visuals"):
+		hud.bottom_hud._update_toggle_visuals()
+
+func _get_3d_camera_lon_lat() -> Vector2:
+	var ry := wrapf(camera_controller.rotation.y, -PI, PI)
+	var rx: float = camera_controller.camera_gimbal_x.rotation.x
+	return Vector2(rad_to_deg(ry), rad_to_deg(-rx))
+
+func _on_zoom_in_to_2d_requested() -> void:
+	if GameState.current_phase == "menu" or is_2d_plan_active():
+		return
+	var target_ll := _get_3d_camera_lon_lat()
+	# If cursor is hovering the globe, zoom straight into the hovered coordinates
+	if _last_hover_uv.x >= 0.0 and _last_hover_uv.x <= 1.0 and _last_hover_uv.y >= 0.0 and _last_hover_uv.y <= 1.0:
+		target_ll = Vector2(_last_hover_uv.x * 360.0 - 180.0, 90.0 - _last_hover_uv.y * 180.0)
+	enter_2d_plan_mode(target_ll, 1.85, 1.15)
+
+func _on_exit_2d_plan_requested(center_lon_lat: Vector2) -> void:
+	exit_2d_plan_mode(center_lon_lat, true)
+
 func update_hud():
 	hud.update_hud(last_hovered_country, selected_countries, GameState.current_phase, map_2d.hovered_subnational_id, pending_target_code)
 
@@ -948,6 +1181,8 @@ func start_operation(sources: Array, target_code: String):
 	for src in op["sources"]:
 		update_country_label(src["code"])
 		spawn_floating_text(src["code"], "-" + str(src["force"]), Color(1.0, 0.3, 0.3))
+	if is_2d_plan_active():
+		vector_map_2d.mark_state_dirty()
 		
 	var target_name = GameState.countries[target_code]["name"]
 	var target_owner = GameState.countries[target_code]["owner"]
@@ -1240,6 +1475,7 @@ func _setup_v05_visuals():
 	at_mat.shader = at_shader
 	at_mat.set_shader_parameter("light_direction", light_dir)
 	atmosphere.material_override = at_mat
+	atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	globe_mesh.add_child(atmosphere)
 	_atmosphere_node = atmosphere
 
@@ -1285,6 +1521,7 @@ func _setup_v05_visuals():
 	var sf_mat = ShaderMaterial.new()
 	sf_mat.shader = starfield_shader
 	starfield.material_override = sf_mat
+	starfield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(starfield)
 	_starfield_node = starfield
 

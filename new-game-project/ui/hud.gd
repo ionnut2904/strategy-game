@@ -29,6 +29,7 @@ var minimap_toggle_btn: Button = null
 var left_sidebar: VBoxContainer
 var leaderboard_panel: PanelContainer
 var leaderboard_vbox: VBoxContainer
+var _leaderboard_rows: Dictionary = {} # faction_key -> { hbox, name_lbl, stats_lbl }
 
 # Country Info Panel
 var country_panel: PanelContainer
@@ -112,6 +113,7 @@ func _ready() -> void:
 			"radar": _on_radar_pressed()
 			"supply_depot": _on_supply_depot_pressed()
 	)
+	set_process(false) # Enabled only while minimap is visible
 
 	update_resources_hud()
 	_relayout_sidebars()
@@ -324,16 +326,34 @@ func _setup_leaderboard_ui() -> void:
 	var hs := HSeparator.new()
 	leaderboard_vbox.add_child(hs)
 
+	for f_key in GameState.FACTIONS.keys():
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 10)
+
+		var name_lbl := Label.new()
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_lbl.clip_text = true
+		name_lbl.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+		hbox.add_child(name_lbl)
+
+		var stats_lbl := Label.new()
+		stats_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+		stats_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
+		hbox.add_child(stats_lbl)
+
+		leaderboard_vbox.add_child(hbox)
+		_leaderboard_rows[f_key] = {
+			"hbox": hbox,
+			"name_lbl": name_lbl,
+			"stats_lbl": stats_lbl
+		}
+
 	update_leaderboard()
 
 func update_leaderboard() -> void:
 	if not leaderboard_vbox:
 		return
-
-	while leaderboard_vbox.get_child_count() > 2:
-		var child := leaderboard_vbox.get_child(2)
-		leaderboard_vbox.remove_child(child)
-		child.queue_free()
 
 	var stats := {}
 	for f_key in GameState.FACTIONS.keys():
@@ -358,30 +378,24 @@ func update_leaderboard() -> void:
 		return stats[a]["troops"] > stats[b]["troops"]
 	)
 
+	var child_idx := 2
 	for f_key in sorted_factions:
 		var f_data: Dictionary = stats[f_key]
-		if f_key == "neutral" and f_data["countries"] == 0:
+		var row: Dictionary = _leaderboard_rows.get(f_key, {})
+		if row.is_empty():
 			continue
-
-		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 10)
-
-		var name_lbl := Label.new()
+		var hbox: HBoxContainer = row["hbox"]
+		if f_key == "neutral" and f_data["countries"] == 0:
+			hbox.hide()
+			continue
+		hbox.show()
+		var name_lbl: Label = row["name_lbl"]
 		name_lbl.text = f_data["name"]
-		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_lbl.clip_text = true
-		name_lbl.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 		name_lbl.add_theme_color_override("font_color", f_data["color"])
-		hbox.add_child(name_lbl)
-
-		var stats_lbl := Label.new()
+		var stats_lbl: Label = row["stats_lbl"]
 		stats_lbl.text = "%d reg | %d tr" % [int(f_data["countries"]), int(f_data["troops"])]
-		stats_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
-		stats_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_PRIMARY)
-		hbox.add_child(stats_lbl)
-
-		leaderboard_vbox.add_child(hbox)
+		leaderboard_vbox.move_child(hbox, child_idx)
+		child_idx += 1
 
 func update_hud(last_hovered_country: String, selected_countries: Array[String], current_phase: String, hovered_subnational: String = "", pending_target: String = "") -> void:
 	update_resources_hud()
@@ -800,6 +814,7 @@ func toggle_minimap() -> void:
 	minimap_tween.set_ease(Tween.EASE_OUT)
 
 	if minimap_visible:
+		set_process(true)
 		minimap_panel.offset_top = hidden_top
 		minimap_panel.offset_bottom = hidden_top + MINIMAP_PANEL_H
 		minimap_panel.show()
@@ -807,6 +822,7 @@ func toggle_minimap() -> void:
 		minimap_tween.tween_property(minimap_panel, "offset_top", visible_top, 0.35)
 		minimap_tween.parallel().tween_property(minimap_panel, "offset_bottom", visible_top + MINIMAP_PANEL_H, 0.35)
 	else:
+		set_process(false)
 		minimap_tween.tween_property(minimap_panel, "offset_top", hidden_top, 0.3)
 		minimap_tween.parallel().tween_property(minimap_panel, "offset_bottom", hidden_top + MINIMAP_PANEL_H, 0.3)
 		minimap_tween.tween_callback(minimap_panel.hide)
@@ -848,6 +864,8 @@ func _handle_minimap_click(local_pos: Vector2) -> void:
 
 	var main_node := get_parent().get_parent()
 	if main_node:
+		if main_node.has_method("is_2d_plan_active") and main_node.is_2d_plan_active() and main_node.vector_map_2d:
+			main_node.vector_map_2d.focus_on_lon_lat(lon, lat)
 		var camera_ctrl := main_node.get_node_or_null("CameraGimbalY")
 		if camera_ctrl:
 			var target_ry := deg_to_rad(lon)
@@ -863,15 +881,20 @@ func _update_minimap_indicator() -> void:
 	if not main_node:
 		return
 
-	var camera_ctrl := main_node.get_node_or_null("CameraGimbalY")
-	if not camera_ctrl:
-		return
-
-	var ry := wrapf(camera_ctrl.rotation.y, -PI, PI)
-	var rx: float = camera_ctrl.camera_gimbal_x.rotation.x
-
-	var lon := rad_to_deg(ry)
-	var lat := rad_to_deg(-rx)
+	var lon := 0.0
+	var lat := 0.0
+	if main_node.has_method("is_2d_plan_active") and main_node.is_2d_plan_active() and main_node.vector_map_2d:
+		var center_ll: Vector2 = main_node.vector_map_2d.get_center_lon_lat()
+		lon = center_ll.x
+		lat = center_ll.y
+	else:
+		var camera_ctrl := main_node.get_node_or_null("CameraGimbalY")
+		if not camera_ctrl:
+			return
+		var ry := wrapf(camera_ctrl.rotation.y, -PI, PI)
+		var rx: float = camera_ctrl.camera_gimbal_x.rotation.x
+		lon = rad_to_deg(ry)
+		lat = rad_to_deg(-rx)
 
 	var u := clampf((lon + 180.0) / 360.0, 0.0, 1.0)
 	var v := clampf((90.0 - lat) / 180.0, 0.0, 1.0)

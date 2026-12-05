@@ -2,6 +2,48 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.24] - 2026-12-05
+
+### Changed
+- **GPU-Batched 2D Vector Plan Renderer & Lazy Subnational Build** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd)):
+  - Replaced ~260 individual `MeshInstance2D` fill nodes with a single batched `CountryFillsMesh` (`ArrayMesh` + `512x1` RGBA8 palette texture updated via `ImageTexture.update()` for O(1) faction, fog-of-war, hover, selection, and flash coloring).
+  - Replaced CPU-side `draw_polyline` loops over all 201 countries and consolidated subnational borders (previously reaching ~22,400 draw calls and ~430–511 ms frames on zoom/combat) with two batched GPU `ArrayMesh` layers (`CountryBordersMesh` and `SubdivisionBordersMesh`) driven by a custom `canvas_item` vertex-expansion shader (`half_width_world = width / zoom`), achieving constant screen-space border widths with zero CPU redraws on pan or zoom.
+  - Replaced hover/selection/combat target outline `draw_polyline` redraws with lazily cached per-country/subdivision border `ArrayMesh` pools and triangulated fill caches (`RenderingServer.canvas_item_add_triangle_array`).
+  - Culled world lat/lon graticule lines strictly to the padded visible viewport rectangle, precomputed capital Mercator coordinates, and cached `ThemeDB.fallback_font` string widths in `_VectorPlanTextOverlay`.
+  - Deferred initial 2D Mercator geometry construction until first `enter_mode()`, moved subnational border construction to lazy `_ensure_subnational_built()` (triggered only when zoomed in `>= 1.5x` or subdivisions toggled), merged Mercator projection/dedupe/AABB computation into `_convert_poly_to_mercator()`, and added union bounding-box + last-hit fast paths and parent-scoped lookup in `get_country_at_mercator()` / `get_subnational_at_mercator()`.
+- **Render-Mode Isolation & Live 2D State Sync** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd)):
+  - Disabled `VectorMap2D` (`PROCESS_MODE_DISABLED`) at startup and on `exit_mode()`, and fully disabled 3D scene/SubViewport processing (`camera_controller`, `click_area`, `DirectionalLight3D`, `_atmosphere_node`, `_starfield_node`, `CountryLabels`, `FloatingLabels`, `MapViewport`, and `OverlayViewport`) while 2D Plan Mode is active.
+  - Wired `vector_map_2d.mark_state_dirty()` into growth ticks, AI operation launches, player `start_operation()`, and non-conquest/reinforcement combat resolutions so troop counts and colors stay synchronized in 2D Plan Mode without waking disabled 3D viewports.
+
+### Fixed
+- **Stale Split-Country Neighbor Cache Crash in AI Decisions** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd)):
+  - Invalidated `GameRules.compiled_neighbors_cache`, `GameRules` vision cache, and `VectorMap2D` geometry in both `split_country_state()` and `merge_back_split_countries()` whenever split countries (e.g. `SAU_ai_green`) are created or merged back.
+  - Added `countries.has(...)` defensive checks across all neighbor dictionary lookups in `AIDecisionRule` (`is_interior_province`, `_run_ai_economy_decisions`, `_run_single_ai_decision`, `find_best_reinforce_target`, `get_graph_distance_to_enemy`).
+
+## [2.0.0-alpha.23] - 2026-12-05
+
+### Changed
+- **Unified Same-Base Subnational Borders Generator** ([generate_subdivisions.gd](file:///E:/Projects/idk-demo/new-game-project/tools/generate_subdivisions.gd), [world_regions_subnational.json](file:///E:/Projects/idk-demo/new-game-project/assets/world_regions_subnational.json)):
+  - Replaced the separate-SVG subdivision source (`world_subdivisions.svg`) with a unified generator that derives all subnational regions directly from the global map's exact polygons ([world_regions.json](file:///E:/Projects/idk-demo/new-game-project/assets/world_regions.json)), guaranteeing 100% identical coastlines, border detail, and outer country boundaries on both the 3D Globe and 2D Vector Plan.
+  - Partitioned landmasses `>= 5.5` true deg² using `cos(lat)`-isotropic Lloyd-relaxed Voronoi cells with deterministic shared organic edges (`_apply_organic_edges`) and sequential Clipper subtraction (`Geometry2D.clip_polygons`), merging coastal slivers `< 1.6` deg² and deduplicating overlapping same-country polygons (`NZL`, `ZAF` enclave ring) for **0 overlaps** across all 201 countries.
+  - Reduced noisy micro-sections from `2,515` (`1,386` after first pass) down to **`888` clean, balanced regions** (e.g., `ROU: 3`, `DEU: 5`, `GBR: 3`, `ITA: 3`, `POL: 4`, `JPN: 5`, `TUR: 10`, `USA: 14`, `RUS: 19`, `CHN: 12`; small nations like `BEL` and `CHE` remain 1 clean region).
+
+## [2.0.0-alpha.22] - 2026-12-05
+
+### Added
+- **Subpixel-Perfect 2D Vector Plan Mode** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [camera_controller.gd](file:///E:/Projects/idk-demo/new-game-project/utils/camera_controller.gd), [bottom_hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/bottom_hud.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd)):
+  - Implemented `VectorMap2D` rendering countries and consolidated subnational regions natively in Web Mercator vector coordinates using pre-triangulated `ArrayMesh` fills (`MeshInstance2D`), viewport-culled screen-space constant-width antialiased borders (`1.4 / zoom` and `0.9 / zoom`), lat/lon graticules, combat arrows/pulses, and seamless horizontal Pacific wrapping.
+  - Added screen-space `_VectorPlanTextOverlay` for razor-sharp troop badges, capital city markers, and zoom-revealed granular subnational region names.
+  - Added seamless zoom-in transition from the 3D Globe into 2D Vector Plan Mode (and zoom-out back to 3D centered on the same coordinates), plus a dedicated `📐 2D Plan` / `3D Globe` slot button in `BottomHUD`, `[M]` keyboard shortcut, and 2D-aware tactical minimap tracking.
+- **Subnational Region Consolidation Tool** ([consolidate_subdivisions.gd](file:///E:/Projects/idk-demo/new-game-project/tools/consolidate_subdivisions.gd), [world_regions_subnational.json](file:///E:/Projects/idk-demo/new-game-project/assets/world_regions_subnational.json)):
+  - Built an offline `Geometry2D` Clipper polygon-union consolidation pipeline merging tiny adjacent subdivisions (`true_area < 1.8` deg²) and grouping nearby micro-islands within each parent country, dissolving internal seam borders and consolidating `2,515` raw regions into `1,386` balanced, readable regions (e.g. `ROU: 41 → 7`, `GBR: 79 → 22`, `TUR: 78 → 25`, `JPN: 42 → 10`, `BGR: 27 → 3`, `SRB: 26 → 3`).
+
+### Fixed
+- **2D Vector Plan Borders Z-Order & 3D Scene Pausing** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd)):
+  - Moved 2D vector borders, subnational borders, hover/selection highlights, and combat arrows onto dedicated child `Node2D` layers (`z_index = 2..4`) above `_mesh_root` (`z_index = 1`) so country fills no longer cover borders.
+  - Decoupled static border drawing from camera panning (static borders now redraw only on zoom changes ≥ 5% or `Borders` toggle, keeping panning GPU-cached).
+  - Completely disabled 3D globe processing/lighting (`globe_mesh`, `DirectionalLight3D`, `_update_v05_visuals()`, `_update_labels_and_dirty()`) and the 8K/4K `MapViewport` / `OverlayViewport` SubViewports while in 2D Vector Plan Mode, syncing state back on exit.
+
 ## [2.0.0-alpha.21] - 2026-12-05
 
 ### Added
@@ -42,6 +84,22 @@ All notable changes to the **Strategic World Conquest** project will be document
 ## [2.0.0-alpha.19] - 2026-12-05
 
 ### Changed
+- **Godot-Standard Batched GPU Map & Overlay Architecture** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd)):
+  - Replaced 1,642 per-polygon fill calls and 1,642 antialiased `draw_polyline()` calls (`~7,538` draw calls / `155 ms` on capture frames) with two batched `MeshInstance2D` `ArrayMesh` layers (`CountryFillsMesh` and `CountryBordersMesh`) driven by a `512×2` `ImageTexture` palette shader (`_palette_tex`). Normal captures and Fog of War updates now update 201 pixels in `< 0.2 ms` CPU time and render in a handful of batched draw calls (`~286` total scene draw calls, `~17 ms` VSync frame).
+  - Batched all 3,238 subnational border loops into a single `ArrayMesh` (`SubdivisionBordersMesh`) when `Region Borders` is enabled.
+  - Pre-built per-country border ribbon caches (`_country_border_ribbons`) and used `RenderingServer.canvas_item_add_triangle_array()` in `Highlight2D` instead of per-frame CPU `draw_polyline(..., antialiased=true)` calls, cutting multi-op colonization animation draw calls from `~992` down to `~256–276`.
+  - Removed morphological `offset_polygon(+2 / -2)` bloat from `merge_polygon_list()` and eliminated redundant geo round-trips in `split_country_state()`, reducing partial conquest split/merge time on large countries like Russia (`RUS`) from `~1,260 ms` down to `< 150 ms`.
+- **General Game Engine & Best-Practice Optimizations** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [tooltip_bubble.gd](file:///E:/Projects/idk-demo/new-game-project/ui/tooltip_bubble.gd), [pentagon_badge.gd](file:///E:/Projects/idk-demo/new-game-project/ui/pentagon_badge.gd), [game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd), [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd), [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd)):
+  - Lazy-scaled the 2,515 subnational regions (`_ensure_subnational_scaled()`) only when Region Borders are toggled on, avoiding ~3,238 polygon simplifications/triangulations at startup, and scoped `get_subnational_region_at_pixel()` to the hovered parent country (`subnational_by_parent`).
+  - Pooled the faction leaderboard rows in `hud.gd` (eliminating `queue_free()` / `Label.new()` churn on every conquest/tick) and disabled `hud._process()` when the minimap is hidden.
+  - Cached `_bubble_style` in `TooltipBubble` instead of allocating a `StyleBoxFlat` on every `_draw()`, and disabled `PentagonBadge._process()` when not transitioning hover scale.
+  - Cached `faction_province_counts` and `faction_troop_counts` in `GameState` for $O(1)$ `get_mobilize_cost()`, replaced `Array.pop_front()` in BFS loops with an index cursor, replaced `sort_custom` with a linear $O(N)$ max-score scan in `ai_decision_rule.gd`, removed redundant `update_faction_incomes()` on conquest in `main.gd`, and disabled shadow casting on `AtmosphereGlow` and `Starfield`.
+- **Eliminate Capture/Combat Stutters & Freezes** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [sound_manager.gd](file:///E:/Projects/idk-demo/new-game-project/utils/sound_manager.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [operations_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/operations_rule.gd)):
+  - Pre-triangulated all country polygons once at startup (`country_polygons_triangles`) and rendered them via `RenderingServer.canvas_item_add_triangle_array()` in `Map2D._draw()`, `AttackRenderer`, and `Highlight2D`, eliminating ~214–420 ms of per-conquest CPU ear-clipping triangulation.
+  - Merged Fog-of-War darkening into the primary country fill/border pass in `Map2D._draw()`, cutting polygon/polyline draw calls in half on map redraws.
+  - Added bounding-box overlap filtering to `merge_polygon_list()` so isolated islands bypass Clipper `offset_polygon`/`merge_polygons` boolean operations during partial conquests and re-merges, and replaced `find_child("Map2D", ...)` in `operations_rule.gd` with direct scene reference lookup.
+  - Added `AudioStreamWAV` caching, pre-generation at startup, and a pooled `AudioStreamPlayer` array with throttling in `SoundManager`, eliminating per-capture/attack GDScript PCM synthesis loops.
+  - Added a 20-slot `Label3D` pool for `spawn_floating_text()` with startup glyph/emoji pre-warming (`🛡️`, `🏆`, `"Conquered!"`, digits) and coalesced `hud.update_leaderboard()` calls across simultaneous operations in `process_game_loop()`.
 - **Split Static Map & Dynamic Overlay Viewports** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [map_2d.tscn](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.tscn), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd)):
   - Moved `AttackRenderer_0..3` and `Highlight2D` out of the 8192×4096 4x MSAA `MapViewport` into a dedicated lightweight 4096×2048 transparent `OverlayViewport` (`msaa_2d = MSAA_DISABLED`), composited over the static base map inside `globe_shader`.
   - Kept `MapViewport` strictly on `SubViewport.UPDATE_ONCE` so the 3,300+ static country, FOW, subdivision, and capital draw calls are never re-rasterized during combat animations, flashes, hovers, or camera movement.

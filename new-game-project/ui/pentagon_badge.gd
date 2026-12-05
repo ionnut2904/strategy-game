@@ -23,6 +23,7 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
+	set_process(false) # Only process during hover scale transition
 
 func set_country(code: String) -> void:
 	if country_code == code:
@@ -58,6 +59,11 @@ func _process(delta: float) -> void:
 		current_scale = lerp(current_scale, target_scale, 15.0 * delta)
 		queue_redraw()
 		_update_tooltip_position()
+	else:
+		current_scale = target_scale
+		queue_redraw()
+		_update_tooltip_position()
+		set_process(false)
 
 func _draw() -> void:
 	var center := size / 2.0
@@ -112,6 +118,7 @@ func _draw() -> void:
 
 func _on_mouse_entered() -> void:
 	is_hovered = true
+	set_process(true)
 	var sm := get_node_or_null("/root/SoundManager")
 	if sm and sm.has_method("play_click_sound"):
 		sm.play_click_sound()
@@ -123,6 +130,7 @@ func _on_mouse_entered() -> void:
 
 func _on_mouse_exited() -> void:
 	is_hovered = false
+	set_process(true)
 	# Only hide tooltip if no country is currently selected
 	if tooltip and country_code == "":
 		tooltip.hide()

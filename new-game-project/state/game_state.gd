@@ -48,6 +48,8 @@ var faction_incomes = {
 	"ai_yellow": {"money": 0.0, "coal": 0.0, "iron": 0.0, "oil": 0.0},
 	"neutral": {"money": 0.0, "coal": 0.0, "iron": 0.0, "oil": 0.0}
 }
+var faction_province_counts: Dictionary = {}
+var faction_troop_counts: Dictionary = {}
 
 # Game phase: "menu", "starting_selection", "playing", "game_over"
 var current_phase = "menu"
@@ -318,6 +320,9 @@ func update_faction_incomes():
 	for f in faction_incomes.keys():
 		for res in faction_incomes[f].keys():
 			faction_incomes[f][res] = snapped(faction_incomes[f][res], 0.1)
+			
+	faction_province_counts = owned_provinces
+	faction_troop_counts = faction_troops
 
 func clear_game_state():
 	# 1. Reset stockpiles to initial starting levels

@@ -171,8 +171,10 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 				
 			# Check if there are child split countries to merge back
 			var main_loop = Engine.get_main_loop()
-			if main_loop:
-				var map_2d = main_loop.root.find_child("Map2D", true, false)
+			if main_loop and main_loop.current_scene:
+				var map_2d = main_loop.current_scene.get("map_2d")
+				if not map_2d:
+					map_2d = main_loop.root.find_child("Map2D", true, false)
 				if map_2d and map_2d.has_method("merge_back_split_countries"):
 					map_2d.merge_back_split_countries(target_code, op["attacker_faction"])
 					
@@ -191,8 +193,10 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 				
 			if ratio >= 0.05 and first_src_code != "":
 				var main_loop = Engine.get_main_loop()
-				if main_loop:
-					var map_2d = main_loop.root.find_child("Map2D", true, false)
+				if main_loop and main_loop.current_scene:
+					var map_2d = main_loop.current_scene.get("map_2d")
+					if not map_2d:
+						map_2d = main_loop.root.find_child("Map2D", true, false)
 					if map_2d and map_2d.has_method("split_country_state"):
 						map_2d.split_country_state(target_code, first_src_code, ratio, op["attacker_faction"])
 						

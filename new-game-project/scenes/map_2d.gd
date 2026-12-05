@@ -15,7 +15,12 @@ var show_subdivisions: bool = false:
 	set(val):
 		if show_subdivisions != val:
 			show_subdivisions = val
+			if show_subdivisions:
+				_ensure_subnational_scaled()
+			if _subdivision_mesh_instance:
+				_subdivision_mesh_instance.visible = show_subdivisions
 			trigger_redraw()
+			queue_highlight_redraw()
 
 var show_all_capitals: bool = false:
 	set(val):
@@ -36,6 +41,8 @@ var country_polygons_scaled = {}
 var country_polygons_bounds = {}
 # Cache closed outline loops to avoid heap allocations in _draw
 var country_polygons_closed = {}
+# Cache pre-triangulated index arrays so _draw() / overlays never re-run CPU ear-clipping
+var country_polygons_triangles = {}
 
 # --- Performance: per-frame state caches (avoid redundant recomputation) ---
 # code -> bool: is the country under an active attack?
@@ -45,11 +52,11 @@ var _visible_cache = {}
 # Precomputed unit-sphere local position per country (avoids per-call sin/cos)
 var _local_pos_cache = {}
 
-# Caches for subnational regions
 var subnational_polygons_scaled = {}
 var subnational_polygons_bounds = {}
 var subnational_polygons_closed = {}
 var subnational_by_parent = {}
+var _subnational_scaled_ready: bool = false
 
 var highlight_node: Node2D
 var _last_query_pixel: Vector2 = Vector2(-9999, -9999)
@@ -66,6 +73,7 @@ var _last_under_attack_countries = []
 var attack_renderers: Array[Node2D] = []
 var attack_renderer_targets: Array = ["", "", "", ""]
 var attack_renderer_polygons: Array = [[], [], [], []]
+var attack_renderer_triangles: Array = [[], [], [], []]
 var _viewport: SubViewport = null
 var overlay_viewport: SubViewport = null
 var overlay_root: Node2D = null
@@ -75,6 +83,21 @@ var _last_drawn_renderer_poly_counts: Array = [0, 0, 0, 0]
 var _overlay_dirty: bool = false
 var _had_visible_overlays: bool = false
 var _cached_game_rules: Node = null
+
+# --- Batched GPU Map Rendering (Godot 4 standard: 1 fill mesh + 1 border mesh + 512x2 palette texture) ---
+const PALETTE_SIZE: int = 512
+var _palette_image: Image = null
+var _palette_tex: ImageTexture = null
+var _country_palette_ids: Dictionary = {} # code -> int index (0..511)
+var _next_palette_id: int = 0
+var _free_palette_ids: Array[int] = []
+var _country_border_ribbons: Dictionary = {} # code -> { verts, uvs_y, indices }
+var _fallback_fill_codes: Array[String] = []
+var _fill_mesh_instance: MeshInstance2D = null
+var _border_mesh_instance: MeshInstance2D = null
+var _subdivision_mesh_instance: MeshInstance2D = null
+var _map_labels_layer: Node2D = null
+var _static_meshes_dirty: bool = true
 
 func _ready():
 	_cached_game_rules = get_node_or_null("/root/GameRules")
@@ -86,6 +109,71 @@ func _ready():
 		_viewport.msaa_2d = Viewport.MSAA_4X
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		
+	# Initialize batched static map layers inside MapViewport (Ocean on Map2D -> Fills -> Borders -> Subdivisions -> Capitals/2D Labels)
+	_palette_image = Image.create(PALETTE_SIZE, 2, false, Image.FORMAT_RGBA8)
+	_palette_tex = ImageTexture.create_from_image(_palette_image)
+
+	var fill_shader = Shader.new()
+	fill_shader.code = """shader_type canvas_item;
+uniform sampler2D palette_tex : filter_nearest;
+void fragment() {
+	COLOR = texture(palette_tex, UV);
+}
+"""
+	var fill_mat = ShaderMaterial.new()
+	fill_mat.shader = fill_shader
+	fill_mat.set_shader_parameter("palette_tex", _palette_tex)
+
+	_fill_mesh_instance = MeshInstance2D.new()
+	_fill_mesh_instance.name = "CountryFillsMesh"
+	_fill_mesh_instance.z_index = 0
+	_fill_mesh_instance.material = fill_mat
+	add_child(_fill_mesh_instance)
+
+	var border_shader = Shader.new()
+	border_shader.code = """shader_type canvas_item;
+uniform sampler2D palette_tex : filter_nearest;
+void fragment() {
+	vec4 col = texture(palette_tex, vec2(UV.x, 0.75));
+	float edge = 1.0 - abs(UV.y * 2.0 - 1.0);
+	float aa = smoothstep(0.0, 0.35, edge);
+	COLOR = vec4(col.rgb, col.a * aa);
+}
+"""
+	var border_mat = ShaderMaterial.new()
+	border_mat.shader = border_shader
+	border_mat.set_shader_parameter("palette_tex", _palette_tex)
+
+	_border_mesh_instance = MeshInstance2D.new()
+	_border_mesh_instance.name = "CountryBordersMesh"
+	_border_mesh_instance.z_index = 1
+	_border_mesh_instance.material = border_mat
+	add_child(_border_mesh_instance)
+
+	var sub_shader = Shader.new()
+	sub_shader.code = """shader_type canvas_item;
+uniform vec4 line_color = vec4(0.25, 0.25, 0.25, 0.55);
+void fragment() {
+	float edge = 1.0 - abs(UV.y * 2.0 - 1.0);
+	float aa = smoothstep(0.0, 0.35, edge);
+	COLOR = vec4(line_color.rgb, line_color.a * aa);
+}
+"""
+	var sub_mat = ShaderMaterial.new()
+	sub_mat.shader = sub_shader
+	_subdivision_mesh_instance = MeshInstance2D.new()
+	_subdivision_mesh_instance.name = "SubdivisionBordersMesh"
+	_subdivision_mesh_instance.z_index = 2
+	_subdivision_mesh_instance.material = sub_mat
+	_subdivision_mesh_instance.visible = show_subdivisions
+	add_child(_subdivision_mesh_instance)
+
+	_map_labels_layer = Node2D.new()
+	_map_labels_layer.name = "MapLabels2D"
+	_map_labels_layer.z_index = 3
+	_map_labels_layer.draw.connect(_draw_map_labels_layer)
+	add_child(_map_labels_layer)
+
 	# Create separate lightweight SubViewport for dynamic overlays (combat sweeps, highlights, arrows)
 	overlay_viewport = SubViewport.new()
 	overlay_viewport.name = "OverlayViewport"
@@ -159,22 +247,41 @@ func get_overlay_texture() -> Texture2D:
 	return null
 
 func trigger_redraw():
+	var main_node = get_parent().get_parent() if get_parent() else null
+	if main_node and "vector_map_2d" in main_node and main_node.vector_map_2d:
+		main_node.vector_map_2d.mark_state_dirty()
+		if main_node.vector_map_2d.is_active:
+			return
+	if _static_meshes_dirty:
+		_rebuild_static_map_meshes()
+	_update_palette_colors()
 	super.queue_redraw()
+	if _map_labels_layer:
+		_map_labels_layer.queue_redraw()
 	if _viewport:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func queue_highlight_redraw():
+	var main_node = get_parent().get_parent() if get_parent() else null
+	if main_node and "vector_map_2d" in main_node and main_node.vector_map_2d:
+		main_node.vector_map_2d.mark_highlights_dirty()
+		if main_node.vector_map_2d.is_active:
+			return
 	if highlight_node:
 		highlight_node.queue_redraw()
 	if overlay_viewport:
 		overlay_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	
+
 func flash_country(code: String, color: Color, duration: float = 0.5):
 	active_flashes[code] = {
 		"timer": duration,
 		"max_duration": duration,
 		"color": color
 	}
+	var main_node = get_parent().get_parent() if get_parent() else null
+	if main_node and "vector_map_2d" in main_node and main_node.vector_map_2d and main_node.vector_map_2d.is_active:
+		main_node.vector_map_2d.mark_highlights_dirty()
+		return
 	_overlay_dirty = true
 	set_process(true)
 	queue_highlight_redraw()
@@ -238,14 +345,29 @@ func get_pixel_direction(src_code: String, tgt_code: String) -> Vector2:
 		return Vector2.RIGHT
 	return dir
 
+func _draw_cached_polygon(canvas_item: RID, poly: PackedVector2Array, tris: PackedInt32Array, color: Color, fallback_node: CanvasItem = null) -> void:
+	if not tris.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(canvas_item, tris, poly, PackedColorArray([color]))
+	elif fallback_node:
+		fallback_node.draw_polygon(poly, [color])
+
 func _draw_attack_renderer(index: int):
 	var code = attack_renderer_targets[index]
 	if code == "":
 		return
 	var r = attack_renderers[index]
+	var ci = r.get_canvas_item()
 	var polys = attack_renderer_polygons[index]
-	for poly in polys:
-		if poly.size() >= 3:
+	var tris_list = attack_renderer_triangles[index]
+	var white_cols = PackedColorArray([Color.WHITE])
+	for i in range(polys.size()):
+		var poly = polys[i]
+		if poly.size() < 3:
+			continue
+		var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+		if not tris.is_empty():
+			RenderingServer.canvas_item_add_triangle_array(ci, tris, poly, white_cols)
+		else:
 			r.draw_polygon(poly, [Color.WHITE])
 
 func _process(delta):
@@ -287,26 +409,38 @@ func _process(delta):
 				var r = attack_renderers[idx]
 				attack_renderer_targets[idx] = tgt_code
 				
-				# Retrieve or calculate combined polys
+				# Retrieve or calculate combined polys + cached triangles
 				var attacker_faction = op["attacker_faction"]
 				var combined_polys = []
+				var combined_tris = []
 				if op.has("_cached_combined_polys"):
 					combined_polys = op["_cached_combined_polys"]
+					combined_tris = op.get("_cached_combined_tris", [])
 				else:
 					var temp_polys = []
+					var temp_tris = []
 					if country_polygons_scaled.has(tgt_code):
-						for poly in country_polygons_scaled[tgt_code]:
-							temp_polys.append(poly)
+						var tgt_polys = country_polygons_scaled[tgt_code]
+						var tgt_tris = country_polygons_triangles.get(tgt_code, [])
+						for pi in range(tgt_polys.size()):
+							temp_polys.append(tgt_polys[pi])
+							temp_tris.append(tgt_tris[pi] if pi < tgt_tris.size() else PackedInt32Array())
 					for other_code in country_polygons_scaled.keys():
 						if other_code.begins_with(tgt_code + "_"):
 							var c_data = GameState.countries.get(other_code)
 							if c_data and c_data["owner"] == attacker_faction:
-								for poly in country_polygons_scaled[other_code]:
-									temp_polys.append(poly)
+								var o_polys = country_polygons_scaled[other_code]
+								var o_tris = country_polygons_triangles.get(other_code, [])
+								for pi in range(o_polys.size()):
+									temp_polys.append(o_polys[pi])
+									temp_tris.append(o_tris[pi] if pi < o_tris.size() else PackedInt32Array())
 					combined_polys = temp_polys
+					combined_tris = temp_tris
 					op["_cached_combined_polys"] = combined_polys
+					op["_cached_combined_tris"] = combined_tris
 					
 				attack_renderer_polygons[idx] = combined_polys
+				attack_renderer_triangles[idx] = combined_tris
 				
 				# Update uniforms
 				var ratio = clamp(op["progress"] / op["duration"], 0.0, 1.0) * op.get("max_ratio", 1.0)
@@ -606,10 +740,12 @@ func scale_polygons():
 	country_polygons_scaled.clear()
 	country_polygons_bounds.clear()
 	country_polygons_closed.clear()
+	country_polygons_triangles.clear()
 	for code in GameState.countries.keys():
 		var scaled_polys = []
 		var scaled_bounds = []
 		var closed_polys = []
+		var tri_polys = []
 		for poly in GameState.countries[code]["polygons"]:
 			var split_polys = split_polygon_at_meridian(poly, code)
 			for sub_poly in split_polys:
@@ -625,10 +761,13 @@ func scale_polygons():
 					scaled_poly.append(to_pixel(pt))
 					
 				scaled_poly = clean_pixel_polygon(scaled_poly)
+				var triangles = PackedInt32Array()
 				if scaled_poly.size() >= 3:
 					var simplified = simplify_polyline(scaled_poly, 0.15)
-					if not Geometry2D.triangulate_polygon(simplified).is_empty():
+					var simp_tris = Geometry2D.triangulate_polygon(simplified)
+					if not simp_tris.is_empty():
 						scaled_poly = simplified
+						triangles = simp_tris
 				if scaled_poly.size() < 3:
 					continue
 					
@@ -646,14 +785,16 @@ func scale_polygons():
 				if bounds_size.x < 0.5 or bounds_size.y < 0.5:
 					continue
 				
-				# Verify triangulation viability in pixel space
-				var triangles = Geometry2D.triangulate_polygon(scaled_poly)
+				# Verify triangulation viability in pixel space (reuse simp_tris if already computed)
+				if triangles.is_empty():
+					triangles = Geometry2D.triangulate_polygon(scaled_poly)
 				if triangles.is_empty():
 					# Try adding a tiny offset to clean self-intersections or colinear segments
 					var offset_polys = Geometry2D.offset_polygon(scaled_poly, 0.1)
 					if not offset_polys.is_empty():
 						for opoly in offset_polys:
 							scaled_polys.append(opoly)
+							tri_polys.append(Geometry2D.triangulate_polygon(opoly))
 							# Create closed loop for the offset poly
 							var closed_opoly = PackedVector2Array(opoly)
 							closed_opoly.append(opoly[0])
@@ -670,6 +811,7 @@ func scale_polygons():
 					else:
 						print("TRIANGULATION_FAILED: ", code, " size: ", scaled_poly.size())
 						scaled_polys.append(scaled_poly)
+						tri_polys.append(PackedInt32Array())
 						# Create closed loop
 						var closed_loop = PackedVector2Array(scaled_poly)
 						closed_loop.append(scaled_poly[0])
@@ -677,6 +819,7 @@ func scale_polygons():
 						scaled_bounds.append(Rect2(min_pt, max_pt - min_pt))
 				else:
 					scaled_polys.append(scaled_poly)
+					tri_polys.append(triangles)
 					# Create closed loop
 					var closed_loop = PackedVector2Array(scaled_poly)
 					closed_loop.append(scaled_poly[0])
@@ -685,6 +828,8 @@ func scale_polygons():
 		country_polygons_scaled[code] = scaled_polys
 		country_polygons_bounds[code] = scaled_bounds
 		country_polygons_closed[code] = closed_polys
+		country_polygons_triangles[code] = tri_polys
+		_build_country_ribbon_cache(code)
 		# Precompute unit-sphere local position for visibility checks (avoids per-call sin/cos)
 		var lat_rad = deg_to_rad(GameState.countries[code]["center_2d"].y)
 		var lon_rad = deg_to_rad(GameState.countries[code]["center_2d"].x)
@@ -694,7 +839,177 @@ func scale_polygons():
 			-cos(lon_rad) * cos(lat_rad)
 		)
 
-	# Scale subnational regions
+	_static_meshes_dirty = true
+	# Pre-populate subnational_by_parent index lazily on demand; avoid triangulating 2,515 regions at startup when Borders is off
+	_subnational_scaled_ready = false
+	subnational_polygons_scaled.clear()
+	subnational_polygons_bounds.clear()
+	subnational_polygons_closed.clear()
+	subnational_by_parent.clear()
+	if _subdivision_mesh_instance:
+		_subdivision_mesh_instance.mesh = null
+	if show_subdivisions:
+		_ensure_subnational_scaled()
+	trigger_redraw()
+
+func _build_polyline_ribbon_into(closed_poly: PackedVector2Array, half_width: float, out_verts: PackedVector2Array, out_uvs: PackedVector2Array, out_indices: PackedInt32Array, uv_x: float) -> void:
+	if closed_poly.size() < 2:
+		return
+	var cap: float = 0.25 * half_width
+	var base_v: int = out_verts.size()
+	for i in range(closed_poly.size() - 1):
+		var p0: Vector2 = closed_poly[i]
+		var p1: Vector2 = closed_poly[i + 1]
+		var seg: Vector2 = p1 - p0
+		var len_sq: float = seg.length_squared()
+		if len_sq < 0.0001:
+			continue
+		var dir_norm: Vector2 = seg / sqrt(len_sq)
+		var p0e: Vector2 = p0 - dir_norm * cap
+		var p1e: Vector2 = p1 + dir_norm * cap
+		var perp: Vector2 = Vector2(-dir_norm.y, dir_norm.x) * half_width
+		out_verts.append(p0e - perp)
+		out_verts.append(p0e + perp)
+		out_verts.append(p1e + perp)
+		out_verts.append(p1e - perp)
+		out_uvs.append(Vector2(uv_x, 0.0))
+		out_uvs.append(Vector2(uv_x, 1.0))
+		out_uvs.append(Vector2(uv_x, 1.0))
+		out_uvs.append(Vector2(uv_x, 0.0))
+		out_indices.append(base_v)
+		out_indices.append(base_v + 1)
+		out_indices.append(base_v + 2)
+		out_indices.append(base_v)
+		out_indices.append(base_v + 2)
+		out_indices.append(base_v + 3)
+		base_v += 4
+
+func _get_or_alloc_palette_id(code: String) -> int:
+	if _country_palette_ids.has(code):
+		return _country_palette_ids[code]
+	var id: int = 0
+	if not _free_palette_ids.is_empty():
+		id = _free_palette_ids.pop_back()
+	else:
+		id = min(_next_palette_id, PALETTE_SIZE - 1)
+		_next_palette_id += 1
+	_country_palette_ids[code] = id
+	return id
+
+func _build_country_ribbon_cache(code: String) -> void:
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var closed_polys = country_polygons_closed.get(code, [])
+	var hw: float = 1.6 * LINE_SCALE
+	for closed_poly in closed_polys:
+		_build_polyline_ribbon_into(closed_poly, hw, verts, uvs, indices, 0.0)
+	_country_border_ribbons[code] = {
+		"verts": verts,
+		"indices": indices
+	}
+
+func _rebuild_static_map_meshes() -> void:
+	_static_meshes_dirty = false
+	_fallback_fill_codes.clear()
+	if not _fill_mesh_instance or not _border_mesh_instance:
+		return
+
+	var fill_verts := PackedVector2Array()
+	var fill_uvs := PackedVector2Array()
+	var fill_indices := PackedInt32Array()
+
+	var border_verts := PackedVector2Array()
+	var border_uvs := PackedVector2Array()
+	var border_indices := PackedInt32Array()
+	var border_hw: float = 0.95 * LINE_SCALE
+
+	for code in country_polygons_scaled.keys():
+		var pid: int = _get_or_alloc_palette_id(code)
+		var uv_x: float = (float(pid) + 0.5) / float(PALETTE_SIZE)
+		var fill_uv := Vector2(uv_x, 0.25)
+
+		var polys = country_polygons_scaled[code]
+		var tris_list = country_polygons_triangles.get(code, [])
+		var has_fallback := false
+		for i in range(polys.size()):
+			var poly: PackedVector2Array = polys[i]
+			if poly.size() < 3:
+				continue
+			var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+			if tris.is_empty():
+				has_fallback = true
+				continue
+			var base_v: int = fill_verts.size()
+			fill_verts.append_array(poly)
+			for _k in range(poly.size()):
+				fill_uvs.append(fill_uv)
+			for idx in tris:
+				fill_indices.append(base_v + idx)
+		if has_fallback:
+			_fallback_fill_codes.append(code)
+
+		for closed_poly in country_polygons_closed.get(code, []):
+			_build_polyline_ribbon_into(closed_poly, border_hw, border_verts, border_uvs, border_indices, uv_x)
+
+	var fill_mesh := ArrayMesh.new()
+	if not fill_indices.is_empty():
+		var f_arrays := []
+		f_arrays.resize(Mesh.ARRAY_MAX)
+		f_arrays[Mesh.ARRAY_VERTEX] = fill_verts
+		f_arrays[Mesh.ARRAY_TEX_UV] = fill_uvs
+		f_arrays[Mesh.ARRAY_INDEX] = fill_indices
+		fill_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, f_arrays)
+	_fill_mesh_instance.mesh = fill_mesh
+
+	var border_mesh := ArrayMesh.new()
+	if not border_indices.is_empty():
+		var b_arrays := []
+		b_arrays.resize(Mesh.ARRAY_MAX)
+		b_arrays[Mesh.ARRAY_VERTEX] = border_verts
+		b_arrays[Mesh.ARRAY_TEX_UV] = border_uvs
+		b_arrays[Mesh.ARRAY_INDEX] = border_indices
+		border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b_arrays)
+	_border_mesh_instance.mesh = border_mesh
+
+func _update_palette_colors() -> void:
+	if not _palette_image or not _palette_tex:
+		return
+	var use_fow := false
+	var visible_dict := {}
+	if GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move":
+		var game_rules = _cached_game_rules
+		if not game_rules:
+			game_rules = get_node_or_null("/root/GameRules")
+			_cached_game_rules = game_rules
+		if game_rules and game_rules.has_method("get_visible_countries"):
+			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
+			use_fow = true
+
+	var fog_tint := Color(0.05, 0.07, 0.12)
+	var normal_border := Color(0.08, 0.08, 0.08, 0.75)
+	var fog_border := Color(0.03, 0.04, 0.06, 0.86)
+
+	for code in _country_palette_ids.keys():
+		if not GameState.countries.has(code):
+			continue
+		var pid: int = _country_palette_ids[code]
+		var c_data = GameState.countries[code]
+		var faction_id = c_data["owner"]
+		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+		var base_color: Color = faction["color"]
+		var is_revealed := (not use_fow) or visible_dict.has(code)
+		if not is_revealed:
+			base_color = base_color.lerp(fog_tint, 0.62)
+		_palette_image.set_pixel(pid, 0, base_color)
+		_palette_image.set_pixel(pid, 1, normal_border if is_revealed else fog_border)
+
+	_palette_tex.update(_palette_image)
+
+func _ensure_subnational_scaled() -> void:
+	if _subnational_scaled_ready:
+		return
+	_subnational_scaled_ready = true
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
 	subnational_polygons_closed.clear()
@@ -717,7 +1032,7 @@ func scale_polygons():
 				scaled_poly = clean_pixel_polygon(scaled_poly)
 				if scaled_poly.size() >= 3:
 					var simplified = simplify_polyline(scaled_poly, 0.15)
-					if simplified.size() >= 3 and not Geometry2D.triangulate_polygon(simplified).is_empty():
+					if simplified.size() >= 3:
 						scaled_poly = simplified
 				if scaled_poly.size() < 3:
 					continue
@@ -744,7 +1059,26 @@ func scale_polygons():
 			if not subnational_by_parent.has(parent_code):
 				subnational_by_parent[parent_code] = []
 			subnational_by_parent[parent_code].append(code)
-	trigger_redraw()
+
+	# Batch all 3,238 subnational border loops into a single ArrayMesh draw call
+	if _subdivision_mesh_instance:
+		var s_verts := PackedVector2Array()
+		var s_uvs := PackedVector2Array()
+		var s_indices := PackedInt32Array()
+		var s_hw: float = 0.65 * LINE_SCALE
+		for s_code in subnational_polygons_closed.keys():
+			for closed_poly in subnational_polygons_closed[s_code]:
+				_build_polyline_ribbon_into(closed_poly, s_hw, s_verts, s_uvs, s_indices, 0.5)
+		var s_mesh := ArrayMesh.new()
+		if not s_indices.is_empty():
+			var s_arrays := []
+			s_arrays.resize(Mesh.ARRAY_MAX)
+			s_arrays[Mesh.ARRAY_VERTEX] = s_verts
+			s_arrays[Mesh.ARRAY_TEX_UV] = s_uvs
+			s_arrays[Mesh.ARRAY_INDEX] = s_indices
+			s_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s_arrays)
+		_subdivision_mesh_instance.mesh = s_mesh
+		_subdivision_mesh_instance.visible = show_subdivisions
 
 # Converts geographic lon/lat coords to texture pixel coordinates.
 # Data range: lon x ∈ [-180, 180], lat y ∈ [-90, 90] (Y increases northward).
@@ -796,8 +1130,38 @@ func get_subnational_region_at_pixel(pixel_pos: Vector2) -> String:
 	if pixel_pos.distance_to(_last_sub_query_pixel) < 2.0:
 		return _last_sub_query_result
 		
+	_ensure_subnational_scaled()
 	_last_sub_query_pixel = pixel_pos
+	
+	# 1. Fast path: re-check last hovered subnational region
+	if _last_sub_query_result != "" and subnational_polygons_scaled.has(_last_sub_query_result):
+		var c_bounds = subnational_polygons_bounds.get(_last_sub_query_result, [])
+		var c_polys = subnational_polygons_scaled[_last_sub_query_result]
+		for i in range(c_polys.size()):
+			if i < c_bounds.size() and not c_bounds[i].has_point(pixel_pos):
+				continue
+			if Geometry2D.is_point_in_polygon(pixel_pos, c_polys[i]):
+				return _last_sub_query_result
+	
+	# 2. Parent-country scoped search (10-50 regions instead of all 2,515)
+	if hovered_country_id != "":
+		var parent_base = hovered_country_id.split("_")[0]
+		for code in subnational_by_parent.get(parent_base, []):
+			if code == _last_sub_query_result:
+				continue
+			var bounds_list = subnational_polygons_bounds.get(code, [])
+			var polys = subnational_polygons_scaled[code]
+			for i in range(polys.size()):
+				if i < bounds_list.size() and not bounds_list[i].has_point(pixel_pos):
+					continue
+				if Geometry2D.is_point_in_polygon(pixel_pos, polys[i]):
+					_last_sub_query_result = code
+					return code
+					
+	# 3. Global fallback (only if outside hovered country bounds)
 	for code in subnational_polygons_scaled.keys():
+		if code == _last_sub_query_result:
+			continue
 		var bounds_list = subnational_polygons_bounds.get(code, [])
 		var polys = subnational_polygons_scaled[code]
 		for i in range(polys.size()):
@@ -904,55 +1268,78 @@ func _load_and_process_capital_icon():
 			print("Loaded capital_icon resource from JPG fallback.")
 
 
+func _calc_poly_bounds(poly: PackedVector2Array) -> Rect2:
+	var min_pt = poly[0]
+	var max_pt = poly[0]
+	for pt in poly:
+		if pt.x < min_pt.x: min_pt.x = pt.x
+		elif pt.x > max_pt.x: max_pt.x = pt.x
+		if pt.y < min_pt.y: min_pt.y = pt.y
+		elif pt.y > max_pt.y: max_pt.y = pt.y
+	return Rect2(min_pt, max_pt - min_pt)
+
 func merge_polygon_list(polys: Array) -> Array:
 	if polys.is_empty():
 		return []
+	if polys.size() == 1:
+		return polys
 		
-	# 1. Inflate all polygons slightly to bridge simplification gaps
-	var inflated_polys = []
+	# Compute bounding boxes so isolated islands never run Clipper boolean ops
+	var raw_polys = []
+	var raw_bounds = []
 	for poly in polys:
-		if poly.size() < 3:
-			continue
-		var grown = Geometry2D.offset_polygon(poly, 2.0)
-		for g in grown:
-			if g.size() >= 3:
-				inflated_polys.append(g)
-				
-	if inflated_polys.is_empty():
-		return []
-		
-	# 2. Merge overlapping polygons
-	var merged = []
-	for poly in inflated_polys:
-		if merged.is_empty():
-			merged.append(poly)
-			continue
+		if poly.size() >= 3:
+			raw_polys.append(poly)
+			raw_bounds.append(_calc_poly_bounds(poly).grow(0.5))
 			
-		var current = poly
+	if raw_polys.size() <= 1:
+		return raw_polys
+		
+	var isolated = []
+	var candidates = []
+	var candidate_bounds = []
+	for i in range(raw_polys.size()):
+		var overlaps = false
+		var bi: Rect2 = raw_bounds[i]
+		for j in range(raw_polys.size()):
+			if i != j and bi.intersects(raw_bounds[j]):
+				overlaps = true
+				break
+		if overlaps:
+			candidates.append(raw_polys[i])
+			candidate_bounds.append(bi)
+		else:
+			isolated.append(raw_polys[i])
+			
+	if candidates.is_empty():
+		return isolated
+		
+	# Direct Geometry2D.merge_polygons on intersecting polygons without morphological offset_polygon bloat
+	var merged = []
+	var merged_bounds = []
+	for p_idx in range(candidates.size()):
+		var current = candidates[p_idx]
+		var current_rect: Rect2 = candidate_bounds[p_idx]
 		var i = 0
 		while i < merged.size():
-			var m_poly = merged[i]
-			var res = Geometry2D.merge_polygons(m_poly, current)
-			if res.size() == 1:
-				current = res[0]
-				merged.remove_at(i)
-				i = 0
-			else:
-				i += 1
+			if current_rect.intersects(merged_bounds[i]):
+				var res = Geometry2D.merge_polygons(merged[i], current)
+				if res.size() == 1:
+					current = res[0]
+					current_rect = _calc_poly_bounds(current).grow(0.5)
+					merged.remove_at(i)
+					merged_bounds.remove_at(i)
+					i = 0
+					continue
+			i += 1
 		merged.append(current)
+		merged_bounds.append(current_rect)
 		
-	# 3. Deflate merged polygons back to their original size
-	var deflated_polys = []
+	var result_polys = isolated
 	for poly in merged:
-		var shrunk = Geometry2D.offset_polygon(poly, -2.0)
-		for s in shrunk:
-			if s.size() >= 3:
-				deflated_polys.append(s)
-				
-	if deflated_polys.is_empty():
-		return deflated_polys
-		
-	return deflated_polys
+		if poly.size() >= 3:
+			result_polys.append(poly)
+	return result_polys
 
 func is_subnational_visible_to_camera(sub_code: String) -> bool:
 	var sub_info = GameState.subnational_regions.get(sub_code)
@@ -1052,61 +1439,40 @@ func _refresh_state_caches():
 		_visible_cache[code] = local_pos.dot(cam_dir) >= min_dot
 
 func _draw():
-	# 1. Fill background (Ocean)
+	# 1. Fill background (Ocean) — CountryFillsMesh, CountryBordersMesh, SubdivisionBordersMesh, and MapLabels2D render on top
 	draw_rect(Rect2(0, 0, MAP_WIDTH, MAP_HEIGHT), Color(0.08, 0.12, 0.18)) # Dark ocean blue
-	
-	# 2. Draw country base fills & dark borders directly by owner
-	for code in country_polygons_scaled.keys():
-		var c_data = GameState.countries[code]
-		var faction_id = c_data["owner"]
-		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
-		var base_color = faction["color"]
-		
-		var polys = country_polygons_scaled[code]
-		for poly in polys:
-			if poly.size() >= 3:
-				draw_polygon(poly, [base_color])
-				
-		var closed_polys = country_polygons_closed.get(code, [])
-		for closed_poly in closed_polys:
-			draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
 
-	# 3.5. Draw Fog of War Shroud over unrevealed territories (Muted / Desaturated style)
+	# Fallback only for any rare self-intersecting polygon that failed ear-clipping triangulation
+	if not _fallback_fill_codes.is_empty():
+		for code in _fallback_fill_codes:
+			if not _country_palette_ids.has(code):
+				continue
+			var col: Color = _palette_image.get_pixel(_country_palette_ids[code], 0)
+			var polys = country_polygons_scaled.get(code, [])
+			var tris_list = country_polygons_triangles.get(code, [])
+			for i in range(polys.size()):
+				var poly = polys[i]
+				if poly.size() >= 3 and (i >= tris_list.size() or tris_list[i].is_empty()):
+					draw_polygon(poly, [col])
+
+func _draw_map_labels_layer():
+	if not _map_labels_layer:
+		return
+	var use_fow = false
+	var visible_dict = {}
 	if GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move":
-		var game_rules = get_node_or_null("/root/GameRules")
+		var game_rules = _cached_game_rules
+		if not game_rules:
+			game_rules = get_node_or_null("/root/GameRules")
+			_cached_game_rules = game_rules
 		if game_rules and game_rules.has_method("get_visible_countries"):
-			var local_f = MultiplayerManager.local_faction
-			var visible_dict = game_rules.get_visible_countries(local_f)
-			var fog_fill_color = Color(0.05, 0.07, 0.12, 0.62) # Semi-transparent darkening shroud to mute/desaturate
-			var fog_border_color = Color(0.02, 0.03, 0.06, 0.45)
-			
-			for code in country_polygons_scaled.keys():
-				if not visible_dict.has(code):
-					var polys = country_polygons_scaled[code]
-					for poly in polys:
-						if poly.size() >= 3:
-							draw_polygon(poly, [fog_fill_color])
-							
-					var closed_polys = country_polygons_closed.get(code, [])
-					for closed_poly in closed_polys:
-						draw_polyline(closed_poly, fog_border_color, 1.2 * LINE_SCALE, true)
-
-	# Draw subnational outlines if enabled
-	if show_subdivisions:
-		for code in subnational_polygons_closed.keys():
-			var closed_polys = subnational_polygons_closed[code]
-			for closed_poly in closed_polys:
-				draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
+			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
+			use_fow = true
 
 	# 4. Draw all capital city markers if the toggle is on
 	if show_all_capitals and not GameState.capital_cities.is_empty():
-		var game_rules = get_node_or_null("/root/GameRules")
-		var visible_dict = {}
-		if game_rules and (GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"):
-			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
-			
 		for code in GameState.capital_cities.keys():
-			if not visible_dict.is_empty() and not visible_dict.has(code):
+			if use_fow and not visible_dict.has(code):
 				continue # Shrouded by Fog of War
 				
 			var cap = GameState.capital_cities[code]
@@ -1116,23 +1482,18 @@ func _draw():
 			var faction_owner = c_data.get("owner", "neutral")
 			var star_color = Color(0.90, 0.78, 0.30, 0.85) if faction_owner == "neutral" else Color(1.0, 0.92, 0.25, 1.0)
 			var label_color = Color(0.88, 0.88, 0.88, 0.75) if faction_owner == "neutral" else Color(1.0, 1.0, 1.0, 0.95)
-			_draw_capital_marker(self, Vector2(cap["lon"], cap["lat"]), cap["city"], star_color, label_color, int(13 * LINE_SCALE), int(10 * LINE_SCALE))
+			_draw_capital_marker(_map_labels_layer, Vector2(cap["lon"], cap["lat"]), cap["city"], star_color, label_color, int(13 * LINE_SCALE), int(10 * LINE_SCALE))
 
 	# 5. Draw flat troop labels on the texture if 2D mode is active
 	if GameState.show_troop_labels == "2d":
 		var font = ThemeDB.fallback_font
 		var font_size = int(18 * LINE_SCALE)
-		
-		var game_rules = get_node_or_null("/root/GameRules")
-		var visible_dict = {}
-		if game_rules and (GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move"):
-			visible_dict = game_rules.get_visible_countries(MultiplayerManager.local_faction)
 			
 		for code in country_polygons_scaled.keys():
 			var c_data = GameState.countries[code]
 			var center_pixel = to_pixel(c_data["center_2d"])
 			
-			var is_lbl_visible = visible_dict.is_empty() or visible_dict.has(code)
+			var is_lbl_visible = (not use_fow) or visible_dict.has(code)
 			var txt = str(c_data["army_strength"]) if is_lbl_visible else "???"
 			var text_color = Color.WHITE if is_lbl_visible else Color(0.7, 0.75, 0.8, 0.7)
 			
@@ -1141,9 +1502,9 @@ func _draw():
 			text_pos.y += font.get_ascent(font_size)
 			
 			# Draw shadow
-			draw_string(font, text_pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color(0, 0, 0, 0.85 if is_lbl_visible else 0.45))
+			_map_labels_layer.draw_string(font, text_pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color(0, 0, 0, 0.85 if is_lbl_visible else 0.45))
 			# Draw text
-			draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, text_color)
+			_map_labels_layer.draw_string(font, text_pos, txt, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, text_color)
 
 # Interpolates position and direction along a multi-segment pixel path using cached lengths.
 func interpolate_path_pixels_cached(src: Dictionary, ratio: float) -> Dictionary:
@@ -1173,68 +1534,55 @@ func interpolate_path_pixels_cached(src: Dictionary, ratio: float) -> Dictionary
 		
 	return {"position": path_pixels[-1], "direction": Vector2.RIGHT}
 
+func _draw_country_ribbon(ci: RID, code: String, color: Color) -> void:
+	var rib = _country_border_ribbons.get(code)
+	if rib and not rib["indices"].is_empty():
+		RenderingServer.canvas_item_add_triangle_array(ci, rib["indices"], rib["verts"], PackedColorArray([color]))
+
 func _draw_highlights():
 	# Refresh visibility cache when _process is paused so hover/staged ops stay accurate
 	if not is_processing():
 		_refresh_state_caches()
 
-	# Draw outlines for countries under active attack (around their combined cache shape)
+	var hi_ci = highlight_node.get_canvas_item()
 	var game_rules = _cached_game_rules
 	if not game_rules:
 		game_rules = get_node_or_null("/root/GameRules")
 		_cached_game_rules = game_rules
-	if game_rules:
-		for op in game_rules.active_operations:
-			if op.get("canceled", false) or op.get("is_reinforcement", false):
-				continue
-			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
-				continue
-			var tgt_code = op["target_code"]
-			if not _visible_cache.get(tgt_code, false):
-				continue
-			var closed_combined = []
-			if op.has("_cached_combined_closed"):
-				closed_combined = op["_cached_combined_closed"]
-			else:
-				var combined = op.get("_cached_combined_polys", [])
-				for poly in combined:
-					if poly.size() >= 3:
-						var closed_poly = PackedVector2Array(poly)
-						closed_poly.append(poly[0])
-						closed_combined.append(closed_poly)
-				if not closed_combined.is_empty():
-					op["_cached_combined_closed"] = closed_combined
-			for closed_poly in closed_combined:
-				highlight_node.draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
 
 	# Draw hover and selection overlays on top of the static base map.
-	# This node redraws frequently when the mouse hovers over boundaries,
-	# but only draws at most two countries (very low CPU/GPU cost).
+	# Uses pre-cached triangles & border ribbons (1 draw call per country instead of 100+ polylines).
 
 	# 1. Draw hovered country highlight fill (lightened base color)
 	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
 		var polys = country_polygons_scaled[hovered_country_id]
+		var tris_list = country_polygons_triangles.get(hovered_country_id, [])
 		var c_data = GameState.countries[hovered_country_id]
 		var faction_id = c_data["owner"]
 		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
 		var draw_color = faction["color"].lightened(0.15)
 		
-		for poly in polys:
+		for i in range(polys.size()):
+			var poly = polys[i]
 			if poly.size() >= 3:
-				highlight_node.draw_polygon(poly, [draw_color])
+				var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+				_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
 
 	# 2. Draw selected countries highlight fills (lightened base color)
 	for selected_code in selected_countries_ids:
 		if selected_code != "" and country_polygons_scaled.has(selected_code):
 			var polys = country_polygons_scaled[selected_code]
+			var tris_list = country_polygons_triangles.get(selected_code, [])
 			var c_data = GameState.countries[selected_code]
 			var faction_id = c_data["owner"]
 			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
 			var draw_color = faction["color"].lightened(0.3)
 			
-			for poly in polys:
+			for i in range(polys.size()):
+				var poly = polys[i]
 				if poly.size() >= 3:
-					highlight_node.draw_polygon(poly, [draw_color])
+					var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+					_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
 
 	# 2.5. Draw subnational borders over hovered/selected fills + hovered subnational region overlay
 	if show_subdivisions:
@@ -1250,22 +1598,19 @@ func _draw_highlights():
 					highlight_node.draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
 
 		if hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
-			if is_subnational_visible_to_camera(hovered_subnational_id):
-				var sub_polys = subnational_polygons_scaled[hovered_subnational_id]
-				var sub_fill = Color(1.0, 1.0, 1.0, 0.2)
-				for poly in sub_polys:
-					if poly.size() >= 3:
-						highlight_node.draw_polygon(poly, [sub_fill])
-				var sub_closed = subnational_polygons_closed.get(hovered_subnational_id, [])
-				for closed_poly in sub_closed:
-					highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
+			var sub_polys = subnational_polygons_scaled[hovered_subnational_id]
+			var sub_fill = Color(1.0, 1.0, 1.0, 0.2)
+			for poly in sub_polys:
+				if poly.size() >= 3:
+					highlight_node.draw_polygon(poly, [sub_fill])
+			var sub_closed = subnational_polygons_closed.get(hovered_subnational_id, [])
+			for closed_poly in sub_closed:
+				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
 
-	# 2.8. Draw hovered & selected country outlines and hovered capital marker on top
+	# 2.8. Draw hovered & selected country outlines (cached ribbon = 1 draw call per country) and hovered capital marker on top
 	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
 		if not selected_countries_ids.has(hovered_country_id):
-			var closed_polys = country_polygons_closed.get(hovered_country_id, [])
-			for closed_poly in closed_polys:
-				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0), 2.5 * LINE_SCALE, true)
+			_draw_country_ribbon(hi_ci, hovered_country_id, Color(1.0, 1.0, 1.0))
 				
 		if GameState.capital_cities.has(hovered_country_id):
 			var cap = GameState.capital_cities[hovered_country_id]
@@ -1274,9 +1619,7 @@ func _draw_highlights():
 
 	for selected_code in selected_countries_ids:
 		if selected_code != "" and country_polygons_scaled.has(selected_code):
-			var closed_polys = country_polygons_closed.get(selected_code, [])
-			for closed_poly in closed_polys:
-				highlight_node.draw_polyline(closed_poly, Color(1.0, 0.85, 0.1), 4.0 * LINE_SCALE, true)
+			_draw_country_ribbon(hi_ci, selected_code, Color(1.0, 0.85, 0.1))
 
 	# 3. Draw active country flashes
 	for code in active_flashes.keys():
@@ -1288,9 +1631,12 @@ func _draw_highlights():
 			var draw_color = Color(flash["color"], alpha * 0.6)
 			
 			var polys = country_polygons_scaled[code]
-			for poly in polys:
+			var tris_list = country_polygons_triangles.get(code, [])
+			for i in range(polys.size()):
+				var poly = polys[i]
 				if poly.size() >= 3:
-					highlight_node.draw_polygon(poly, [draw_color])
+					var tris: PackedInt32Array = tris_list[i] if i < tris_list.size() else PackedInt32Array()
+					_draw_cached_polygon(hi_ci, poly, tris, draw_color, highlight_node)
 
 	# 4 & 5. Process active operations in a single pass to gather conflict outlines and arrow graphics
 	var conflict_countries = {} # code -> Color
@@ -1383,7 +1729,7 @@ func _draw_highlights():
 					"force_size": src["_cached_force_string_size"]
 				})
 
-	# Draw active conflict outlines (pulsing borders)
+	# Draw active conflict outlines using cached border ribbons (1 draw call per country)
 	if not conflict_countries.is_empty():
 		var time_sec = Time.get_ticks_msec() / 1000.0
 		var pulse = 0.5 + 0.5 * sin(time_sec * 8.0) # fast pulse frequency
@@ -1392,11 +1738,7 @@ func _draw_highlights():
 				continue
 			var border_color = conflict_countries[code]
 			var pulse_color = Color(border_color.r, border_color.g, border_color.b, 0.35 + 0.65 * pulse)
-			var thickness = (2.0 + 2.0 * pulse) * LINE_SCALE
-			
-			var closed_polys = country_polygons_closed.get(code, [])
-			for closed_poly in closed_polys:
-				highlight_node.draw_polyline(closed_poly, pulse_color, thickness, true)
+			_draw_country_ribbon(hi_ci, code, pulse_color)
 
 	# Draw active operations campaign arrows & text labels (properly layered on top of outlines)
 	if not arrows_to_draw.is_empty():
@@ -1526,6 +1868,47 @@ func get_adjective_for_faction_name(faction_name: String) -> String:
 		return faction_name.substr(0, faction_name.length() - 1) + "ish"
 	return faction_name
 
+func _finalize_scaled_cache_for_country(code: String, scaled_polys: Array) -> void:
+	# Merge adjacent split segments of the country in pixel space
+	var merged_polys = merge_polygon_list(scaled_polys)
+	
+	var final_polys = []
+	var scaled_bounds = []
+	var closed_polys = []
+	var tri_polys = []
+	for poly in merged_polys:
+		if poly.size() < 3:
+			continue
+		if poly.size() > 400:
+			var simp = simplify_polyline(poly, 0.45)
+			if simp.size() >= 3:
+				poly = simp
+		var min_pt = poly[0]
+		var max_pt = poly[0]
+		for pt in poly:
+			if pt.x < min_pt.x: min_pt.x = pt.x
+			elif pt.x > max_pt.x: max_pt.x = pt.x
+			if pt.y < min_pt.y: min_pt.y = pt.y
+			elif pt.y > max_pt.y: max_pt.y = pt.y
+			
+		var bounds_size = max_pt - min_pt
+		if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+			continue
+			
+		final_polys.append(poly)
+		tri_polys.append(Geometry2D.triangulate_polygon(poly))
+		var closed_loop = PackedVector2Array(poly)
+		closed_loop.append(poly[0])
+		closed_polys.append(closed_loop)
+		scaled_bounds.append(Rect2(min_pt, bounds_size))
+		
+	country_polygons_scaled[code] = final_polys
+	country_polygons_bounds[code] = scaled_bounds
+	country_polygons_closed[code] = closed_polys
+	country_polygons_triangles[code] = tri_polys
+	_build_country_ribbon_cache(code)
+	_static_meshes_dirty = true
+
 func _build_scaled_cache_for_country(code: String):
 	if not GameState.countries.has(code):
 		return
@@ -1546,38 +1929,7 @@ func _build_scaled_cache_for_country(code: String):
 				scaled_poly = simplify_polyline(scaled_poly, 0.15)
 			if scaled_poly.size() >= 3:
 				scaled_polys.append(scaled_poly)
-				
-	# Merge all scaled polygons for this country in pixel space!
-	# This welds any adjacent split segments of the country into single continuous polygons.
-	var merged_polys = merge_polygon_list(scaled_polys)
-	
-	var final_polys = []
-	var scaled_bounds = []
-	var closed_polys = []
-	for poly in merged_polys:
-		if poly.size() < 3:
-			continue
-		var min_pt = poly[0]
-		var max_pt = poly[0]
-		for pt in poly:
-			if pt.x < min_pt.x: min_pt.x = pt.x
-			elif pt.x > max_pt.x: max_pt.x = pt.x
-			if pt.y < min_pt.y: min_pt.y = pt.y
-			elif pt.y > max_pt.y: max_pt.y = pt.y
-			
-		var bounds_size = max_pt - min_pt
-		if bounds_size.x < 0.5 or bounds_size.y < 0.5:
-			continue
-			
-		final_polys.append(poly)
-		var closed_loop = PackedVector2Array(poly)
-		closed_loop.append(poly[0])
-		closed_polys.append(closed_loop)
-		scaled_bounds.append(Rect2(min_pt, bounds_size))
-		
-	country_polygons_scaled[code] = final_polys
-	country_polygons_bounds[code] = scaled_bounds
-	country_polygons_closed[code] = closed_polys
+	_finalize_scaled_cache_for_country(code, scaled_polys)
 
 func split_country_state(target_code: String, source_code: String, ratio: float, attacker_faction: String):
 	if not GameState.countries.has(target_code) or not GameState.countries.has(source_code):
@@ -1717,8 +2069,17 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		var n_lon = deg_to_rad(new_country["center_2d"].x)
 		_local_pos_cache[new_code] = Vector3(-sin(n_lon) * cos(n_lat), sin(n_lat), -cos(n_lon) * cos(n_lat))
 		
-	_build_scaled_cache_for_country(target_code)
-	_build_scaled_cache_for_country(new_code)
+	# Build pixel caches directly from already-split pixel polygons (avoids geo round-trip & re-simplification)
+	_finalize_scaled_cache_for_country(target_code, defender_pixel_polys)
+	if is_new:
+		_finalize_scaled_cache_for_country(new_code, attacker_pixel_polys)
+	else:
+		var combined_attacker_polys = []
+		for ep in country_polygons_scaled.get(new_code, []):
+			combined_attacker_polys.append(ep)
+		for ap in attacker_pixel_polys:
+			combined_attacker_polys.append(ap)
+		_finalize_scaled_cache_for_country(new_code, combined_attacker_polys)
 	_last_drawn_renderer_targets = ["", "", "", ""]
 	_last_drawn_renderer_poly_counts = [0, 0, 0, 0]
 	
@@ -1733,7 +2094,10 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 			else:
 				if main_node.has_method("update_country_label"):
 					main_node.update_country_label(new_code)
-					
+			if "vector_map_2d" in main_node and main_node.vector_map_2d:
+				main_node.vector_map_2d.mark_geometry_dirty()
+	GameRules.invalidate_neighbors_cache()
+	GameRules.invalidate_vision_cache()
 	trigger_redraw()
 
 func merge_back_split_countries(parent_code: String, faction_owner: String):
@@ -1775,6 +2139,11 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 				country_polygons_scaled.erase(code)
 				country_polygons_bounds.erase(code)
 				country_polygons_closed.erase(code)
+				country_polygons_triangles.erase(code)
+				_country_border_ribbons.erase(code)
+			if _country_palette_ids.has(code):
+				_free_palette_ids.append(_country_palette_ids[code])
+				_country_palette_ids.erase(code)
 				
 			var main_loop = Engine.get_main_loop()
 			if main_loop:
@@ -1785,4 +2154,9 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 		_build_scaled_cache_for_country(parent_code)
 		_last_drawn_renderer_targets = ["", "", "", ""]
 		_last_drawn_renderer_poly_counts = [0, 0, 0, 0]
+		var ml := Engine.get_main_loop()
+		if ml and ml.current_scene and "vector_map_2d" in ml.current_scene and ml.current_scene.vector_map_2d:
+			ml.current_scene.vector_map_2d.mark_geometry_dirty()
+		GameRules.invalidate_neighbors_cache()
+		GameRules.invalidate_vision_cache()
 		trigger_redraw()

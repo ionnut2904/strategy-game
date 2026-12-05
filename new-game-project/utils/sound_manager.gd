@@ -1,8 +1,59 @@
 extends Node
 
-# Procedural Sound Synthesizer Singleton
+# Procedural Sound Synthesizer Singleton (with AudioStreamWAV caching & player pooling)
 
-func play_synth_beep(frequency: float, duration: float, volume_db: float = 0.0, type: String = "sine"):
+const POOL_SIZE = 12
+var _stream_cache: Dictionary = {}
+var _player_pool: Array[AudioStreamPlayer] = []
+var _pool_cursor: int = 0
+var _last_play_msec: Dictionary = {}
+
+func _ready():
+	for i in range(POOL_SIZE):
+		var player = AudioStreamPlayer.new()
+		add_child(player)
+		_player_pool.append(player)
+	# Pre-generate common gameplay sounds at startup so combat/captures never stall GDScript
+	_get_or_create_beep_stream(880.0, 0.04, "sine")
+	_get_or_create_beep_stream(330.0, 0.1, "sine")
+	_get_or_create_beep_stream(220.0, 0.15, "sawtooth")
+	_get_or_create_attack_stream()
+	_get_or_create_capture_stream()
+
+func _play_stream(stream: AudioStream, volume_db: float, throttle_key: String = "", min_interval_ms: int = 50):
+	if throttle_key != "":
+		var now = Time.get_ticks_msec()
+		var last = _last_play_msec.get(throttle_key, -9999)
+		if now - last < min_interval_ms:
+			return
+		_last_play_msec[throttle_key] = now
+
+	if _player_pool.is_empty():
+		var player = AudioStreamPlayer.new()
+		add_child(player)
+		player.volume_db = volume_db
+		player.stream = stream
+		player.play()
+		player.finished.connect(player.queue_free)
+		return
+
+	var chosen: AudioStreamPlayer = null
+	for p in _player_pool:
+		if not p.playing:
+			chosen = p
+			break
+	if not chosen:
+		chosen = _player_pool[_pool_cursor]
+		_pool_cursor = (_pool_cursor + 1) % _player_pool.size()
+	chosen.volume_db = volume_db
+	chosen.stream = stream
+	chosen.play()
+
+func _get_or_create_beep_stream(frequency: float, duration: float, type: String) -> AudioStreamWAV:
+	var key = "beep_%s_%.2f_%.3f" % [type, frequency, duration]
+	if _stream_cache.has(key):
+		return _stream_cache[key]
+
 	var sample_rate = 44100
 	var num_samples = int(sample_rate * duration)
 	var buffer = PackedByteArray()
@@ -32,18 +83,20 @@ func play_synth_beep(frequency: float, duration: float, volume_db: float = 0.0, 
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = sample_rate
 	stream.data = buffer
-	
-	var player = AudioStreamPlayer.new()
-	add_child(player)
-	player.volume_db = volume_db
-	player.stream = stream
-	player.play()
-	player.finished.connect(player.queue_free)
+	_stream_cache[key] = stream
+	return stream
+
+func play_synth_beep(frequency: float, duration: float, volume_db: float = 0.0, type: String = "sine"):
+	var stream = _get_or_create_beep_stream(frequency, duration, type)
+	_play_stream(stream, volume_db, "beep_" + type, 45)
 
 func play_click_sound():
-	play_synth_beep(880.0, 0.04, -6.0)
+	var stream = _get_or_create_beep_stream(880.0, 0.04, "sine")
+	_play_stream(stream, -6.0)
 
-func play_attack_sound():
+func _get_or_create_attack_stream() -> AudioStreamWAV:
+	if _stream_cache.has("attack"):
+		return _stream_cache["attack"]
 	var sample_rate = 44100
 	var duration = 0.15
 	var num_samples = int(sample_rate * duration)
@@ -68,15 +121,15 @@ func play_attack_sound():
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = sample_rate
 	stream.data = buffer
-	
-	var player = AudioStreamPlayer.new()
-	add_child(player)
-	player.volume_db = -8.0
-	player.stream = stream
-	player.play()
-	player.finished.connect(player.queue_free)
+	_stream_cache["attack"] = stream
+	return stream
 
-func play_capture_sound():
+func play_attack_sound():
+	_play_stream(_get_or_create_attack_stream(), -8.0, "attack", 60)
+
+func _get_or_create_capture_stream() -> AudioStreamWAV:
+	if _stream_cache.has("capture"):
+		return _stream_cache["capture"]
 	var sample_rate = 44100
 	var duration = 0.35
 	var num_samples = int(sample_rate * duration)
@@ -114,13 +167,11 @@ func play_capture_sound():
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = sample_rate
 	stream.data = buffer
-	
-	var player = AudioStreamPlayer.new()
-	add_child(player)
-	player.volume_db = -4.0
-	player.stream = stream
-	player.play()
-	player.finished.connect(player.queue_free)
+	_stream_cache["capture"] = stream
+	return stream
+
+func play_capture_sound():
+	_play_stream(_get_or_create_capture_stream(), -4.0, "capture", 80)
 
 func play_victory_sound():
 	var notes = [523.25, 659.25, 783.99, 1046.50]

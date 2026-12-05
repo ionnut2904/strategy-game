@@ -20,7 +20,7 @@ func is_interior_province(code: String, faction_owner: String, context: RuleData
 		return false
 	var countries = context.get_countries()
 	for n_code in neighbors:
-		if countries[n_code]["owner"] != faction_owner:
+		if countries.has(n_code) and countries[n_code]["owner"] != faction_owner:
 			return false
 	return true
 
@@ -97,7 +97,7 @@ func find_best_reinforce_target(source_code: String, faction_owner: String, cont
 	var countries = context.get_countries()
 	var valid_candidates = []
 	for n_code in neighbors:
-		if countries[n_code]["army_strength"] < 200:
+		if countries.has(n_code) and countries[n_code]["army_strength"] < 200:
 			valid_candidates.append(n_code)
 			
 	if valid_candidates.is_empty():
@@ -133,12 +133,14 @@ func get_graph_distance_to_enemy(start_code: String, faction_owner: String, cont
 		var curr_code = current["code"]
 		var curr_dist = current["dist"]
 		
+		if not countries.has(curr_code):
+			continue
 		if countries[curr_code]["owner"] != faction_owner:
 			return curr_dist
 			
 		var neighbors = GameRules.get_neighbors(curr_code)
 		for n_code in neighbors:
-			if not visited.has(n_code):
+			if countries.has(n_code) and not visited.has(n_code):
 				visited[n_code] = true
 				queue.append({"code": n_code, "dist": curr_dist + 1})
 				
@@ -171,7 +173,7 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 				var neighbors = GameRules.get_neighbors(code)
 				var is_border = false
 				for n_code in neighbors:
-					if countries[n_code]["owner"] != faction:
+					if countries.has(n_code) and countries[n_code]["owner"] != faction:
 						is_border = true
 						break
 				if is_border:
@@ -206,7 +208,7 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 				var neighbors = GameRules.get_neighbors(code)
 				var is_border = false
 				for n_code in neighbors:
-					if countries[n_code]["owner"] != faction:
+					if countries.has(n_code) and countries[n_code]["owner"] != faction:
 						is_border = true
 						break
 				if is_border:
@@ -237,7 +239,7 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 				var neighbors = GameRules.get_neighbors(code)
 				var is_interior = true
 				for n_code in neighbors:
-					if countries[n_code]["owner"] != faction:
+					if countries.has(n_code) and countries[n_code]["owner"] != faction:
 						is_interior = false
 						break
 				if is_interior:
@@ -325,6 +327,8 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 			var local_advantage = advantage
 				
 			for target_code in neighbors:
+				if not countries.has(target_code):
+					continue
 				var target = countries[target_code]
 				if target["owner"] == attacker_faction or GameRules.is_on_cooldown(target_code):
 					continue
@@ -363,7 +367,7 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 						var other_enemy_threat = 0.0
 						var src_neighbors = GameRules.get_neighbors(src_code)
 						for sn_code in src_neighbors:
-							if sn_code == target_code:
+							if sn_code == target_code or not countries.has(sn_code):
 								continue
 							var sn_country = countries[sn_code]
 							if sn_country["owner"] != attacker_faction and sn_country["owner"] != "neutral":
@@ -438,11 +442,13 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 	if valid_actions.is_empty():
 		return {}
 		
-	valid_actions.sort_custom(func(a, b):
-		return a["score"] > b["score"]
-	)
-	
+	# Linear O(N) max scan instead of O(N log N) custom-callable sort
 	var best_action = valid_actions[0]
+	var best_score: float = best_action["score"]
+	for i in range(1, valid_actions.size()):
+		if valid_actions[i]["score"] > best_score:
+			best_score = valid_actions[i]["score"]
+			best_action = valid_actions[i]
 	var target_code = best_action["tgt"]
 	var is_reinf = best_action.get("is_reinforcement", false)
 	var sources = best_action["sources"]

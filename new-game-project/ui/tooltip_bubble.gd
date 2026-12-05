@@ -7,8 +7,10 @@ var bg_color: Color = UITheme.COLOR_BG_DEEP
 var border_color: Color = UITheme.COLOR_BORDER_GOLD
 var border_thickness: float = 1.5
 var corner_radius: float = 8.0
+var _bubble_style: StyleBoxFlat = null
 
 func _ready() -> void:
+	_bubble_style = UITheme.make_stylebox(bg_color, border_color, int(ceil(border_thickness)), int(corner_radius))
 	# Create label programmatically
 	label = Label.new()
 	label.name = "Label"
@@ -51,8 +53,7 @@ func _draw() -> void:
 
 	# 1. Draw rounded rectangle speech bubble body
 	var rect := Rect2(0, 0, w, h)
-	var style := UITheme.make_stylebox(bg_color, border_color, int(ceil(border_thickness)), int(corner_radius))
-	draw_style_box(style, rect)
+	draw_style_box(_bubble_style, rect)
 
 	# 2. Draw small downward arrow at the bottom center
 	var arrow_points := PackedVector2Array([

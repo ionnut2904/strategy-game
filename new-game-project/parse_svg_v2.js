@@ -218,16 +218,13 @@ for (const group of topGroups) {
 
     if (candidates.length === 0) continue;
 
-    // Sort by area descending so the biggest region is first
-    candidates.sort((a, b) => b.area - a.area);
-
-    // Keep the biggest region, plus any region >= 0.2 square degrees (to ignore tiny islands/cities)
-    const AREA_THRESHOLD = 0.2;
-    const keptCandidates = [candidates[0]];
-    for (let cIdx = 1; cIdx < candidates.length; cIdx++) {
-        if (candidates[cIdx].area >= AREA_THRESHOLD) {
-            keptCandidates.push(candidates[cIdx]);
-        }
+    // Preserve exact SVG painter's order so stacked/overlapping layers can be unstacked top-to-bottom.
+    // Only filter out sub-microscopic specks (< 0.005 deg^2) unless it's the country's only polygon.
+    const AREA_THRESHOLD = 0.005;
+    let keptCandidates = candidates.filter(c => c.area >= AREA_THRESHOLD);
+    if (keptCandidates.length === 0) {
+        candidates.sort((a, b) => b.area - a.area);
+        keptCandidates = [candidates[0]];
     }
 
     let genericCounter = 1;

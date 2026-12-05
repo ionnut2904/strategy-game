@@ -270,10 +270,12 @@ func find_friendly_path(start_code: String, end_code: String, owner_faction: Str
 		return [start_code]
 		
 	var queue = [[start_code]]
+	var head = 0
 	var visited = {start_code: true}
 	
-	while not queue.is_empty():
-		var path = queue.pop_front()
+	while head < queue.size():
+		var path = queue[head]
+		head += 1
 		var current = path[-1]
 		
 		if current == end_code:
@@ -695,15 +697,19 @@ func process_game_tick(delta: float) -> Dictionary:
 		}
 	return pipeline.execute(delta)
 
-# Helper to calculate mobilization cost
+# Helper to calculate mobilization cost (O(1) via cached counts when available)
 func get_mobilize_cost(faction: String) -> int:
 	var owned_provinces = 0
 	var total_army = 0
-	for code in GameState.countries.keys():
-		var c = GameState.countries[code]
-		if c["owner"] == faction:
-			owned_provinces += 1
-			total_army += c["army_strength"]
+	if not GameState.faction_province_counts.is_empty():
+		owned_provinces = GameState.faction_province_counts.get(faction, 0)
+		total_army = GameState.faction_troop_counts.get(faction, 0)
+	else:
+		for code in GameState.countries.keys():
+			var c = GameState.countries[code]
+			if c["owner"] == faction:
+				owned_provinces += 1
+				total_army += c["army_strength"]
 			
 	var conquered_provinces = max(0, owned_provinces - 1)
 	var base_cost = 50
@@ -760,13 +766,15 @@ func find_best_reinforce_target(source_code: String, faction_owner: String) -> S
 
 func get_graph_distance_to_enemy(start_code: String, faction_owner: String) -> int:
 	var queue = []
+	var head = 0
 	var visited = {}
 	
 	queue.append({"code": start_code, "dist": 0})
 	visited[start_code] = true
 	
-	while not queue.is_empty():
-		var current = queue.pop_front()
+	while head < queue.size():
+		var current = queue[head]
+		head += 1
 		var curr_code = current["code"]
 		var curr_dist = current["dist"]
 		

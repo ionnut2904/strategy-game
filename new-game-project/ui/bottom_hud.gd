@@ -5,8 +5,8 @@ class_name BottomHUD
 signal speed_requested(speed_val: float)
 signal action_requested(action_name: String)
 
-const BAR_MAX_WIDTH := 720.0
-const BAR_MIN_WIDTH := 460.0
+const BAR_MAX_WIDTH := 820.0
+const BAR_MIN_WIDTH := 480.0
 const BAR_HEIGHT := 56.0
 const BADGE_SIZE := 84.0
 const BADGE_GAP_WIDTH := 98.0
@@ -23,7 +23,7 @@ var status_pill: PanelContainer
 var status_label: Label
 var main_action_button: Button
 
-# Action slots array (indexed 0..5: Blitz, Borders, Buildings, Map, Capitals, Labels)
+# Action slots array (indexed 0..6: Blitz, Borders, Buildings, Map, Capitals, Labels, 2D Plan)
 var slots: Array[Button] = []
 
 func _ready() -> void:
@@ -120,14 +120,15 @@ func _ready() -> void:
 
 func _setup_slots() -> void:
 	# Maintain indices 0..4 compatible with existing logic, plus slot 5 (Troop Labels)
-	# Visual order: Left = [Blitz(0), Borders(1), Labels(5)] | Badge | Right = [Buildings(2), Map(3), Capitals(4)]
+	# Visual order: Left = [Blitz(0), Borders(1), Labels(5)] | Badge | Right = [Buildings(2), Capitals(4), Map(3), 2D Plan(6)]
 	var slots_def := [
 		{"idx": 0, "group": "left", "emoji": "⚡", "label": "Blitz", "tooltip": "Toggle Blitzkrieg Coordinated Attack Mode"},
 		{"idx": 1, "group": "left", "emoji": "🌐", "label": "Borders", "tooltip": "Toggle regional subdivision boundaries"},
 		{"idx": 2, "group": "right", "emoji": "🏗️", "label": "Buildings", "tooltip": "Open Construction & Regional Upgrades Hub"},
 		{"idx": 3, "group": "right", "emoji": "🗺️", "label": "Map", "tooltip": "Toggle the tactical minimap"},
 		{"idx": 4, "group": "right", "emoji": "★", "label": "Capitals", "tooltip": "Show capital cities on the map"},
-		{"idx": 5, "group": "left", "emoji": "🏷️", "label": "Labels", "tooltip": "Cycle troop label mode (3D / 2D / Off)"}
+		{"idx": 5, "group": "left", "emoji": "🏷️", "label": "Labels", "tooltip": "Cycle troop label mode (3D / 2D / Off)"},
+		{"idx": 6, "group": "right", "emoji": "📐", "label": "2D Plan", "tooltip": "Switch between 3D Globe and subpixel-perfect 2D Vector Plan [M]"}
 	]
 
 	slots.resize(slots_def.size())
@@ -290,6 +291,11 @@ func _on_slot_pressed(index: int) -> void:
 			if main and main.has_method("update_troop_labels_mode"):
 				main.update_troop_labels_mode()
 			_update_toggle_visuals()
+		6:
+			var main := get_node_or_null("/root/Main")
+			if main and main.has_method("toggle_2d_plan_mode"):
+				main.toggle_2d_plan_mode()
+			_update_toggle_visuals()
 
 func _on_main_action_button_pressed() -> void:
 	var hud := get_parent()
@@ -332,6 +338,13 @@ func _update_toggle_visuals() -> void:
 			"3d": label_node.text = "Labels 3D"
 			"2d": label_node.text = "Labels 2D"
 			_: label_node.text = "Labels Off"
+
+	if slots.size() > 6 and main and main.has_method("is_2d_plan_active"):
+		var in_2d: bool = main.is_2d_plan_active()
+		_set_button_active(slots[6], in_2d)
+		var plan_lbl := slots[6].get_node_or_null("VBox/Label") as Label
+		if plan_lbl:
+			plan_lbl.text = "3D Globe" if in_2d else "2D Plan"
 
 	_update_map_button_visual()
 	_update_buildings_button_visual()

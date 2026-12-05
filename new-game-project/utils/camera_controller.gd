@@ -20,6 +20,9 @@ var dragging_camera := false
 
 signal drag_started
 signal drag_ended
+signal zoom_in_to_2d_requested
+
+var _zoom_transition_cooldown: float = 0.0
 
 func _ready() -> void:
 	target_rotation_y = rotation.y
@@ -37,9 +40,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				dragging_camera = false
 				drag_ended.emit()
 				
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			target_zoom = clamp(target_zoom - zoom_speed, min_zoom, max_zoom)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			if target_zoom <= min_zoom + 0.03 and _zoom_transition_cooldown <= 0.0:
+				_zoom_transition_cooldown = 0.4
+				zoom_in_to_2d_requested.emit()
+			else:
+				target_zoom = clamp(target_zoom - zoom_speed, min_zoom, max_zoom)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
 			target_zoom = clamp(target_zoom + zoom_speed, min_zoom, max_zoom)
 			
 	elif event is InputEventMouseMotion and dragging_camera:
@@ -51,6 +58,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		target_rotation_x = clamp(target_rotation_x, -PI/2.5, PI/2.5)
 
 func _process(delta: float) -> void:
+	if _zoom_transition_cooldown > 0.0:
+		_zoom_transition_cooldown = maxf(0.0, _zoom_transition_cooldown - delta)
 	# Smooth camera rotation and zoom (frame-rate independent exponential smoothing)
 	var weight = 1.0 - exp(-10.0 * delta)
 	rotation.y = lerp_angle(rotation.y, target_rotation_y, weight)
