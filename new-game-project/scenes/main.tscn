@@ -58,64 +58,74 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.05, 0.08, 0.12, 0.45)
+color = Color(0.02, 0.03, 0.06, 0.48)
 
-[node name="VBoxContainer" type="VBoxContainer" parent="UI/MainMenu"]
+[node name="MenuCard" type="PanelContainer" parent="UI/MainMenu"]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -150.0
-offset_top = -140.0
-offset_right = 150.0
-offset_bottom = 140.0
+offset_left = -195.0
+offset_top = -220.0
+offset_right = 195.0
+offset_bottom = 220.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 20
+custom_minimum_size = Vector2(390, 0)
+theme_type_variation = &"ModalPanel"
+
+[node name="VBoxContainer" type="VBoxContainer" parent="UI/MainMenu/MenuCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
 alignment = 1
 
-[node name="Title" type="Label" parent="UI/MainMenu/VBoxContainer"]
+[node name="Title" type="Label" parent="UI/MainMenu/MenuCard/VBoxContainer"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_type_variation = &"TitleLabel"
+theme_override_font_sizes/font_size = 28
 text = "CONQUEST GLOBE"
 horizontal_alignment = 1
 
-[node name="Subtitle" type="Label" parent="UI/MainMenu/VBoxContainer"]
+[node name="Subtitle" type="Label" parent="UI/MainMenu/MenuCard/VBoxContainer"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.6, 0.7, 0.8, 1)
-text = "Alternate History Simulator"
+theme_type_variation = &"MutedLabel"
+text = "Alternate History Grand Strategy"
 horizontal_alignment = 1
 
-[node name="StartGame" type="Button" parent="UI/MainMenu/VBoxContainer"]
-custom_minimum_size = Vector2(0, 50)
+[node name="MenuSeparator" type="HSeparator" parent="UI/MainMenu/MenuCard/VBoxContainer"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+
+[node name="StartGame" type="Button" parent="UI/MainMenu/MenuCard/VBoxContainer"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+theme_override_font_sizes/font_size = 16
 text = "Start Alternate Campaign"
 
-[node name="LoadGameButton" type="Button" parent="UI/MainMenu/VBoxContainer"]
-custom_minimum_size = Vector2(0, 40)
+[node name="LoadGameButton" type="Button" parent="UI/MainMenu/MenuCard/VBoxContainer"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
 text = "Load Campaign"
 
-[node name="AchievementsButton" type="Button" parent="UI/MainMenu/VBoxContainer"]
-custom_minimum_size = Vector2(0, 40)
+[node name="AchievementsButton" type="Button" parent="UI/MainMenu/MenuCard/VBoxContainer"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
 text = "Achievements"
 
-[node name="SettingsButton" type="Button" parent="UI/MainMenu/VBoxContainer"]
-custom_minimum_size = Vector2(0, 40)
+[node name="SettingsButton" type="Button" parent="UI/MainMenu/MenuCard/VBoxContainer"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "Video Settings"
+theme_override_font_sizes/font_size = 14
+text = "Settings"
 
-[node name="CreditsButton" type="Button" parent="UI/MainMenu/VBoxContainer"]
-custom_minimum_size = Vector2(0, 40)
+[node name="CreditsButton" type="Button" parent="UI/MainMenu/MenuCard/VBoxContainer"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
 text = "Credits"
 
 [node name="HUD" type="Control" parent="UI"]
@@ -133,44 +143,88 @@ mouse_filter = 2
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 80.0
+offset_bottom = 56.0
 grow_horizontal = 2
+theme_type_variation = &"TopBarPanel"
 
 [node name="MarginContainer" type="MarginContainer" parent="UI/HUD/TopBar"]
 layout_mode = 2
-theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 10
+theme_override_constants/margin_left = 4
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 4
+theme_override_constants/margin_bottom = 0
 
-[node name="VBoxContainer" type="HBoxContainer" parent="UI/HUD/TopBar/MarginContainer"]
+[node name="TopVBox" type="VBoxContainer" parent="UI/HUD/TopBar/MarginContainer"]
 layout_mode = 2
-alignment = 1
+theme_override_constants/separation = 6
 
-[node name="CountryInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer"]
+[node name="TopRow" type="HBoxContainer" parent="UI/HUD/TopBar/MarginContainer/TopVBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RegionInfoBox" type="VBoxContainer" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 20
+theme_override_constants/separation = 1
+
+[node name="CountryInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow/RegionInfoBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
 text = "Select Starting Region"
-horizontal_alignment = 1
+text_overrun_behavior = 3
+clip_text = true
 
-[node name="FactionInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer"]
+[node name="FactionInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow/RegionInfoBox"]
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.7, 0.8, 0.9, 1)
-theme_override_font_sizes/font_size = 16
+theme_type_variation = &"MutedLabel"
+theme_override_font_sizes/font_size = 12
 text = "Click a region to claim"
-horizontal_alignment = 1
+text_overrun_behavior = 3
+clip_text = true
 
-[node name="HUDSettingsButton" type="Button" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(36, 36)
+[node name="TopRightControls" type="HBoxContainer" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow"]
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 16
-text = "Settings"
-tooltip_text = "Video Settings"
+theme_override_constants/separation = 4
+
+[node name="HUDSettingsButton" type="Button" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow"]
+custom_minimum_size = Vector2(34, 30)
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"IconButton"
+theme_override_font_sizes/font_size = 14
+text = "⚙️"
+tooltip_text = "Settings"
+
+[node name="FPSPill" type="PanelContainer" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"PillPanel"
+
+[node name="FPSLabel" type="Label" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow/FPSPill"]
+custom_minimum_size = Vector2(54, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.32, 0.92, 0.54, 1)
+theme_override_font_sizes/font_size = 11
+text = "-- FPS"
+horizontal_alignment = 1
+mouse_filter = 2
+
+[node name="ResourcesRow" type="PanelContainer" parent="UI/HUD/TopBar/MarginContainer/TopVBox"]
+visible = false
+layout_mode = 2
+theme_type_variation = &"CardPanel"
+
+[node name="ResourcesInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/TopVBox/ResourcesRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "💰 Treasury: $0 (+0.0/s)"
+horizontal_alignment = 1
+text_overrun_behavior = 3
+clip_text = true
 
 [node name="BottomBar" type="PanelContainer" parent="UI/HUD"]
+visible = false
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
@@ -203,21 +257,6 @@ layout_mode = 2
 size_flags_vertical = 4
 text = "Restart Campaign"
 
-[node name="FPSLabel" type="Label" parent="UI/HUD"]
-layout_mode = 1
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -110.0
-offset_top = 6.0
-offset_right = -8.0
-offset_bottom = 30.0
-theme_override_colors/font_color = Color(0.2, 1.0, 0.4, 0.85)
-theme_override_font_sizes/font_size = 14
-text = "FPS: --"
-horizontal_alignment = 2
-mouse_filter = 2
-
 [node name="SettingsPanel" type="Control" parent="UI"]
 script = ExtResource("3_settings")
 visible = false
@@ -228,7 +267,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 0
-z_index = 10
+z_index = 20
 
 [node name="Backdrop" type="ColorRect" parent="UI/SettingsPanel"]
 layout_mode = 1
@@ -237,7 +276,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.0, 0.0, 0.0, 0.65)
+color = Color(0.02, 0.03, 0.06, 0.72)
 mouse_filter = 0
 
 [node name="Background" type="PanelContainer" parent="UI/SettingsPanel"]
@@ -247,63 +286,72 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -220.0
-offset_top = -195.0
-offset_right = 220.0
-offset_bottom = 195.0
+offset_left = -240.0
+offset_top = -250.0
+offset_right = 240.0
+offset_bottom = 250.0
 grow_horizontal = 2
 grow_vertical = 2
+custom_minimum_size = Vector2(480, 0)
+theme_type_variation = &"ModalPanel"
 
 [node name="OuterMargin" type="MarginContainer" parent="UI/SettingsPanel/Background"]
 layout_mode = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 20
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 20
+theme_override_constants/margin_left = 4
+theme_override_constants/margin_top = 2
+theme_override_constants/margin_right = 4
+theme_override_constants/margin_bottom = 2
 
 [node name="VBox" type="VBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="Title" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "Video Settings"
+theme_type_variation = &"TitleLabel"
+text = "SETTINGS"
 horizontal_alignment = 1
 
 [node name="Separator1" type="HSeparator" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
 layout_mode = 2
 
-[node name="FPSRow" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
+[node name="SettingsScroll" type="ScrollContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
+custom_minimum_size = Vector2(0, 340)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="RowsVBox" type="VBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="FPSRow" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="FPSLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/FPSRow"]
+[node name="FPSLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox/FPSRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
 text = "Max FPS"
 vertical_alignment = 1
 
-[node name="OptionButton" type="OptionButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/FPSRow"]
-custom_minimum_size = Vector2(120, 36)
+[node name="OptionButton" type="OptionButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox/FPSRow"]
+custom_minimum_size = Vector2(140, 34)
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
 
-[node name="VSync" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
+[node name="VSync" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="VSyncLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/VSync"]
+[node name="VSyncLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox/VSync"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
 text = "VSync"
 vertical_alignment = 1
 
-[node name="CheckButton" type="CheckButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/VSync"]
+[node name="CheckButton" type="CheckButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/SettingsScroll/RowsVBox/VSync"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
 button_pressed = true
 text = "On"
 
@@ -311,12 +359,13 @@ text = "On"
 layout_mode = 2
 
 [node name="CloseButton" type="Button" parent="UI/SettingsPanel/Background/OuterMargin/VBox"]
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_type_variation = &"AccentButton"
+theme_override_font_sizes/font_size = 15
 text = "Close"
 
-[connection signal="pressed" from="UI/MainMenu/VBoxContainer/StartGame" to="." method="_on_start_game_pressed"]
-[connection signal="pressed" from="UI/MainMenu/VBoxContainer/SettingsButton" to="." method="_on_settings_button_pressed"]
-[connection signal="pressed" from="UI/HUD/TopBar/MarginContainer/VBoxContainer/HUDSettingsButton" to="." method="_on_settings_button_pressed"]
+[connection signal="pressed" from="UI/MainMenu/MenuCard/VBoxContainer/StartGame" to="." method="_on_start_game_pressed"]
+[connection signal="pressed" from="UI/MainMenu/MenuCard/VBoxContainer/SettingsButton" to="." method="_on_settings_button_pressed"]
+[connection signal="pressed" from="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow/HUDSettingsButton" to="." method="_on_settings_button_pressed"]
 [connection signal="pressed" from="UI/HUD/BottomBar/MarginContainer/HBoxContainer/ActionButton" to="." method="_on_action_button_pressed"]

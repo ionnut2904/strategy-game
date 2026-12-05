@@ -26,6 +26,10 @@ var show_all_capitals: bool = false:
 var hovered_subnational_id: String = ""
 var capital_icon: Texture2D = null
 
+# Subnational picking cache (threshold + last result, mirrors get_country_at_pixel)
+var _last_sub_query_pixel: Vector2 = Vector2(-9999, -9999)
+var _last_sub_query_result: String = ""
+
 # Cache scaled polygons to avoid recalculating every frame
 var country_polygons_scaled = {}
 # Cache bounding boxes of scaled polygons for high performance picking
@@ -33,10 +37,19 @@ var country_polygons_bounds = {}
 # Cache closed outline loops to avoid heap allocations in _draw
 var country_polygons_closed = {}
 
+# --- Performance: per-frame state caches (avoid redundant recomputation) ---
+# code -> bool: is the country under an active attack?
+var _under_attack_cache = {}
+# code -> bool: is the country visible to the camera?
+var _visible_cache = {}
+# Precomputed unit-sphere local position per country (avoids per-call sin/cos)
+var _local_pos_cache = {}
+
 # Caches for subnational regions
 var subnational_polygons_scaled = {}
 var subnational_polygons_bounds = {}
 var subnational_polygons_closed = {}
+var subnational_by_parent = {}
 
 var highlight_node: Node2D
 var _last_query_pixel: Vector2 = Vector2(-9999, -9999)
@@ -54,16 +67,42 @@ var attack_renderers: Array[Node2D] = []
 var attack_renderer_targets: Array = ["", "", "", ""]
 var attack_renderer_polygons: Array = [[], [], [], []]
 var _viewport: SubViewport = null
+var overlay_viewport: SubViewport = null
+var overlay_root: Node2D = null
+const OVERLAY_SCALE: float = 0.5
+var _last_drawn_renderer_targets: Array = ["", "", "", ""]
+var _last_drawn_renderer_poly_counts: Array = [0, 0, 0, 0]
+var _overlay_dirty: bool = false
+var _had_visible_overlays: bool = false
+var _cached_game_rules: Node = null
 
 func _ready():
-	# Configure SubViewport resolution dynamically
+	_cached_game_rules = get_node_or_null("/root/GameRules")
+	# Configure SubViewport resolution dynamically (static base map, updated only on demand)
 	var parent = get_parent()
 	if parent is SubViewport:
 		_viewport = parent
 		_viewport.size = Vector2i(int(MAP_WIDTH), int(MAP_HEIGHT))
 		_viewport.msaa_2d = Viewport.MSAA_4X
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		
-	# Initialize attack renderers
+	# Create separate lightweight SubViewport for dynamic overlays (combat sweeps, highlights, arrows)
+	overlay_viewport = SubViewport.new()
+	overlay_viewport.name = "OverlayViewport"
+	overlay_viewport.disable_3d = true
+	overlay_viewport.transparent_bg = true
+	overlay_viewport.size = Vector2i(int(MAP_WIDTH * OVERLAY_SCALE), int(MAP_HEIGHT * OVERLAY_SCALE))
+	overlay_viewport.msaa_2d = Viewport.MSAA_DISABLED
+	overlay_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	overlay_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(overlay_viewport)
+	
+	overlay_root = Node2D.new()
+	overlay_root.name = "OverlayRoot"
+	overlay_root.scale = Vector2(OVERLAY_SCALE, OVERLAY_SCALE)
+	overlay_viewport.add_child(overlay_root)
+		
+	# Initialize attack renderers inside the lightweight overlay viewport
 	for i in range(4):
 		var r = Node2D.new()
 		r.name = "AttackRenderer_" + str(i)
@@ -98,21 +137,26 @@ void fragment() {
 		mat.shader = shader
 		r.material = mat
 		r.visible = false
-		add_child(r)
+		overlay_root.add_child(r)
 		attack_renderers.append(r)
 		
-	# Instantiate highlight layer on top of base map
+	# Instantiate highlight layer on top of attack renderers inside overlay viewport
 	highlight_node = Node2D.new()
 	highlight_node.name = "Highlight2D"
 	highlight_node.draw.connect(_draw_highlights)
-	add_child(highlight_node)
+	overlay_root.add_child(highlight_node)
 		
 	scale_polygons()
 	GameState.connect("ready", scale_polygons) # Re-scale if data updates
 	
 	_load_and_process_capital_icon()
 	
-	set_process(false) # Start paused, only process when flashing
+	set_process(false) # Start paused, only process when flashing or operations are active
+
+func get_overlay_texture() -> Texture2D:
+	if overlay_viewport:
+		return overlay_viewport.get_texture()
+	return null
 
 func trigger_redraw():
 	super.queue_redraw()
@@ -122,8 +166,8 @@ func trigger_redraw():
 func queue_highlight_redraw():
 	if highlight_node:
 		highlight_node.queue_redraw()
-	if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
-		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if overlay_viewport:
+		overlay_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	
 func flash_country(code: String, color: Color, duration: float = 0.5):
 	active_flashes[code] = {
@@ -131,9 +175,8 @@ func flash_country(code: String, color: Color, duration: float = 0.5):
 		"max_duration": duration,
 		"color": color
 	}
+	_overlay_dirty = true
 	set_process(true)
-	if _viewport:
-		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	queue_highlight_redraw()
 
 func is_country_under_active_attack(code: String) -> bool:
@@ -206,21 +249,20 @@ func _draw_attack_renderer(index: int):
 			r.draw_polygon(poly, [Color.WHITE])
 
 func _process(delta):
-	var has_operations = false
-	var game_rules = get_node_or_null("/root/GameRules")
-	if game_rules:
-		has_operations = not game_rules.active_operations.is_empty()
-		
-	var current_under_attack = _get_current_under_attack_countries()
-	if current_under_attack != _last_under_attack_countries:
-		_last_under_attack_countries = current_under_attack
-		trigger_redraw()
+	# Rebuild per-frame state caches once (avoid redundant recomputation downstream)
+	_refresh_state_caches()
+	var game_rules = _cached_game_rules
+	if not game_rules:
+		game_rules = get_node_or_null("/root/GameRules")
+		_cached_game_rules = game_rules
+	var has_operations = game_rules != null and not game_rules.active_operations.is_empty()
 		
 	# Update active attack renderers
-	for r in attack_renderers:
-		r.visible = false
-		
-	for i in range(attack_renderer_targets.size()):
+	var was_visible_mask = 0
+	for i in range(attack_renderers.size()):
+		if attack_renderers[i].visible:
+			was_visible_mask |= (1 << i)
+		attack_renderers[i].visible = false
 		attack_renderer_targets[i] = ""
 		
 	if game_rules:
@@ -234,7 +276,7 @@ func _process(delta):
 			var tgt_code = op["target_code"]
 			if not GameState.countries.has(tgt_code):
 				continue
-			if not is_country_visible_to_camera(tgt_code):
+			if not _visible_cache.get(tgt_code, false):
 				continue
 			if processed_targets.has(tgt_code):
 				continue
@@ -312,39 +354,44 @@ func _process(delta):
 				mat.set_shader_parameter("frontline_width", 3.0)
 				
 				r.visible = true
-				r.queue_redraw()
+				# Only re-triangulate/redraw the CanvasItem if its target country or geometry changed
+				if _last_drawn_renderer_targets[idx] != tgt_code or _last_drawn_renderer_poly_counts[idx] != combined_polys.size():
+					_last_drawn_renderer_targets[idx] = tgt_code
+					_last_drawn_renderer_poly_counts[idx] = combined_polys.size()
+					r.queue_redraw()
 				idx += 1
+				
+	var now_visible_mask = 0
+	for i in range(attack_renderers.size()):
+		if attack_renderers[i].visible:
+			now_visible_mask |= (1 << i)
+	if now_visible_mask != was_visible_mask:
+		_overlay_dirty = true
 				
 	var has_visible_operations = false
 	var has_visible_flashes = false
 	if game_rules:
 		for op in game_rules.active_operations:
-			if op.get("canceled", false) or op.get("is_reinforcement", false):
+			if op.get("canceled", false):
 				continue
 			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
 				continue
 			var tgt_code = op["target_code"]
-			if is_country_visible_to_camera(tgt_code):
+			if _visible_cache.get(tgt_code, false):
 				has_visible_operations = true
 				break
 				
 	for code in active_flashes.keys():
-		if is_country_visible_to_camera(code):
+		if _visible_cache.get(code, false):
 			has_visible_flashes = true
 			break
-			
-	if has_visible_flashes or has_visible_operations:
-		if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
-			_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	else:
-		if _viewport and _viewport.render_target_update_mode != SubViewport.UPDATE_ONCE:
-			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			
 	if active_flashes.is_empty() and not has_operations:
 		set_process(false)
 		update_timer = 0.0
-		if _viewport:
-			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_overlay_dirty = false
+		_had_visible_overlays = false
+		queue_highlight_redraw()
 		return
 		
 	var to_remove = []
@@ -357,11 +404,17 @@ func _process(delta):
 	for code in to_remove:
 		active_flashes.erase(code)
 		
-	# Only queue redraw at the throttled framerate, or instantly if a flash just ended
-	update_timer += delta
-	if update_timer >= UPDATE_INTERVAL or not to_remove.is_empty():
-		update_timer = fmod(update_timer, UPDATE_INTERVAL)
-		queue_highlight_redraw()
+	var has_visible_overlays = has_visible_flashes or has_visible_operations
+	var visibility_transition = (has_visible_overlays != _had_visible_overlays)
+	_had_visible_overlays = has_visible_overlays
+		
+	# Only redraw the lightweight OverlayViewport at the throttled framerate when something visible is animating
+	if has_visible_overlays or not to_remove.is_empty() or _overlay_dirty or visibility_transition:
+		update_timer += delta
+		if update_timer >= UPDATE_INTERVAL or not to_remove.is_empty() or _overlay_dirty or visibility_transition:
+			update_timer = fmod(update_timer, UPDATE_INTERVAL)
+			_overlay_dirty = false
+			queue_highlight_redraw()
 
 func clean_polygon(poly: PackedVector2Array) -> PackedVector2Array:
 	var cleaned = PackedVector2Array()
@@ -632,11 +685,20 @@ func scale_polygons():
 		country_polygons_scaled[code] = scaled_polys
 		country_polygons_bounds[code] = scaled_bounds
 		country_polygons_closed[code] = closed_polys
+		# Precompute unit-sphere local position for visibility checks (avoids per-call sin/cos)
+		var lat_rad = deg_to_rad(GameState.countries[code]["center_2d"].y)
+		var lon_rad = deg_to_rad(GameState.countries[code]["center_2d"].x)
+		_local_pos_cache[code] = Vector3(
+			-sin(lon_rad) * cos(lat_rad),
+			sin(lat_rad),
+			-cos(lon_rad) * cos(lat_rad)
+		)
 
 	# Scale subnational regions
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
 	subnational_polygons_closed.clear()
+	subnational_by_parent.clear()
 	for code in GameState.subnational_regions.keys():
 		var scaled_polys = []
 		var scaled_bounds = []
@@ -654,7 +716,9 @@ func scale_polygons():
 					scaled_poly.append(to_pixel(pt))
 				scaled_poly = clean_pixel_polygon(scaled_poly)
 				if scaled_poly.size() >= 3:
-					scaled_poly = simplify_polyline(scaled_poly, 0.15)
+					var simplified = simplify_polyline(scaled_poly, 0.15)
+					if simplified.size() >= 3 and not Geometry2D.triangulate_polygon(simplified).is_empty():
+						scaled_poly = simplified
 				if scaled_poly.size() < 3:
 					continue
 				var min_pt = scaled_poly[0]
@@ -675,6 +739,11 @@ func scale_polygons():
 		subnational_polygons_scaled[code] = scaled_polys
 		subnational_polygons_bounds[code] = scaled_bounds
 		subnational_polygons_closed[code] = closed_polys
+		var parent_code = GameState.subnational_regions[code].get("parent_country", "")
+		if parent_code != "":
+			if not subnational_by_parent.has(parent_code):
+				subnational_by_parent[parent_code] = []
+			subnational_by_parent[parent_code].append(code)
 	trigger_redraw()
 
 # Converts geographic lon/lat coords to texture pixel coordinates.
@@ -695,7 +764,19 @@ func get_country_at_pixel(pixel_pos: Vector2) -> String:
 		return _last_query_result
 		
 	_last_query_pixel = pixel_pos
+	# Fast path: re-check the previously hovered country first before scanning all 201 countries
+	if _last_query_result != "" and country_polygons_scaled.has(_last_query_result):
+		var cached_bounds = country_polygons_bounds.get(_last_query_result, [])
+		var cached_polys = country_polygons_scaled[_last_query_result]
+		for i in range(cached_polys.size()):
+			if i < cached_bounds.size() and not cached_bounds[i].has_point(pixel_pos):
+				continue
+			if Geometry2D.is_point_in_polygon(pixel_pos, cached_polys[i]):
+				return _last_query_result
+
 	for code in country_polygons_scaled.keys():
+		if code == _last_query_result:
+			continue
 		var bounds_list = country_polygons_bounds.get(code, [])
 		var polys = country_polygons_scaled[code]
 		for i in range(polys.size()):
@@ -709,7 +790,13 @@ func get_country_at_pixel(pixel_pos: Vector2) -> String:
 	return ""
 
 # Find which subnational region contains a given texture-space pixel position.
+# Uses a pixel-distance threshold + last-result cache (mirrors get_country_at_pixel)
+# to avoid redundant full scans on every mouse motion.
 func get_subnational_region_at_pixel(pixel_pos: Vector2) -> String:
+	if pixel_pos.distance_to(_last_sub_query_pixel) < 2.0:
+		return _last_sub_query_result
+		
+	_last_sub_query_pixel = pixel_pos
 	for code in subnational_polygons_scaled.keys():
 		var bounds_list = subnational_polygons_bounds.get(code, [])
 		var polys = subnational_polygons_scaled[code]
@@ -718,7 +805,9 @@ func get_subnational_region_at_pixel(pixel_pos: Vector2) -> String:
 				if not bounds_list[i].has_point(pixel_pos):
 					continue
 			if Geometry2D.is_point_in_polygon(pixel_pos, polys[i]):
+				_last_sub_query_result = code
 				return code
+	_last_sub_query_result = ""
 	return ""
 
 func set_hovered_country(code: String):
@@ -866,66 +955,101 @@ func merge_polygon_list(polys: Array) -> Array:
 	return deflated_polys
 
 func is_subnational_visible_to_camera(sub_code: String) -> bool:
-	var parts = sub_code.split("_")
+	var sub_info = GameState.subnational_regions.get(sub_code)
+	if sub_info:
+		var parent_code = sub_info.get("parent_country", "")
+		if parent_code != "":
+			return _visible_cache.get(parent_code, is_country_visible_to_camera(parent_code))
+	var parts = sub_code.split("-")
 	if parts.size() > 0:
-		return is_country_visible_to_camera(parts[0])
+		return _visible_cache.get(parts[0], is_country_visible_to_camera(parts[0]))
 	return true
 
-func is_country_visible_to_camera(code: String) -> bool:
+func _get_camera_visibility_params() -> Dictionary:
 	var main_node = get_parent().get_parent()
 	if not main_node or not ("camera_controller" in main_node) or not ("globe_mesh" in main_node):
-		return true
-		
+		return {"valid": false}
 	var camera_controller = main_node.camera_controller
 	if not camera_controller or not camera_controller.camera:
-		return true
-		
+		return {"valid": false}
 	var camera = camera_controller.camera
 	if not camera.is_inside_tree() or not camera.current:
-		return true
-		
+		return {"valid": false}
 	var globe = main_node.globe_mesh
 	if not globe or not globe.is_inside_tree():
-		return true
-		
-	var zoom_level = camera.position.z
-	if zoom_level > 2.5:
-		return true # Disable culling when zoomed out
-		
+		return {"valid": false}
+	var cam_local_pos = globe.to_local(camera.global_position)
+	var cam_dist = cam_local_pos.length()
+	if cam_dist < 0.001:
+		return {"valid": false}
+	var cam_local_dir = cam_local_pos / cam_dist
+	# Horizon dot threshold on unit sphere with generous margin for large countries
+	var min_dot = clamp((1.0 / max(cam_dist, 1.05)) - 0.45, -0.25, 0.40)
+	return {"valid": true, "dir": cam_local_dir, "min_dot": min_dot}
+
+func is_country_visible_to_camera(code: String) -> bool:
 	var c_data = GameState.countries.get(code)
 	if not c_data:
 		return false
-		
-	var center_lat_lon = c_data["center_2d"]
-	var lat_rad = deg_to_rad(center_lat_lon.y)
-	var lon_rad = deg_to_rad(center_lat_lon.x)
-	var local_pos = Vector3(
-		-sin(lon_rad) * cos(lat_rad),
-		sin(lat_rad),
-		-cos(lon_rad) * cos(lat_rad)
-	)
+	var params = _get_camera_visibility_params()
+	if not params["valid"]:
+		return true
+	var local_pos = _local_pos_cache.get(code, Vector3.ZERO)
+	if local_pos == Vector3.ZERO:
+		var center_lat_lon = c_data["center_2d"]
+		var lat_rad = deg_to_rad(center_lat_lon.y)
+		var lon_rad = deg_to_rad(center_lat_lon.x)
+		local_pos = Vector3(
+			-sin(lon_rad) * cos(lat_rad),
+			sin(lat_rad),
+			-cos(lon_rad) * cos(lat_rad)
+		)
+		_local_pos_cache[code] = local_pos
+	return local_pos.dot(params["dir"]) >= params["min_dot"]
+
+# Rebuild per-frame state caches once, so _draw/_draw_highlights/_process
+# do O(countries) cache lookups instead of O(countries × ops) recomputation.
+func _refresh_state_caches():
+	var game_rules = _cached_game_rules
+	if not game_rules:
+		game_rules = get_node_or_null("/root/GameRules")
+		_cached_game_rules = game_rules
+	_under_attack_cache.clear()
+	if game_rules:
+		for op in game_rules.active_operations:
+			if op.get("canceled", false) or op.get("is_reinforcement", false):
+				continue
+			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
+				continue
+			var tgt = op["target_code"]
+			_under_attack_cache[tgt] = true
+			for other_code in GameState.countries.keys():
+				if other_code.begins_with(tgt + "_"):
+					var c_data = GameState.countries.get(other_code)
+					if c_data and c_data["owner"] == op["attacker_faction"]:
+						_under_attack_cache[other_code] = true
 	
-	var world_pos = globe.global_transform * local_pos
-	var world_normal = (globe.global_transform.basis * local_pos).normalized()
-	
-	var cam_pos = camera.global_position
-	var to_cam = cam_pos - world_pos
-	var dot = world_normal.dot(to_cam.normalized())
-	if dot < -0.2:
-		return false
-		
-	var cam_to_globe = -cam_pos
-	var cam_to_country = world_pos - cam_pos
-	var cos_angle = cam_to_globe.normalized().dot(cam_to_country.normalized())
-	var angle_deg = rad_to_deg(acos(clamp(cos_angle, -1.0, 1.0)))
-	
-	var max_angle = 35.0
-	if zoom_level < 2.0:
-		max_angle = 45.0
-	if zoom_level < 1.5:
-		max_angle = 55.0
-		
-	return angle_deg <= max_angle
+	_visible_cache.clear()
+	var params = _get_camera_visibility_params()
+	if not params["valid"]:
+		for code in GameState.countries.keys():
+			_visible_cache[code] = true
+		return
+	var cam_dir: Vector3 = params["dir"]
+	var min_dot: float = params["min_dot"]
+	for code in GameState.countries.keys():
+		var local_pos = _local_pos_cache.get(code, Vector3.ZERO)
+		if local_pos == Vector3.ZERO:
+			var center_lat_lon = GameState.countries[code]["center_2d"]
+			var lat_rad = deg_to_rad(center_lat_lon.y)
+			var lon_rad = deg_to_rad(center_lat_lon.x)
+			local_pos = Vector3(
+				-sin(lon_rad) * cos(lat_rad),
+				sin(lat_rad),
+				-cos(lon_rad) * cos(lat_rad)
+			)
+			_local_pos_cache[code] = local_pos
+		_visible_cache[code] = local_pos.dot(cam_dir) >= min_dot
 
 func _draw():
 	# 1. Fill background (Ocean)
@@ -933,9 +1057,6 @@ func _draw():
 	
 	# 2. Draw country base fills & dark borders directly by owner
 	for code in country_polygons_scaled.keys():
-		if is_country_under_active_attack(code):
-			continue
-			
 		var c_data = GameState.countries[code]
 		var faction_id = c_data["owner"]
 		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
@@ -1053,8 +1174,15 @@ func interpolate_path_pixels_cached(src: Dictionary, ratio: float) -> Dictionary
 	return {"position": path_pixels[-1], "direction": Vector2.RIGHT}
 
 func _draw_highlights():
+	# Refresh visibility cache when _process is paused so hover/staged ops stay accurate
+	if not is_processing():
+		_refresh_state_caches()
+
 	# Draw outlines for countries under active attack (around their combined cache shape)
-	var game_rules = get_node_or_null("/root/GameRules")
+	var game_rules = _cached_game_rules
+	if not game_rules:
+		game_rules = get_node_or_null("/root/GameRules")
+		_cached_game_rules = game_rules
 	if game_rules:
 		for op in game_rules.active_operations:
 			if op.get("canceled", false) or op.get("is_reinforcement", false):
@@ -1062,74 +1190,90 @@ func _draw_highlights():
 			if op.get("is_staged", false) and not op.get("waiting_for_sources", []).is_empty():
 				continue
 			var tgt_code = op["target_code"]
-			if not is_country_visible_to_camera(tgt_code):
+			if not _visible_cache.get(tgt_code, false):
 				continue
-			var combined = op.get("_cached_combined_polys", [])
-			for poly in combined:
-				if poly.size() >= 3:
-					var closed_poly = PackedVector2Array(poly)
-					closed_poly.append(poly[0])
-					highlight_node.draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
+			var closed_combined = []
+			if op.has("_cached_combined_closed"):
+				closed_combined = op["_cached_combined_closed"]
+			else:
+				var combined = op.get("_cached_combined_polys", [])
+				for poly in combined:
+					if poly.size() >= 3:
+						var closed_poly = PackedVector2Array(poly)
+						closed_poly.append(poly[0])
+						closed_combined.append(closed_poly)
+				if not closed_combined.is_empty():
+					op["_cached_combined_closed"] = closed_combined
+			for closed_poly in closed_combined:
+				highlight_node.draw_polyline(closed_poly, Color(0.08, 0.08, 0.08, 0.75), 1.5 * LINE_SCALE, true)
 
 	# Draw hover and selection overlays on top of the static base map.
 	# This node redraws frequently when the mouse hovers over boundaries,
 	# but only draws at most two countries (very low CPU/GPU cost).
-	
-	# Draw hovered subnational region overlay if enabled
-	if show_subdivisions and hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
-		if is_subnational_visible_to_camera(hovered_subnational_id):
-			var polys = subnational_polygons_scaled[hovered_subnational_id]
-			var draw_color = Color(1.0, 1.0, 1.0, 0.2)
-			for poly in polys:
-				if poly.size() >= 3:
-					highlight_node.draw_polygon(poly, [draw_color])
-			var closed_polys = subnational_polygons_closed.get(hovered_subnational_id, [])
-			for closed_poly in closed_polys:
-				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
 
-	# 1. Draw hovered country highlight (lightened base color) and outline (crisp white)
+	# 1. Draw hovered country highlight fill (lightened base color)
 	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
-		if is_country_visible_to_camera(hovered_country_id):
-			var polys = country_polygons_scaled[hovered_country_id]
-			var c_data = GameState.countries[hovered_country_id]
-			var faction_id = c_data["owner"]
-			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
-			var draw_color = faction["color"].lightened(0.15)
-			
-			# Draw highlight fill
-			for poly in polys:
-				if poly.size() >= 3:
-					highlight_node.draw_polygon(poly, [draw_color])
-			
-			# Draw outline outline on top (only if not also selected)
-			if not selected_countries_ids.has(hovered_country_id):
-				var closed_polys = country_polygons_closed.get(hovered_country_id, [])
-				for closed_poly in closed_polys:
-					highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0), 2.5 * LINE_SCALE, true)
-					
-			# Draw the hovered country's capital marker on top of the highlight
-			if GameState.capital_cities.has(hovered_country_id):
-				var cap = GameState.capital_cities[hovered_country_id]
-				if cap["city"] != "N/A":
-					_draw_capital_marker(highlight_node, Vector2(cap["lon"], cap["lat"]), cap["city"], Color(1.0, 0.92, 0.25, 1.0), Color(1.0, 1.0, 1.0, 1.0), int(15 * LINE_SCALE), int(12 * LINE_SCALE))
-				
-	# 2. Draw selected countries highlights (lightened base color) and outlines (glowing gold)
+		var polys = country_polygons_scaled[hovered_country_id]
+		var c_data = GameState.countries[hovered_country_id]
+		var faction_id = c_data["owner"]
+		var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
+		var draw_color = faction["color"].lightened(0.15)
+		
+		for poly in polys:
+			if poly.size() >= 3:
+				highlight_node.draw_polygon(poly, [draw_color])
+
+	# 2. Draw selected countries highlight fills (lightened base color)
 	for selected_code in selected_countries_ids:
 		if selected_code != "" and country_polygons_scaled.has(selected_code):
-			if not is_country_visible_to_camera(selected_code):
-				continue
 			var polys = country_polygons_scaled[selected_code]
 			var c_data = GameState.countries[selected_code]
 			var faction_id = c_data["owner"]
 			var faction = GameState.FACTIONS.get(faction_id, GameState.FACTIONS["neutral"])
 			var draw_color = faction["color"].lightened(0.3)
 			
-			# Draw highlight fill
 			for poly in polys:
 				if poly.size() >= 3:
 					highlight_node.draw_polygon(poly, [draw_color])
-			
-			# Draw highlight outline on top
+
+	# 2.5. Draw subnational borders over hovered/selected fills + hovered subnational region overlay
+	if show_subdivisions:
+		var highlighted_parents = []
+		if hovered_country_id != "":
+			highlighted_parents.append(hovered_country_id)
+		for selected_code in selected_countries_ids:
+			if selected_code != "" and not highlighted_parents.has(selected_code):
+				highlighted_parents.append(selected_code)
+		for parent_code in highlighted_parents:
+			for sub_code in subnational_by_parent.get(parent_code, []):
+				for closed_poly in subnational_polygons_closed.get(sub_code, []):
+					highlight_node.draw_polyline(closed_poly, Color(0.25, 0.25, 0.25, 0.55), 1.0 * LINE_SCALE, true)
+
+		if hovered_subnational_id != "" and subnational_polygons_scaled.has(hovered_subnational_id):
+			if is_subnational_visible_to_camera(hovered_subnational_id):
+				var sub_polys = subnational_polygons_scaled[hovered_subnational_id]
+				var sub_fill = Color(1.0, 1.0, 1.0, 0.2)
+				for poly in sub_polys:
+					if poly.size() >= 3:
+						highlight_node.draw_polygon(poly, [sub_fill])
+				var sub_closed = subnational_polygons_closed.get(hovered_subnational_id, [])
+				for closed_poly in sub_closed:
+					highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0, 0.8), 2.0 * LINE_SCALE, true)
+
+	# 2.8. Draw hovered & selected country outlines and hovered capital marker on top
+	if hovered_country_id != "" and country_polygons_scaled.has(hovered_country_id):
+		if not selected_countries_ids.has(hovered_country_id):
+			var closed_polys = country_polygons_closed.get(hovered_country_id, [])
+			for closed_poly in closed_polys:
+				highlight_node.draw_polyline(closed_poly, Color(1.0, 1.0, 1.0), 2.5 * LINE_SCALE, true)
+				
+		if GameState.capital_cities.has(hovered_country_id):
+			var cap = GameState.capital_cities[hovered_country_id]
+			if cap["city"] != "N/A":
+				_draw_capital_marker(highlight_node, Vector2(cap["lon"], cap["lat"]), cap["city"], Color(1.0, 0.92, 0.25, 1.0), Color(1.0, 1.0, 1.0, 1.0), int(15 * LINE_SCALE), int(12 * LINE_SCALE))
+
+	for selected_code in selected_countries_ids:
+		if selected_code != "" and country_polygons_scaled.has(selected_code):
 			var closed_polys = country_polygons_closed.get(selected_code, [])
 			for closed_poly in closed_polys:
 				highlight_node.draw_polyline(closed_poly, Color(1.0, 0.85, 0.1), 4.0 * LINE_SCALE, true)
@@ -1137,7 +1281,7 @@ func _draw_highlights():
 	# 3. Draw active country flashes
 	for code in active_flashes.keys():
 		if country_polygons_scaled.has(code):
-			if not is_country_visible_to_camera(code):
+			if not _visible_cache.get(code, false):
 				continue
 			var flash = active_flashes[code]
 			var alpha = flash["timer"] / flash["max_duration"]
@@ -1151,7 +1295,6 @@ func _draw_highlights():
 	# 4 & 5. Process active operations in a single pass to gather conflict outlines and arrow graphics
 	var conflict_countries = {} # code -> Color
 	var arrows_to_draw = []
-	game_rules = get_node_or_null("/root/GameRules")
 	
 	if game_rules and not game_rules.active_operations.is_empty():
 		var font = ThemeDB.fallback_font
@@ -1167,7 +1310,7 @@ func _draw_highlights():
 			if not GameState.countries.has(tgt_code):
 				continue
 				
-			if not is_country_visible_to_camera(tgt_code):
+			if not _visible_cache.get(tgt_code, false):
 				continue
 			
 			conflict_countries[tgt_code] = faction_color
@@ -1245,7 +1388,7 @@ func _draw_highlights():
 		var time_sec = Time.get_ticks_msec() / 1000.0
 		var pulse = 0.5 + 0.5 * sin(time_sec * 8.0) # fast pulse frequency
 		for code in conflict_countries.keys():
-			if not is_country_visible_to_camera(code):
+			if not _visible_cache.get(code, false):
 				continue
 			var border_color = conflict_countries[code]
 			var pulse_color = Color(border_color.r, border_color.g, border_color.b, 0.35 + 0.65 * pulse)
@@ -1509,6 +1652,10 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		
 	target_country["polygons"] = defender_geo_polys
 	target_country["center_2d"] = GameState.calculate_centroid(defender_geo_polys)
+	# Update precomputed local position for visibility checks
+	var lat_rad = deg_to_rad(target_country["center_2d"].y)
+	var lon_rad = deg_to_rad(target_country["center_2d"].x)
+	_local_pos_cache[target_code] = Vector3(-sin(lon_rad) * cos(lat_rad), sin(lat_rad), -cos(lon_rad) * cos(lat_rad))
 	var target_bounds = []
 	for poly in defender_geo_polys:
 		var min_pt = poly[0]
@@ -1565,9 +1712,15 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 			"center_2d": GameState.calculate_centroid(attacker_geo_polys)
 		}
 		GameState.countries[new_code] = new_country
+		# Update precomputed local position for the new/split country
+		var n_lat = deg_to_rad(new_country["center_2d"].y)
+		var n_lon = deg_to_rad(new_country["center_2d"].x)
+		_local_pos_cache[new_code] = Vector3(-sin(n_lon) * cos(n_lat), sin(n_lat), -cos(n_lon) * cos(n_lat))
 		
 	_build_scaled_cache_for_country(target_code)
 	_build_scaled_cache_for_country(new_code)
+	_last_drawn_renderer_targets = ["", "", "", ""]
+	_last_drawn_renderer_poly_counts = [0, 0, 0, 0]
 	
 	var main_loop = Engine.get_main_loop()
 	if main_loop:
@@ -1611,6 +1764,10 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 			parent_bounds.append(Rect2(min_pt, max_pt - min_pt))
 		parent_country["bounds"] = parent_bounds
 		parent_country["center_2d"] = GameState.calculate_centroid(parent_country["polygons"])
+		# Update precomputed local position for the merged parent
+		var p_lat = deg_to_rad(parent_country["center_2d"].y)
+		var p_lon = deg_to_rad(parent_country["center_2d"].x)
+		_local_pos_cache[parent_code] = Vector3(-sin(p_lon) * cos(p_lat), sin(p_lat), -cos(p_lon) * cos(p_lat))
 		
 		for code in to_delete:
 			GameState.countries.erase(code)
@@ -1626,4 +1783,6 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 					main_node.remove_labels_for_deleted_country(code)
 					
 		_build_scaled_cache_for_country(parent_code)
+		_last_drawn_renderer_targets = ["", "", "", ""]
+		_last_drawn_renderer_poly_counts = [0, 0, 0, 0]
 		trigger_redraw()

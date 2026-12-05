@@ -30,48 +30,99 @@ const ISO_MAP = {
     "LK": "LKA", "SD": "SDN", "SR": "SUR", "SJ": "SJM", "SE": "SWE", "CH": "CHE", "SY": "SYR", "TW": "TWN", "TJ": "TJK", "TZ": "TZA",
     "TH": "THA", "TL": "TLS", "TG": "TGO", "TK": "TKL", "TO": "TON", "TT": "TTO", "TN": "TUN", "TR": "TUR", "TM": "TKM", "TC": "TCA",
     "TV": "TUV", "UG": "UGA", "UA": "UKR", "AE": "ARE", "GB": "GBR", "UM": "UMI", "US": "USA", "UY": "URY", "UZ": "UZB", "VU": "VUT",
-    "MA": "MAR", "VE": "VEN", "VN": "VNM", "VG": "VGB", "VI": "VIR", "WF": "WLF", "EH": "ESH", "YE": "YEM", "ZM": "ZMB", "ZW": "ZWE"
+    "MA": "MAR", "VE": "VEN", "VN": "VNM", "VG": "VGB", "VI": "VIR", "WF": "WLF", "EH": "SAH", "YE": "YEM", "ZM": "ZMB", "ZW": "ZWE",
+    "XK": "KOS"
 };
 
-// Map of country codes to full country names
+// Map of country codes to full country names (matches world_regions.json)
 const COUNTRY_NAMES = {
-    "AFG": "Afghanistan", "AGO": "Angola", "ALB": "Albania", "ARE": "United Arab Emirates", 
-    "ARG": "Argentina", "ARM": "Armenia", "ATA": "Antarctica", "ATF": "French Southern Territories", 
-    "AUS": "Australia", "AUT": "Austria", "AZE": "Azerbaijan", "BDI": "Burundi", "BEL": "Belgium", 
-    "BEN": "Benin", "BFA": "Burkina Faso", "BGD": "Bangladesh", "BGR": "Bulgaria", "BHS": "Bahamas", 
-    "BIH": "Bosnia and Herzegovina", "BLR": "Belarus", "BLZ": "Belize", "BOL": "Bolivia", 
-    "BRA": "Brazil", "BRN": "Brunei", "BTN": "Bhutan", "BWA": "Botswana", "CAF": "Central African Republic", 
-    "CAN": "Canada", "CHE": "Switzerland", "CHL": "Chile", "CHN": "China", "CIV": "Ivory Coast", 
-    "CMR": "Cameroon", "COD": "Democratic Republic of the Congo", "COG": "Republic of the Congo", 
-    "COL": "Colombia", "CRI": "Costa Rica", "CUB": "Cuba", "CYP": "Cyprus", "CZE": "Czech Republic", 
-    "DEU": "Germany", "DJI": "Djibouti", "DNK": "Denmark", "DOM": "Dominican Republic", 
-    "DZA": "Algeria", "ECU": "Ecuador", "EGY": "Egypt", "ERI": "Eritrea", "ESP": "Spain", 
-    "EST": "Estonia", "ETH": "Ethiopia", "FIN": "Finland", "FJI": "Fiji", "FLK": "Falkland Islands", 
-    "FRA": "France", "GAB": "Gabon", "GBR": "United Kingdom", "GEO": "Georgia", "GHA": "Ghana", 
-    "GIN": "Guinea", "GMB": "Gambia", "GNB": "Guinea-Bissau", "GNQ": "Equatorial Guinea", 
-    "GRC": "Greece", "GRL": "Greenland", "GTM": "Guatemala", "GUY": "Guyana", "HND": "Honduras", 
-    "HRV": "Croatia", "HTI": "Haiti", "HUN": "Hungary", "IDN": "Indonesia", "IND": "India", 
-    "IRL": "Ireland", "IRN": "Iran", "IRQ": "Iraq", "ISL": "Iceland", "ISR": "Israel", 
-    "ITA": "Italy", "JAM": "Jamaica", "JOR": "Jordan", "JPN": "Japan", "KAZ": "Kazakhstan", 
-    "KEN": "Kenya", "KGZ": "Kyrgyzstan", "KHM": "Cambodia", "KOR": "South Korea", "KWT": "Kuwait", 
-    "LAO": "Laos", "LBN": "Lebanon", "LBR": "Liberia", "LBY": "Libya", "LKA": "Sri Lanka", 
-    "LSO": "Lesotho", "LTU": "Lithuania", "LUX": "Luxembourg", "LVA": "Latvia", "MAR": "Morocco", 
-    "MDA": "Moldova", "MDG": "Madagascar", "MEX": "Mexico", "MKD": "Macedonia", "MLI": "Mali", 
-    "MMR": "Myanmar", "MNE": "Montenegro", "MNG": "Mongolia", "MOZ": "Mozambique", "MRT": "Mauritania", 
-    "MWI": "Malawi", "MYS": "Malaysia", "NAM": "Namibia", "NCL": "New Caledonia", "NER": "Niger", 
-    "NGA": "Nigeria", "NIC": "Nicaragua", "NLD": "Netherlands", "NOR": "Norway", "NPL": "Nepal", 
-    "NZL": "New Zealand", "OMN": "Oman", "PAK": "Pakistan", "PAN": "Panama", "PER": "Peru", 
-    "PHL": "Philippines", "PNG": "Papua New Guinea", "POL": "Poland", "PRI": "Puerto Rico", 
-    "PRK": "North Korea", "PRT": "Portugal", "PRY": "Paraguay", "QAT": "Qatar", "ROU": "Romania", 
-    "RUS": "Russia", "RWA": "Rwanda", "ESH": "Western Sahara", "SAU": "Saudi Arabia", "SDN": "Sudan", 
-    "SEN": "Senegal", "SGP": "Singapore", "SLB": "Solomon Islands", "SLE": "Sierra Leone", 
-    "SLV": "El Salvador", "SOM": "Somalia", "SRB": "Serbia", "SSD": "South Sudan", "SUR": "Suriname", 
-    "SVK": "Slovakia", "SVN": "Slovenia", "SWE": "Sweden", "SWZ": "Swaziland", "SYR": "Syria", 
-    "TCD": "Chad", "TGO": "Togo", "THA": "Thailand", "TJK": "Tajikistan", "TKM": "Turkmenistan", 
-    "TLS": "East Timor", "TTO": "Trinidad and Tobago", "TUN": "Tunisia", "TUR": "Turkey", 
-    "TWN": "Taiwan", "TZA": "Tanzania", "UGA": "Uganda", "UKR": "Ukraine", "URY": "Uruguay", 
-    "USA": "United States of America", "UZB": "Uzbekistan", "VEN": "Venezuela", "VNM": "Vietnam", 
-    "VUT": "Vanuatu", "YEM": "Yemen", "ZAF": "South Africa", "ZMB": "Zambia", "ZWE": "Zimbabwe"
+    "AFG": "Afghanistan", "AGO": "Angola", "ALB": "Albania", "AND": "Andorra", "ARE": "United Arab Emirates",
+    "ARG": "Argentina", "ARM": "Armenia", "ATA": "Antarctica", "ATG": "Antigua and Barbuda",
+    "AUS": "Australia", "AUT": "Austria", "AZE": "Azerbaijan", "BDI": "Burundi", "BEL": "Belgium",
+    "BEN": "Benin", "BFA": "Burkina Faso", "BGD": "Bangladesh", "BGR": "Bulgaria", "BHR": "Bahrain", "BHS": "Bahamas",
+    "BIH": "Bosnia and Herzegovina", "BLR": "Belarus", "BLZ": "Belize", "BOL": "Bolivia",
+    "BRA": "Brazil", "BRB": "Barbados", "BRN": "Brunei", "BTN": "Bhutan", "BWA": "Botswana", "CAF": "Central African Republic",
+    "CAN": "Canada", "CHE": "Switzerland", "CHL": "Chile", "CHN": "China", "CIV": "Ivory Coast",
+    "CMR": "Cameroon", "COD": "Democratic Republic of the Congo", "COG": "Republic of the Congo",
+    "COL": "Colombia", "COM": "Comoros", "CPV": "Cabo Verde", "CRI": "Costa Rica", "CUB": "Cuba", "CYP": "Cyprus", "CZE": "Czech Republic",
+    "DEU": "Germany", "DJI": "Djibouti", "DMA": "Dominica", "DNK": "Denmark", "DOM": "Dominican Republic",
+    "DZA": "Algeria", "ECU": "Ecuador", "EGY": "Egypt", "ERI": "Eritrea", "ESP": "Spain",
+    "EST": "Estonia", "ETH": "Ethiopia", "FIN": "Finland", "FJI": "Fiji",
+    "FRA": "France", "FSM": "Micronesia", "GAB": "Gabon", "GBR": "United Kingdom", "GEO": "Georgia", "GHA": "Ghana",
+    "GIN": "Guinea", "GMB": "Gambia", "GNB": "Guinea-Bissau", "GNQ": "Equatorial Guinea",
+    "GRC": "Greece", "GRD": "Grenada", "GTM": "Guatemala", "GUY": "Guyana", "HND": "Honduras",
+    "HRV": "Croatia", "HTI": "Haiti", "HUN": "Hungary", "IDN": "Indonesia", "IND": "India",
+    "IRL": "Ireland", "IRN": "Iran", "IRQ": "Iraq", "ISL": "Iceland", "ISR": "Israel",
+    "ITA": "Italy", "JAM": "Jamaica", "JOR": "Jordan", "JPN": "Japan", "KAZ": "Kazakhstan",
+    "KEN": "Kenya", "KGZ": "Kyrgyzstan", "KHM": "Cambodia", "KIR": "Kiribati", "KNA": "Saint Kitts and Nevis",
+    "KOR": "South Korea", "KOS": "Kosovo", "KWT": "Kuwait",
+    "LAO": "Laos", "LBN": "Lebanon", "LBR": "Liberia", "LBY": "Libya", "LCA": "Saint Lucia", "LIE": "Liechtenstein", "LKA": "Sri Lanka",
+    "LSO": "Lesotho", "LTU": "Lithuania", "LUX": "Luxembourg", "LVA": "Latvia", "MAR": "Morocco", "MCO": "Monaco",
+    "MDA": "Moldova", "MDG": "Madagascar", "MDV": "Maldives", "MEX": "Mexico", "MHL": "Marshall Islands", "MKD": "Macedonia", "MLI": "Mali",
+    "MLT": "Malta", "MMR": "Myanmar", "MNE": "Montenegro", "MNG": "Mongolia", "MOZ": "Mozambique", "MRT": "Mauritania",
+    "MUS": "Mauritius", "MWI": "Malawi", "MYS": "Malaysia", "NAM": "Namibia", "NER": "Niger",
+    "NGA": "Nigeria", "NIC": "Nicaragua", "NLD": "Netherlands", "NOR": "Norway", "NPL": "Nepal", "NRU": "Nauru",
+    "NZL": "New Zealand", "OMN": "Oman", "PAK": "Pakistan", "PAN": "Panama", "PER": "Peru",
+    "PHL": "Philippines", "PLW": "Palau", "PNG": "Papua New Guinea", "POL": "Poland",
+    "PRK": "North Korea", "PRT": "Portugal", "PRY": "Paraguay", "PSE": "Palestine", "QAT": "Qatar", "ROU": "Romania",
+    "RUS": "Russia", "RWA": "Rwanda", "SAH": "Western Sahara", "SAU": "Saudi Arabia", "SDN": "Sudan",
+    "SEN": "Senegal", "SGP": "Singapore", "SLB": "Solomon Islands", "SLE": "Sierra Leone",
+    "SLV": "El Salvador", "SMR": "San Marino", "SOM": "Somalia", "SRB": "Serbia", "SSD": "South Sudan", "STP": "Sao Tome and Principe", "SUR": "Suriname",
+    "SVK": "Slovakia", "SVN": "Slovenia", "SWE": "Sweden", "SWZ": "Eswatini", "SYC": "Seychelles", "SYR": "Syria",
+    "TCD": "Chad", "TGO": "Togo", "THA": "Thailand", "TJK": "Tajikistan", "TKM": "Turkmenistan",
+    "TLS": "East Timor", "TON": "Tonga", "TTO": "Trinidad and Tobago", "TUN": "Tunisia", "TUR": "Turkey",
+    "TWN": "Taiwan", "TZA": "Tanzania", "UGA": "Uganda", "UKR": "Ukraine", "URY": "Uruguay",
+    "USA": "United States of America", "UZB": "Uzbekistan", "VAT": "Vatican City", "VCT": "Saint Vincent and the Grenadines",
+    "VEN": "Venezuela", "VNM": "Vietnam", "VUT": "Vanuatu", "WSM": "Samoa", "YEM": "Yemen", "ZAF": "South Africa", "ZMB": "Zambia", "ZWE": "Zimbabwe"
+};
+
+// Overseas/dependent territories that are merged into a parent country in world_regions.json
+const TERRITORY_PARENTS = {
+    "GL": { parent: "DNK", name: "Greenland" },
+    "FO": { parent: "DNK", name: "Faroe Islands" },
+    "GF": { parent: "FRA", name: "French Guiana" },
+    "NC": { parent: "FRA", name: "New Caledonia" },
+    "PF": { parent: "FRA", name: "French Polynesia" },
+    "TF": { parent: "FRA", name: "French Southern Territories" },
+    "RE": { parent: "FRA", name: "Reunion" },
+    "MQ": { parent: "FRA", name: "Martinique" },
+    "GP": { parent: "FRA", name: "Guadeloupe" },
+    "YT": { parent: "FRA", name: "Mayotte" },
+    "BL": { parent: "FRA", name: "Saint Barthelemy" },
+    "MF": { parent: "FRA", name: "Saint Martin" },
+    "PM": { parent: "FRA", name: "Saint Pierre and Miquelon" },
+    "WF": { parent: "FRA", name: "Wallis and Futuna" },
+    "PR": { parent: "USA", name: "Puerto Rico" },
+    "GU": { parent: "USA", name: "Guam" },
+    "AS": { parent: "USA", name: "American Samoa" },
+    "VI": { parent: "USA", name: "U.S. Virgin Islands" },
+    "MP": { parent: "USA", name: "Northern Mariana Islands" },
+    "FK": { parent: "GBR", name: "Falkland Islands" },
+    "GS": { parent: "GBR", name: "South Georgia" },
+    "GG": { parent: "GBR", name: "Guernsey" },
+    "JE": { parent: "GBR", name: "Jersey" },
+    "IM": { parent: "GBR", name: "Isle of Man" },
+    "GI": { parent: "GBR", name: "Gibraltar" },
+    "BM": { parent: "GBR", name: "Bermuda" },
+    "KY": { parent: "GBR", name: "Cayman Islands" },
+    "TC": { parent: "GBR", name: "Turks and Caicos Islands" },
+    "VG": { parent: "GBR", name: "British Virgin Islands" },
+    "AI": { parent: "GBR", name: "Anguilla" },
+    "MS": { parent: "GBR", name: "Montserrat" },
+    "SH": { parent: "GBR", name: "Saint Helena" },
+    "PN": { parent: "GBR", name: "Pitcairn Islands" },
+    "SJ": { parent: "NOR", name: "Svalbard and Jan Mayen" },
+    "AW": { parent: "NLD", name: "Aruba" },
+    "CW": { parent: "NLD", name: "Curacao" },
+    "SX": { parent: "NLD", name: "Sint Maarten" },
+    "BQ": { parent: "NLD", name: "Caribbean Netherlands" },
+    "NF": { parent: "AUS", name: "Norfolk Island" },
+    "CK": { parent: "NZL", name: "Cook Islands" },
+    "NU": { parent: "NZL", name: "Niue" },
+    "TK": { parent: "NZL", name: "Tokelau" },
+    "HK": { parent: "CHN", name: "Hong Kong" },
+    "MO": { parent: "CHN", name: "Macau" },
+    "AX": { parent: "FIN", name: "Aland Islands" }
 };
 
 // Standard US states name mapping (common subdivisions check)
@@ -91,79 +142,62 @@ const US_STATES = {
 console.log('Reading subdivisions SVG file...');
 const svgContent = fs.readFileSync(svgPath, 'utf8');
 
-// Match <g id="XX"> groups (where XX is exactly 2 letters)
-const groupRegex = /<g[^>]+id="([A-Z]{2})"[^>]*>([\s\S]*?)<\/g>/g;
-// Match <path id="XXX" ... d="XXX" />
-const pathRegex = /<path([^>]+)>/g;
+// Robinson projection lookup table (5-degree latitude intervals from 0° to 90°)
+// world_subdivisions.svg is rendered in Robinson projection (1000 x 507.224, central meridian ~10.04°E).
+const SVG_WIDTH = 1000.0;
+const SVG_HEIGHT = 507.224;
+const CENTRAL_MERIDIAN = 10.04;
+const ROB_X = [1.0000, 0.9986, 0.9954, 0.9900, 0.9822, 0.9730, 0.9600, 0.9427, 0.9216, 0.8962, 0.8679, 0.8350, 0.7986, 0.7597, 0.7186, 0.6732, 0.6213, 0.5722, 0.5322];
+const ROB_Y = [0.0000, 0.0620, 0.1240, 0.1860, 0.2480, 0.3100, 0.3720, 0.4340, 0.4958, 0.5571, 0.6176, 0.6769, 0.7346, 0.7903, 0.8435, 0.8936, 0.9394, 0.9761, 1.0000];
+
+const topGroups = extractTopLevelCountryGroups(svgContent);
 
 const regions = {};
-let match;
 let totalGroups = 0;
 let totalRegions = 0;
 
-while ((match = groupRegex.exec(svgContent)) !== null) {
-    const countryA2 = match[1];
-    const gContent = match[2];
+for (const group of topGroups) {
+    const countryA2 = group.id;
+    const gContent = group.content;
     totalGroups++;
 
-    const countryA3 = ISO_MAP[countryA2];
+    const territoryInfo = TERRITORY_PARENTS[countryA2];
+    const countryA3 = territoryInfo ? territoryInfo.parent : ISO_MAP[countryA2];
     if (!countryA3 || !COUNTRY_NAMES[countryA3]) {
-        // Skip unknown country codes or countries not in the original 201 list
+        // Skip unknown country codes or countries not in the global map
         continue;
     }
 
     const countryName = COUNTRY_NAMES[countryA3] || countryA3;
 
-    // Parse all paths inside this group
-    let pathMatch;
-    pathRegex.lastIndex = 0; // reset for this group
+    // Extract region items (either single paths or merged multi-island nested <g> groups)
+    const rawItems = extractCountryRegionItems(gContent, countryA2);
 
-    const validPaths = [];
-
-    while ((pathMatch = pathRegex.exec(gContent)) !== null) {
-        const pathTag = pathMatch[0];
-        
-        // Extract id, fill, opacity, and d attributes
-        const idAttr = getAttribute(pathTag, 'id');
-        const fillAttr = getAttribute(pathTag, 'fill');
-        const fillOpacityAttr = getAttribute(pathTag, 'fill-opacity');
-        const opacityAttr = getAttribute(pathTag, 'opacity');
-        const dAttr = getAttribute(pathTag, 'd');
-
-        if (!idAttr || !dAttr) continue;
-
-        // Skip border outlines and decorative lines
-        if (fillAttr && fillAttr.toLowerCase() === 'none') continue;
-        if (fillOpacityAttr && parseFloat(fillOpacityAttr) === 0) continue;
-        if (opacityAttr && parseFloat(opacityAttr) === 0) continue;
-
-        validPaths.push({
-            id: idAttr,
-            d: dAttr
-        });
-    }
-
-    // Identify if the lowercase country code border path exists
-    // (If there are other valid paths, we filter it out)
-    const hasSubdivisions = validPaths.some(p => p.id.toLowerCase() !== countryA2.toLowerCase());
-    const filteredPaths = validPaths.filter(p => {
-        if (hasSubdivisions && p.id.toLowerCase() === countryA2.toLowerCase()) {
-            return false; // skip border overlay path
+    // Filter out the lowercase whole-country overlay path if subdivisions exist
+    const hasSubdivisions = rawItems.some(item => item.id.toLowerCase() !== countryA2.toLowerCase());
+    const filteredItems = rawItems.filter(item => {
+        if (hasSubdivisions && item.id.toLowerCase() === countryA2.toLowerCase()) {
+            return false;
         }
         return true;
     });
 
-    // Parse geoPolygons and compute area for each candidate path
+    // Parse geoPolygons and compute area for each candidate region
     const candidates = [];
-    for (const p of filteredPaths) {
-        const polygons = parsePathD(p.d);
+    for (const item of filteredItems) {
+        const polygons = [];
+        for (const d of item.dList) {
+            const parsed = parsePathD(d);
+            if (parsed.length > 0) {
+                polygons.push(...parsed);
+            }
+        }
         if (polygons.length === 0) continue;
 
-        // Convert coordinates to geographic degree space
+        // Convert Robinson SVG coordinates to geographic degree space (lon, lat)
         const geoPolygons = polygons.map(poly => {
             return poly.map(pt => {
-                const lon = (pt[0] / 1000.0) * 360.0 - 180.0;
-                const lat = 90.0 - (pt[1] / 507.224) * 180.0;
+                const [lon, lat] = robinsonInverse(pt[0], pt[1]);
                 // Round to 5 decimal places for precision/file size optimization
                 return [Math.round(lon * 100000) / 100000, Math.round(lat * 100000) / 100000];
             });
@@ -176,7 +210,7 @@ while ((match = groupRegex.exec(svgContent)) !== null) {
         }
 
         candidates.push({
-            p,
+            id: item.id,
             geoPolygons,
             area
         });
@@ -199,35 +233,51 @@ while ((match = groupRegex.exec(svgContent)) !== null) {
     let genericCounter = 1;
 
     for (const cand of keptCandidates) {
-        const p = cand.p;
         const geoPolygons = cand.geoPolygons;
 
         // Determine regional ID and Name
-        let regId = p.id;
+        let regId = cand.id;
         let regName = '';
 
-        const isGeneric = p.id.startsWith('path') || p.id.toLowerCase() === countryA2.toLowerCase();
-        
-        if (isGeneric) {
+        const isGeneric = cand.id.startsWith('path') || /^g\d+$/i.test(cand.id) || cand.id.toLowerCase() === countryA2.toLowerCase();
+
+        if (territoryInfo) {
+            // Territory merged under a parent country in world_regions.json (e.g. Greenland -> DNK)
+            if (keptCandidates.length === 1) {
+                regId = `${countryA3}-${countryA2}`;
+                regName = `${territoryInfo.name} (${countryName})`;
+            } else {
+                regId = `${countryA3}-${countryA2}-${genericCounter}`;
+                regName = `${territoryInfo.name} - Region ${genericCounter} (${countryName})`;
+                genericCounter++;
+            }
+        } else if (isGeneric) {
             regId = `${countryA3}-${genericCounter}`;
             regName = `${countryName} - Region ${genericCounter}`;
             genericCounter++;
         } else {
-            // Check if it follows standard A2-XX format
-            const parts = p.id.split('-');
-            if (parts.length === 2 && parts[0] === countryA2) {
-                regId = `${countryA3}-${parts[1]}`;
-                
+            // Check if it follows A2-XX format (including multi-hyphen names like PH-northern-mindanao)
+            const prefix = `${countryA2}-`;
+            if (cand.id.startsWith(prefix)) {
+                const suffix = cand.id.slice(prefix.length);
+                regId = `${countryA3}-${suffix}`;
+
                 // Friendly name mapping for common subdivisions
-                if (countryA3 === 'USA' && US_STATES[parts[1]]) {
-                    regName = `${US_STATES[parts[1]]} (USA)`;
+                if (countryA3 === 'USA' && US_STATES[suffix]) {
+                    regName = `${US_STATES[suffix]} (USA)`;
                 } else {
-                    regName = `${countryName} - ${parts[1]}`;
+                    regName = `${countryName} - ${suffix}`;
                 }
             } else {
-                regId = `${countryA3}-${p.id}`;
-                regName = `${countryName} - ${p.id}`;
+                regId = `${countryA3}-${cand.id}`;
+                regName = `${countryName} - ${cand.id}`;
             }
+        }
+
+        // Deduplicate ID if an SVG path/group collided
+        while (regions[regId]) {
+            regId = `${countryA3}-${genericCounter}`;
+            genericCounter++;
         }
 
         const centroid = calculateCentroid(geoPolygons);
@@ -249,6 +299,138 @@ fs.writeFileSync(outputPath, JSON.stringify(regions, null, 2), 'utf8');
 console.log('Saved subnational database to ' + outputPath);
 
 // --- Helpers ---
+
+function robinsonInterp(table, absLatDeg) {
+    const x = absLatDeg / 5.0;
+    const k = Math.min(15, Math.max(0, Math.floor(x) - 1));
+    const t = x - k;
+    const p0 = table[k], p1 = table[k + 1], p2 = table[k + 2], p3 = table[k + 3];
+    const l0 = ((t - 1) * (t - 2) * (t - 3)) / -6.0;
+    const l1 = (t * (t - 2) * (t - 3)) / 2.0;
+    const l2 = (t * (t - 1) * (t - 3)) / -2.0;
+    const l3 = (t * (t - 1) * (t - 2)) / 6.0;
+    return p0 * l0 + p1 * l1 + p2 * l2 + p3 * l3;
+}
+
+function robinsonInverse(x, y) {
+    const ny = Math.max(-1.0, Math.min(1.0, 1.0 - 2.0 * (y / SVG_HEIGHT)));
+    const absNy = Math.abs(ny);
+
+    let lo = 0.0;
+    let hi = 90.0;
+    for (let it = 0; it < 28; it++) {
+        const mid = 0.5 * (lo + hi);
+        if (robinsonInterp(ROB_Y, mid) < absNy) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    const absLat = 0.5 * (lo + hi);
+    const lat = ny >= 0.0 ? absLat : -absLat;
+
+    const plen = robinsonInterp(ROB_X, absLat);
+    const nx = Math.max(-1.0, Math.min(1.0, (2.0 * (x / SVG_WIDTH) - 1.0) / plen));
+    let lon = CENTRAL_MERIDIAN + nx * 180.0;
+    if (lon > 180.0) lon -= 360.0;
+    if (lon < -180.0) lon += 360.0;
+    return [lon, lat];
+}
+
+function extractTopLevelCountryGroups(svg) {
+    const tagRe = /<\/?g\b[^>]*>/g;
+    let depth = 0;
+    let m;
+    let startIdx = -1;
+    let openTag = '';
+    const groups = [];
+
+    while ((m = tagRe.exec(svg)) !== null) {
+        if (m[0].startsWith('</g')) {
+            depth--;
+            if (depth === 0 && startIdx !== -1) {
+                const idAttr = getAttribute(openTag, 'id');
+                if (idAttr && /^[A-Z]{2}$/.test(idAttr)) {
+                    groups.push({
+                        id: idAttr,
+                        content: svg.slice(startIdx, m.index)
+                    });
+                }
+                startIdx = -1;
+            }
+        } else {
+            if (depth === 0) {
+                openTag = m[0];
+                startIdx = m.index + m[0].length;
+            }
+            depth++;
+        }
+    }
+    return groups;
+}
+
+function isPathVisible(pathTag) {
+    const fillAttr = getAttribute(pathTag, 'fill');
+    const fillOpacityAttr = getAttribute(pathTag, 'fill-opacity');
+    const opacityAttr = getAttribute(pathTag, 'opacity');
+    if (fillAttr && fillAttr.toLowerCase() === 'none') return false;
+    if (fillOpacityAttr && parseFloat(fillOpacityAttr) === 0) return false;
+    if (opacityAttr && parseFloat(opacityAttr) === 0) return false;
+    return true;
+}
+
+function extractCountryRegionItems(gContent, countryA2) {
+    const tokenRe = /<\/?g\b[^>]*>|<path\b[^>]*>/g;
+    const items = [];
+    const groupStack = [];
+    let match;
+
+    while ((match = tokenRe.exec(gContent)) !== null) {
+        const tag = match[0];
+        if (tag.startsWith('</g')) {
+            const popped = groupStack.pop();
+            if (popped && !popped.skip && !popped.unpack && popped.dList.length > 0) {
+                items.push({ id: popped.id, dList: popped.dList });
+            }
+        } else if (tag.startsWith('<g')) {
+            const gid = getAttribute(tag, 'id') || '';
+            const display = getAttribute(tag, 'display');
+            const opacity = getAttribute(tag, 'opacity');
+            const parentSkipped = groupStack.some(g => g.skip);
+            const isLowerBorderGroup = gid.toLowerCase() === countryA2.toLowerCase();
+            const isHidden = (display && display.toLowerCase() === 'none') || (opacity && parseFloat(opacity) === 0);
+            // GB-NIR, GB-SCT, GB-WLS, GB-ENG are constituent countries containing individual county paths
+            const isUkConstituent = countryA2 === 'GB' && /^GB-(NIR|SCT|WLS|ENG)$/.test(gid);
+            groupStack.push({
+                id: gid,
+                skip: parentSkipped || isLowerBorderGroup || isHidden,
+                unpack: isUkConstituent,
+                dList: []
+            });
+        } else {
+            if (groupStack.some(g => g.skip)) continue;
+            if (!isPathVisible(tag)) continue;
+            const idAttr = getAttribute(tag, 'id');
+            const dAttr = getAttribute(tag, 'd');
+            if (!idAttr || !dAttr) continue;
+
+            // Find innermost non-unpacked group if inside a nested <g>
+            let targetGroup = null;
+            for (let idx = groupStack.length - 1; idx >= 0; idx--) {
+                if (!groupStack[idx].unpack) {
+                    targetGroup = groupStack[idx];
+                    break;
+                }
+            }
+            if (targetGroup) {
+                targetGroup.dList.push(dAttr);
+            } else {
+                items.push({ id: idAttr, dList: [dAttr] });
+            }
+        }
+    }
+    return items;
+}
 
 function getAttribute(tag, attrName) {
     const regex = new RegExp('(?:\\s|^)' + attrName + '="([^"]*)"', 'i');
@@ -301,10 +483,6 @@ function parsePathD(d) {
                 lastCurveC2 = null;
             }
         } else {
-            // Implicit repeat of previous command
-            if (currentCommand === 'm') currentCommand = 'l';
-            if (currentCommand === 'M') currentCommand = 'L';
-
             if (currentCommand === 'l') {
                 const dx = parseFloat(tokens[i]);
                 const dy = parseFloat(tokens[i + 1]);
@@ -432,7 +610,10 @@ function parsePathD(d) {
                 lastCurveC2 = { x: p2[0], y: p2[1] };
                 i += 4;
             } else if (currentCommand === 'm') {
-                const x = parseFloat(token);
+                if (currentPolygon.length >= 3) {
+                    polygons.push(currentPolygon);
+                }
+                const x = parseFloat(tokens[i]);
                 const y = parseFloat(tokens[i + 1]);
                 cx += x;
                 cy += y;
@@ -443,7 +624,10 @@ function parsePathD(d) {
                 i += 2;
                 lastCurveC2 = null;
             } else if (currentCommand === 'M') {
-                const x = parseFloat(token);
+                if (currentPolygon.length >= 3) {
+                    polygons.push(currentPolygon);
+                }
+                const x = parseFloat(tokens[i]);
                 const y = parseFloat(tokens[i + 1]);
                 cx = x;
                 cy = y;

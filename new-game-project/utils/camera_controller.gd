@@ -51,10 +51,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		target_rotation_x = clamp(target_rotation_x, -PI/2.5, PI/2.5)
 
 func _process(delta: float) -> void:
-	# Smooth camera rotation and zoom
-	rotation.y = lerp_angle(rotation.y, target_rotation_y, 10.0 * delta)
-	camera_gimbal_x.rotation.x = lerp(camera_gimbal_x.rotation.x, target_rotation_x, 10.0 * delta)
-	camera.position.z = lerp(camera.position.z, target_zoom, 10.0 * delta)
+	# Smooth camera rotation and zoom (frame-rate independent exponential smoothing)
+	var weight = 1.0 - exp(-10.0 * delta)
+	rotation.y = lerp_angle(rotation.y, target_rotation_y, weight)
+	camera_gimbal_x.rotation.x = lerp(camera_gimbal_x.rotation.x, target_rotation_x, weight)
+	camera.position.z = lerp(camera.position.z, target_zoom, weight)
 	
 	# Force Y and Z rotations of camera_gimbal_x to be 0 to completely prevent roll
 	camera_gimbal_x.rotation.y = 0.0

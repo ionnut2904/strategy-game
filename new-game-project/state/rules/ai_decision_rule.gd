@@ -24,6 +24,67 @@ func is_interior_province(code: String, faction_owner: String, context: RuleData
 			return false
 	return true
 
+func _compute_faction_graph_dist_map(faction_owner: String, context: RuleDataContext) -> Dictionary:
+	var countries = context.get_countries()
+	var dist_map = {}
+	var queue = []
+	
+	# Seed multi-source BFS with all border provinces of faction_owner (distance = 1 to enemy/neutral)
+	for code in countries.keys():
+		if countries[code]["owner"] == faction_owner:
+			var neighbors = GameRules.get_neighbors(code)
+			for n_code in neighbors:
+				if countries.has(n_code) and countries[n_code]["owner"] != faction_owner:
+					dist_map[code] = 1
+					queue.append(code)
+					break
+					
+	var head = 0
+	while head < queue.size():
+		var curr_code = queue[head]
+		head += 1
+		var next_dist = dist_map[curr_code] + 1
+		for n_code in GameRules.get_neighbors(curr_code):
+			if countries.has(n_code) and countries[n_code]["owner"] == faction_owner and not dist_map.has(n_code):
+				dist_map[n_code] = next_dist
+				queue.append(n_code)
+				
+	return dist_map
+
+func find_best_reinforce_target_fast(source_code: String, faction_owner: String, context: RuleDataContext, dist_map: Dictionary, geo_dist_cache: Dictionary) -> String:
+	var neighbors = GameRules.get_neighbors(source_code)
+	if neighbors.is_empty():
+		return ""
+		
+	var countries = context.get_countries()
+	var best_target = ""
+	var min_graph_dist = 999999
+	var min_geo_dist = 999999.0
+	
+	for n_code in neighbors:
+		if not countries.has(n_code) or countries[n_code]["army_strength"] >= 200:
+			continue
+		var graph_dist = 0 if countries[n_code]["owner"] != faction_owner else dist_map.get(n_code, 999999)
+		if graph_dist == 999999:
+			continue
+		if graph_dist < min_graph_dist:
+			min_graph_dist = graph_dist
+			best_target = n_code
+			min_geo_dist = -1.0 # Lazy compute only if needed for tie-break
+		elif graph_dist == min_graph_dist:
+			if min_geo_dist < 0.0:
+				if not geo_dist_cache.has(best_target):
+					geo_dist_cache[best_target] = get_min_distance_to_enemy(best_target, faction_owner, context)
+				min_geo_dist = geo_dist_cache[best_target]
+			if not geo_dist_cache.has(n_code):
+				geo_dist_cache[n_code] = get_min_distance_to_enemy(n_code, faction_owner, context)
+			var geo_dist = geo_dist_cache[n_code]
+			if geo_dist < min_geo_dist:
+				min_geo_dist = geo_dist
+				best_target = n_code
+				
+	return best_target
+
 func find_best_reinforce_target(source_code: String, faction_owner: String, context: RuleDataContext) -> String:
 	var neighbors = GameRules.get_neighbors(source_code)
 	if neighbors.is_empty():
@@ -224,6 +285,8 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 	
 	var valid_actions = []
 	var evaluated_targets = {}
+	var faction_dist_maps = {} # faction -> { code -> graph_dist }
+	var faction_geo_caches = {} # faction -> { code -> min_geo_dist }
 	
 	for c in candidates:
 		var code = c["id"]
@@ -232,12 +295,22 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 		var is_interior = is_interior_province(code, attacker_faction, context)
 				
 		if is_interior:
+			# Lazily compute single O(V+E) multi-source BFS distance map per faction
+			if not faction_dist_maps.has(attacker_faction):
+				faction_dist_maps[attacker_faction] = _compute_faction_graph_dist_map(attacker_faction, context)
+				faction_geo_caches[attacker_faction] = {}
 			# Reinforcement Candidate (Single Source)
-			var reinf_target_code = find_best_reinforce_target(code, attacker_faction, context)
+			var reinf_target_code = find_best_reinforce_target_fast(
+				code,
+				attacker_faction,
+				context,
+				faction_dist_maps[attacker_faction],
+				faction_geo_caches[attacker_faction]
+			)
 			if reinf_target_code != "" and not GameRules.is_on_cooldown(reinf_target_code):
 				var attack_force = int(c["army_strength"] * GameRules.AI_ATTACK_FORCE_RATIO)
 				var score = attack_force * 0.4
-				if not is_interior_province(reinf_target_code, attacker_faction, context):
+				if faction_dist_maps[attacker_faction].get(reinf_target_code, 999999) == 1:
 					score += 20.0
 				score += randf_range(-1.0, 1.0)
 				

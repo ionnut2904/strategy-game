@@ -22,64 +22,77 @@ var lobby_vbox: VBoxContainer
 var players_list_vbox: VBoxContainer
 var start_btn: Button
 var leave_btn: Button
+var error_label: Label
 
 func _ready():
 	name = "MultiplayerLobbyUI"
+	z_index = 20
 	hide()
-	
+
 	# Fill parent size
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
 	# Backdrop
 	backdrop = ColorRect.new()
 	backdrop.name = "Backdrop"
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.65)
+	backdrop.color = UITheme.COLOR_BG_BACKDROP
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
-	
+
 	# Main Panel
 	main_panel = PanelContainer.new()
 	main_panel.name = "MainPanel"
+	main_panel.theme_type_variation = &"ModalPanel"
 	add_child(main_panel)
-	
+
 	# Set size & layout
 	main_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	main_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	main_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	main_panel.custom_minimum_size = Vector2(400, 480)
-	
+	main_panel.custom_minimum_size = Vector2(440, 0)
+
 	# Margin
 	outer_margin = MarginContainer.new()
-	outer_margin.add_theme_constant_override("margin_left", 24)
-	outer_margin.add_theme_constant_override("margin_top", 20)
-	outer_margin.add_theme_constant_override("margin_right", 24)
-	outer_margin.add_theme_constant_override("margin_bottom", 20)
+	outer_margin.add_theme_constant_override("margin_left", 4)
+	outer_margin.add_theme_constant_override("margin_top", 2)
+	outer_margin.add_theme_constant_override("margin_right", 4)
+	outer_margin.add_theme_constant_override("margin_bottom", 2)
 	main_panel.add_child(outer_margin)
-	
+
 	# Main VBox
 	main_vbox = VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 16)
+	main_vbox.add_theme_constant_override("separation", 12)
 	outer_margin.add_child(main_vbox)
-	
+
 	# Title
 	var title = Label.new()
 	title.text = "MULTIPLAYER"
-	title.add_theme_font_size_override("font_size", 22)
+	title.theme_type_variation = &"TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	main_vbox.add_child(title)
-	
+
 	var separator = HSeparator.new()
 	main_vbox.add_child(separator)
-	
+
+	error_label = Label.new()
+	error_label.name = "ErrorLabel"
+	error_label.theme_type_variation = &"DangerLabel"
+	error_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	error_label.hide()
+	main_vbox.add_child(error_label)
+
 	# Create Setup and Lobby VBoxes
 	_create_setup_ui()
 	_create_lobby_ui()
-	
+
 	# Connect to MultiplayerManager signals
 	MultiplayerManager.lobby_updated.connect(_update_lobby_screen)
 	MultiplayerManager.connection_failed.connect(_on_connection_failed)
 	MultiplayerManager.server_disconnected.connect(_on_server_disconnected)
-	
+
 	# Show setup by default
 	_show_setup()
 
@@ -102,76 +115,78 @@ func _create_setup_ui():
 	
 	# HOST SECTION
 	var host_title = Label.new()
-	host_title.text = "Host a New Game"
-	host_title.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0))
+	host_title.text = "HOST A NEW GAME"
+	host_title.theme_type_variation = &"SectionLabel"
 	setup_vbox.add_child(host_title)
-	
+
 	var host_h = HBoxContainer.new()
 	host_h.add_theme_constant_override("separation", 8)
 	setup_vbox.add_child(host_h)
-	
+
 	var port_lbl = Label.new()
 	port_lbl.text = "Port:"
 	port_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	host_h.add_child(port_lbl)
-	
+
 	host_port_input = LineEdit.new()
 	host_port_input.text = "7777"
 	host_port_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_h.add_child(host_port_input)
-	
+
 	host_btn = Button.new()
+	host_btn.theme_type_variation = &"AccentButton"
 	host_btn.text = "Host"
-	host_btn.custom_minimum_size = Vector2(80, 0)
+	host_btn.custom_minimum_size = Vector2(90, 0)
 	host_btn.pressed.connect(_on_host_pressed)
 	host_h.add_child(host_btn)
-	
+
 	# Separator
 	setup_vbox.add_child(HSeparator.new())
-	
+
 	# JOIN SECTION
 	var join_title = Label.new()
-	join_title.text = "Join Existing Game"
-	join_title.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0))
+	join_title.text = "JOIN EXISTING GAME"
+	join_title.theme_type_variation = &"SectionLabel"
 	setup_vbox.add_child(join_title)
-	
+
 	# IP
 	var ip_lbl = Label.new()
 	ip_lbl.text = "IP Address:"
 	setup_vbox.add_child(ip_lbl)
-	
+
 	join_ip_input = LineEdit.new()
 	join_ip_input.text = "127.0.0.1"
 	setup_vbox.add_child(join_ip_input)
-	
+
 	# Port
 	var join_h = HBoxContainer.new()
 	join_h.add_theme_constant_override("separation", 8)
 	setup_vbox.add_child(join_h)
-	
+
 	var j_port_lbl = Label.new()
 	j_port_lbl.text = "Port:"
 	j_port_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	join_h.add_child(j_port_lbl)
-	
+
 	join_port_input = LineEdit.new()
 	join_port_input.text = "7777"
 	join_port_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_h.add_child(join_port_input)
-	
+
 	join_btn = Button.new()
+	join_btn.theme_type_variation = &"AccentButton"
 	join_btn.text = "Join"
-	join_btn.custom_minimum_size = Vector2(80, 0)
+	join_btn.custom_minimum_size = Vector2(90, 0)
 	join_btn.pressed.connect(_on_join_pressed)
 	join_h.add_child(join_btn)
-	
+
 	# Separator
 	setup_vbox.add_child(HSeparator.new())
-	
+
 	# Back
 	back_btn = Button.new()
 	back_btn.text = "Back to Main Menu"
-	back_btn.custom_minimum_size = Vector2(0, 40)
+	back_btn.custom_minimum_size = Vector2(0, 38)
 	back_btn.pressed.connect(hide_lobby)
 	setup_vbox.add_child(back_btn)
 
@@ -179,38 +194,50 @@ func _create_lobby_ui():
 	lobby_vbox = VBoxContainer.new()
 	lobby_vbox.add_theme_constant_override("separation", 12)
 	main_vbox.add_child(lobby_vbox)
-	
+
 	var list_title = Label.new()
-	list_title.text = "Players in Lobby:"
-	list_title.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+	list_title.text = "PLAYERS IN LOBBY"
+	list_title.theme_type_variation = &"SectionLabel"
 	lobby_vbox.add_child(list_title)
-	
+
+	var list_scroll = ScrollContainer.new()
+	list_scroll.custom_minimum_size = Vector2(0, 180)
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lobby_vbox.add_child(list_scroll)
+
 	players_list_vbox = VBoxContainer.new()
+	players_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	players_list_vbox.add_theme_constant_override("separation", 8)
-	lobby_vbox.add_child(players_list_vbox)
-	
+	list_scroll.add_child(players_list_vbox)
+
 	# Separator
 	lobby_vbox.add_child(HSeparator.new())
-	
+
 	# Start Game Button
 	start_btn = Button.new()
+	start_btn.theme_type_variation = &"AccentButton"
 	start_btn.text = "Start Game"
-	start_btn.custom_minimum_size = Vector2(0, 44)
+	start_btn.custom_minimum_size = Vector2(0, 42)
 	start_btn.pressed.connect(_on_start_pressed)
 	lobby_vbox.add_child(start_btn)
-	
+
 	# Leave Button
 	leave_btn = Button.new()
+	leave_btn.theme_type_variation = &"DangerButton"
 	leave_btn.text = "Leave Lobby"
-	leave_btn.custom_minimum_size = Vector2(0, 40)
+	leave_btn.custom_minimum_size = Vector2(0, 38)
 	leave_btn.pressed.connect(_on_leave_pressed)
 	lobby_vbox.add_child(leave_btn)
 
 func _show_setup():
+	if error_label:
+		error_label.hide()
 	setup_vbox.show()
 	lobby_vbox.hide()
 
 func _show_lobby():
+	if error_label:
+		error_label.hide()
 	setup_vbox.hide()
 	lobby_vbox.show()
 	_update_lobby_screen()
@@ -298,9 +325,13 @@ func _update_lobby_screen():
 		if not p_data["ready"]:
 			all_ready = false
 			
+		var row_panel = PanelContainer.new()
+		row_panel.theme_type_variation = &"CardPanel"
+		players_list_vbox.add_child(row_panel)
+
 		var row = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		players_list_vbox.add_child(row)
+		row_panel.add_child(row)
 		
 		# Name Label
 		var lbl_name = Label.new()
@@ -366,6 +397,9 @@ func _update_lobby_screen():
 
 func _show_error(msg: String):
 	print("Lobby Error: ", msg)
+	if error_label:
+		error_label.text = msg
+		error_label.show()
 	var main = get_node_or_null("/root/Main")
 	if main and main.hud:
 		main.hud.set_status_text("Multiplayer: " + msg)

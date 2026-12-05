@@ -26,6 +26,7 @@ var credits_overlay: Control
 var achievements_overlay: Control
 var achievements_vbox: VBoxContainer
 var multiplayer_lobby: Control
+var toast_container: VBoxContainer
 
 # --- Performance: Hover throttling ---
 # Only re-check which country the mouse is over when it moves at least this many pixels
@@ -47,6 +48,10 @@ var _atmosphere_node: MeshInstance3D = null
 var _starfield_node: MeshInstance3D = null
 var _camera_node: Camera3D = null
 var dirty_country_labels = {}
+var _dirty_labels_pending_flush: bool = false
+var _label_normals: Dictionary = {} # code -> Vector3 unit sphere local normal
+var _last_label_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
+var _cooldown_hud_timer: float = 0.0
 
 func _ready():
 	# Setup atmospheric glow, starfield background, and globe night shader
@@ -93,20 +98,20 @@ func _ready():
 	# Initial UI state
 	show_menu()
 	
-	var btn_load = main_menu.get_node_or_null("VBoxContainer/LoadGameButton")
+	var btn_load = main_menu.get_node_or_null("MenuCard/VBoxContainer/LoadGameButton")
 	if btn_load:
 		btn_load.pressed.connect(func():
 			_on_load_campaign_pressed()
 		)
 		
-	var btn_ach = main_menu.get_node_or_null("VBoxContainer/AchievementsButton")
+	var btn_ach = main_menu.get_node_or_null("MenuCard/VBoxContainer/AchievementsButton")
 	if btn_ach:
 		btn_ach.pressed.connect(func():
 			SoundManager.play_click_sound()
 			show_achievements_dialog()
 		)
 		
-	var btn_credits = main_menu.get_node_or_null("VBoxContainer/CreditsButton")
+	var btn_credits = main_menu.get_node_or_null("MenuCard/VBoxContainer/CreditsButton")
 	if btn_credits:
 		btn_credits.pressed.connect(func():
 			SoundManager.play_click_sound()
@@ -119,6 +124,7 @@ func _ready():
 	_create_save_load_dialog_ui()
 	_create_achievements_ui()
 	_create_credits_ui()
+	_create_toast_container_ui()
 	
 	# Instantiate Multiplayer Lobby UI
 	var lobby_script = load("res://ui/multiplayer_lobby_ui.gd")
@@ -129,12 +135,12 @@ func _ready():
 	var btn_multi = Button.new()
 	btn_multi.name = "MultiplayerButton"
 	btn_multi.text = "Host / Join Multiplayer"
-	btn_multi.custom_minimum_size = Vector2(0, 40)
-	btn_multi.add_theme_font_size_override("font_size", 16)
-	var menu_vbox = main_menu.get_node_or_null("VBoxContainer")
+	btn_multi.custom_minimum_size = Vector2(0, 38)
+	btn_multi.add_theme_font_size_override("font_size", 14)
+	var menu_vbox = main_menu.get_node_or_null("MenuCard/VBoxContainer")
 	if menu_vbox:
 		menu_vbox.add_child(btn_multi)
-		menu_vbox.move_child(btn_multi, 3)
+		menu_vbox.move_child(btn_multi, 5)
 		btn_multi.pressed.connect(func():
 			SoundManager.play_click_sound()
 			main_menu.hide()
@@ -145,11 +151,18 @@ func _process(delta):
 	# Update FPS label every frame
 	hud.set_fps(Engine.get_frames_per_second())
 		
-	# Update HUD for ticking cooldowns
+	# Update HUD for ticking cooldowns (throttled to 0.1s to match %.1fs display precision)
 	if GameState.current_phase == "playing" and (last_hovered_country != "" or not selected_countries.is_empty()):
 		var target_code = last_hovered_country if last_hovered_country != "" else selected_countries[0]
 		if GameRules.is_on_cooldown(target_code):
-			update_hud()
+			_cooldown_hud_timer += delta
+			if _cooldown_hud_timer >= 0.1:
+				_cooldown_hud_timer = 0.0
+				update_hud()
+		else:
+			_cooldown_hud_timer = 0.0
+	else:
+		_cooldown_hud_timer = 0.0
 			
 	# Leaderboard periodic update
 	if GameState.current_phase == "playing":
@@ -169,9 +182,8 @@ func _process(delta):
 	# Update starfield position and light uniforms
 	_update_v05_visuals()
 	
-	# Dynamic reactive update of visible 3D troop labels
-	if not dirty_country_labels.is_empty():
-		_process_dirty_labels()
+	# Dynamic reactive visibility culling & update of visible 3D troop labels
+	_update_labels_and_dirty()
 
 func process_game_loop(delta: float):
 	if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
@@ -305,6 +317,7 @@ func _visualize_multi_combat_event(event: Dictionary):
 	else:
 		if conquered:
 			GameRules.invalidate_vision_cache()
+			GameState.update_faction_incomes()
 			var faction_color = GameState.FACTIONS[attacker_faction]["color"]
 			map_2d.flash_country(tgt_code, faction_color, 0.6)
 			spawn_floating_text(tgt_code, "Conquered!", faction_color)
@@ -373,11 +386,13 @@ func _create_country_labels():
 		
 		container.add_child(label)
 		country_labels[code] = label
+		_label_normals[code] = pos
 		
 	update_troop_labels_mode()
 
 func update_country_label(code: String):
 	dirty_country_labels[code] = true
+	_dirty_labels_pending_flush = true
 
 func _real_update_country_label(code: String):
 	if not country_labels.has(code):
@@ -440,8 +455,11 @@ func spawn_labels_for_new_country(code: String):
 		
 		container.add_child(label)
 		country_labels[code] = label
+		_label_normals[code] = pos
 		
 	dirty_country_labels[code] = true
+	_dirty_labels_pending_flush = true
+	_last_label_cam_local_pos = Vector3(9999, 9999, 9999)
 	update_troop_labels_mode()
 
 func remove_labels_for_deleted_country(code: String):
@@ -450,43 +468,66 @@ func remove_labels_for_deleted_country(code: String):
 		if is_instance_valid(label):
 			label.queue_free()
 		country_labels.erase(code)
+	_label_normals.erase(code)
 	if dirty_country_labels.has(code):
 		dirty_country_labels.erase(code)
 
+func _update_labels_and_dirty():
+	if GameState.show_troop_labels != "3d" or GameState.current_phase == "menu":
+		if _dirty_labels_pending_flush and not dirty_country_labels.is_empty():
+			for code in dirty_country_labels.keys():
+				_real_update_country_label(code)
+			dirty_country_labels.clear()
+		_dirty_labels_pending_flush = false
+		return
+
+	if not _camera_node:
+		_camera_node = get_viewport().get_camera_3d()
+	if not _camera_node:
+		if _dirty_labels_pending_flush and not dirty_country_labels.is_empty():
+			for code in dirty_country_labels.keys():
+				_real_update_country_label(code)
+			dirty_country_labels.clear()
+		_dirty_labels_pending_flush = false
+		return
+
+	var cam_local_pos = globe_mesh.to_local(_camera_node.global_position)
+	var cam_moved = cam_local_pos.distance_squared_to(_last_label_cam_local_pos) > 0.0001
+	if not cam_moved and not _dirty_labels_pending_flush:
+		return
+
+	if cam_moved:
+		_last_label_cam_local_pos = cam_local_pos
+		var cam_dist = cam_local_pos.length()
+		var cam_dir = cam_local_pos / max(cam_dist, 0.001)
+		var min_dot = clamp((1.0 / max(cam_dist, 1.05)) - 0.30, -0.25, 0.50)
+
+		for code in country_labels.keys():
+			var label = country_labels[code]
+			var normal: Vector3 = _label_normals.get(code, Vector3.ZERO)
+			var is_vis = normal.dot(cam_dir) >= min_dot
+			if label.visible != is_vis:
+				label.visible = is_vis
+			if is_vis and dirty_country_labels.has(code):
+				_real_update_country_label(code)
+				dirty_country_labels.erase(code)
+		_dirty_labels_pending_flush = false
+	elif _dirty_labels_pending_flush:
+		if not dirty_country_labels.is_empty():
+			var still_dirty = {}
+			for code in dirty_country_labels.keys():
+				if not country_labels.has(code):
+					continue
+				if country_labels[code].visible:
+					_real_update_country_label(code)
+				else:
+					still_dirty[code] = true
+			dirty_country_labels = still_dirty
+		_dirty_labels_pending_flush = false
+
 func _process_dirty_labels():
-	if not GameState.show_troop_labels == "3d" or GameState.current_phase == "menu":
-		# Background update: immediately flush dirty labels if hidden or in menu
-		for code in dirty_country_labels.keys():
-			_real_update_country_label(code)
-		dirty_country_labels.clear()
-		return
-		
-	var camera = get_viewport().get_camera_3d()
-	if not camera:
-		for code in dirty_country_labels.keys():
-			_real_update_country_label(code)
-		dirty_country_labels.clear()
-		return
-		
-	var cam_dir = camera.global_transform.basis.z.normalized()
-	var still_dirty = {}
-	
-	for code in dirty_country_labels.keys():
-		if not country_labels.has(code):
-			continue
-		var label = country_labels[code]
-		
-		# Check visibility: Dot product of world normal and camera backward direction.
-		# A label is visible if it faces the camera (dot product > -0.25, with margin).
-		var normal = label.position.normalized()
-		var world_normal = globe_mesh.global_transform.basis * normal
-		
-		if world_normal.dot(cam_dir) > -0.25:
-			_real_update_country_label(code)
-		else:
-			still_dirty[code] = true
-			
-	dirty_country_labels = still_dirty
+	_dirty_labels_pending_flush = true
+	_update_labels_and_dirty()
 
 func update_all_country_labels():
 	for code in GameState.countries.keys():
@@ -507,15 +548,27 @@ func set_country_labels_visible(visible_state: bool):
 	if container:
 		container.visible = visible_state
 		if visible_state:
-			# Mark all country labels as dirty so they update immediately for the new camera position
+			# Mark all country labels as dirty and reset cam cache so visibility & text update immediately
 			for code in GameState.countries.keys():
 				dirty_country_labels[code] = true
+			_dirty_labels_pending_flush = true
+			_last_label_cam_local_pos = Vector3(9999, 9999, 9999)
 
 func spawn_floating_text(code: String, text_val: String, color: Color):
-	if not GameState.countries.has(code):
+	if GameState.current_phase == "menu" or not GameState.countries.has(code):
+		return
+	# Skip floating text for territories shrouded by Fog of War
+	if not GameRules.is_country_visible(code, MultiplayerManager.local_faction):
 		return
 	var c = GameState.countries[code]
-	var pos = lat_lon_to_point(c["center_2d"].x, c["center_2d"].y)
+	var pos = _label_normals.get(code, lat_lon_to_point(c["center_2d"].x, c["center_2d"].y))
+	# Skip spawning 3D nodes on the back side of the globe away from the camera
+	if not _camera_node:
+		_camera_node = get_viewport().get_camera_3d()
+	if _camera_node:
+		var cam_local_dir = globe_mesh.to_local(_camera_node.global_position).normalized()
+		if pos.dot(cam_local_dir) < -0.15:
+			return
 	
 	var label = Label3D.new()
 	label.text = text_val
@@ -606,18 +659,11 @@ func _on_globe_input_event(_camera, event, click_position, _normal, _shape_idx):
 					redraw_needed = true
 					
 			if redraw_needed:
-				if map_2d.highlight_node:
-					map_2d.highlight_node.queue_redraw()
+				map_2d.queue_highlight_redraw()
 				update_hud()
 
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			print("DEBUG CLICK:")
-			print("  Global Hit Pos: ", click_position)
-			print("  Local Hit Pos: ", local_pos)
-			print("  Final UV: (", snapped(u, 0.001), ", ", snapped(v, 0.001), ")  Pixel: ", pixel_pos, "  Country: ", country_code)
 			select_country(country_code)
-
-		update_hud()
 
 func _on_globe_mouse_entered():
 	pass
@@ -629,8 +675,7 @@ func _on_globe_mouse_exited():
 		_last_hover_uv = Vector2(-9999, -9999)
 		map_2d.set_hovered_country("")
 		map_2d.hovered_subnational_id = ""
-		if map_2d.highlight_node:
-			map_2d.highlight_node.queue_redraw()
+		map_2d.queue_highlight_redraw()
 		update_hud()
 
 func select_country(code: String):
@@ -831,7 +876,7 @@ func show_menu():
 	hud.set_speed_controls_visible(false)
 	GameRules.clear_rules_state()
 
-	var main_vbox = main_menu.get_node_or_null("VBoxContainer")
+	var main_vbox = main_menu.get_node_or_null("MenuCard/VBoxContainer")
 	if main_vbox:
 		main_vbox.show()
 
@@ -998,6 +1043,7 @@ func _setup_v05_visuals():
 	shader_type spatial;
 
 	uniform sampler2D albedo_texture : filter_linear_mipmap_anisotropic;
+	uniform sampler2D overlay_texture : filter_linear;
 	uniform vec3 light_direction;
 	uniform vec3 night_color : source_color = vec3(0.01, 0.02, 0.04);
 	uniform vec3 city_lights_color : source_color = vec3(1.0, 0.7, 0.2);
@@ -1054,7 +1100,6 @@ func _setup_v05_visuals():
 		// Sample heights for bump mapping
 		// Using a step size of 3.0 pixels to procedurally generate a smooth 3D bevel from the sharp border crease
 		vec2 eps = vec2(6.0 / 8192.0, 6.0 / 4096.0);
-		float h_center = get_height(UV, albedo_texture);
 		float h_left = get_height(UV - vec2(eps.x, 0.0), albedo_texture);
 		float h_right = get_height(UV + vec2(eps.x, 0.0), albedo_texture);
 		float h_top = get_height(UV - vec2(0.0, eps.y), albedo_texture);
@@ -1086,19 +1131,23 @@ func _setup_v05_visuals():
 			normalize(v_world_normal) * tangent_normal.z
 		);
 
-		// Sample day albedo (direct color space)
+		// Sample day albedo (direct color space) from static base map
 		vec4 day_color = texture(albedo_texture, UV);
+		
+		// Detect land from static base map before compositing dynamic overlays
+		vec3 ocean_color = vec3(0.08, 0.12, 0.18);
+		float dist_to_ocean = distance(day_color.rgb, ocean_color);
+		bool is_land = dist_to_ocean > 0.02;
+		
+		// Composite dynamic overlay (premultiplied RGB + alpha from OverlayViewport)
+		vec4 ov = texture(overlay_texture, UV);
+		day_color.rgb = day_color.rgb * (1.0 - ov.a) + ov.rgb;
 		
 		// Compute day/night transition factor (using light_direction vector)
 		float l_dot = dot(normal, normalize(light_direction));
 		
 		// Smooth transition between day and night
 		float day_fraction = smoothstep(-0.15, 0.15, l_dot);
-		
-		// Detect land: distance to ocean color Color(0.08, 0.12, 0.18)
-		vec3 ocean_color = vec3(0.08, 0.12, 0.18);
-		float dist_to_ocean = distance(day_color.rgb, ocean_color);
-		bool is_land = dist_to_ocean > 0.02;
 		
 		// Generate city lights on land (only on the night-side to maximize performance!)
 		float lights = 0.0;
@@ -1135,6 +1184,10 @@ func _setup_v05_visuals():
 	var globe_mat = ShaderMaterial.new()
 	globe_mat.shader = globe_shader
 	globe_mat.set_shader_parameter("albedo_texture", map_viewport.get_texture())
+	if map_2d and map_2d.has_method("get_overlay_texture"):
+		var ov_tex = map_2d.get_overlay_texture()
+		if ov_tex:
+			globe_mat.set_shader_parameter("overlay_texture", ov_tex)
 	
 	var light_dir = $DirectionalLight3D.global_transform.basis.z.normalized()
 	globe_mat.set_shader_parameter("light_direction", light_dir)
@@ -1235,18 +1288,22 @@ func _setup_v05_visuals():
 	add_child(starfield)
 	_starfield_node = starfield
 
+# Cached last light direction — only push the shader uniform when it actually changes
+var _last_light_dir: Vector3 = Vector3.ZERO
+
 func _update_v05_visuals():
 	var light_dir = $DirectionalLight3D.global_transform.basis.z.normalized()
 	
-	# Keep light direction updated in globe shader
-	if globe_mesh.material_override is ShaderMaterial:
-		globe_mesh.material_override.set_shader_parameter("light_direction", light_dir)
+	# Guard: only update light_direction uniforms when the direction changed
+	if light_dir != _last_light_dir:
+		_last_light_dir = light_dir
+		if globe_mesh.material_override is ShaderMaterial:
+			globe_mesh.material_override.set_shader_parameter("light_direction", light_dir)
+			
+		if _atmosphere_node and _atmosphere_node.material_override is ShaderMaterial:
+			_atmosphere_node.material_override.set_shader_parameter("light_direction", light_dir)
 		
-	# Keep light direction updated in atmospheric glow shader
-	if _atmosphere_node and _atmosphere_node.material_override is ShaderMaterial:
-		_atmosphere_node.material_override.set_shader_parameter("light_direction", light_dir)
-		
-	# Keep starfield centered on camera
+	# Keep starfield centered on camera (always, camera moves per frame)
 	if not _camera_node:
 		_camera_node = get_viewport().get_camera_3d()
 	if _camera_node and _starfield_node:
@@ -1263,58 +1320,66 @@ func _create_save_load_dialog_ui():
 	var overlay = Control.new()
 	overlay.name = "SaveLoadOverlay"
 	overlay.layout_mode = 3
+	overlay.z_index = 20
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.hide()
 	$UI.add_child(overlay)
-	
+
 	# Backdrop
 	var backdrop = ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.7)
+	backdrop.color = UITheme.COLOR_BG_BACKDROP
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.add_child(backdrop)
-	
+
 	# 2. Main dialog frame
 	save_load_dialog = PanelContainer.new()
-	save_load_dialog.custom_minimum_size = Vector2(500, 480)
+	save_load_dialog.theme_type_variation = &"ModalPanel"
+	save_load_dialog.custom_minimum_size = Vector2(500, 0)
 	overlay.add_child(save_load_dialog)
 	save_load_dialog.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	save_load_dialog.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	save_load_dialog.grow_vertical = Control.GROW_DIRECTION_BOTH
-	
+
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 4)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_right", 4)
+	margin.add_theme_constant_override("margin_bottom", 2)
 	save_load_dialog.add_child(margin)
-	
+
 	var main_vbox = VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 16)
+	main_vbox.add_theme_constant_override("separation", 12)
 	margin.add_child(main_vbox)
-	
+
 	# Title
 	dialog_title = Label.new()
 	dialog_title.text = "SAVE CAMPAIGN"
-	dialog_title.add_theme_font_size_override("font_size", 22)
+	dialog_title.theme_type_variation = &"TitleLabel"
 	dialog_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	main_vbox.add_child(dialog_title)
-	
-	var sep1 = HSeparator.new()
-	main_vbox.add_child(sep1)
-	
+
+	main_vbox.add_child(HSeparator.new())
+
+	# Scroll area for slots so it never overflows 720p
+	var scroll = ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 320)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	main_vbox.add_child(scroll)
+
 	# Slots container
 	save_load_vbox = VBoxContainer.new()
-	save_load_vbox.add_theme_constant_override("separation", 10)
-	main_vbox.add_child(save_load_vbox)
-	
-	var sep2 = HSeparator.new()
-	main_vbox.add_child(sep2)
-	
+	save_load_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_load_vbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(save_load_vbox)
+
+	main_vbox.add_child(HSeparator.new())
+
 	# Cancel Button
 	var btn_cancel = Button.new()
 	btn_cancel.text = "Cancel"
 	btn_cancel.custom_minimum_size = Vector2(0, 40)
-	btn_cancel.add_theme_font_size_override("font_size", 16)
 	btn_cancel.pressed.connect(func():
 		SoundManager.play_click_sound()
 		overlay.hide()
@@ -1327,42 +1392,36 @@ func _create_save_load_dialog_ui():
 func show_save_load_dialog(is_save: bool):
 	dialog_mode_is_save = is_save
 	dialog_title.text = "SAVE CAMPAIGN" if is_save else "LOAD CAMPAIGN"
-	
+
 	# Clear old slot items
 	for child in save_load_vbox.get_children():
 		child.queue_free()
-		
+
 	# Populate slots 1 to 5
 	for slot_idx in range(1, 6):
 		var info = GameState.get_save_slot_info(slot_idx)
-		
+
 		var slot_panel = PanelContainer.new()
+		slot_panel.theme_type_variation = &"CardPanel"
 		save_load_vbox.add_child(slot_panel)
-		
-		var slot_margin = MarginContainer.new()
-		slot_margin.add_theme_constant_override("margin_left", 12)
-		slot_margin.add_theme_constant_override("margin_top", 8)
-		slot_margin.add_theme_constant_override("margin_right", 12)
-		slot_margin.add_theme_constant_override("margin_bottom", 8)
-		slot_panel.add_child(slot_margin)
-		
+
 		var slot_hbox = HBoxContainer.new()
-		slot_hbox.add_theme_constant_override("separation", 15)
-		slot_margin.add_child(slot_hbox)
-		
+		slot_hbox.add_theme_constant_override("separation", 12)
+		slot_panel.add_child(slot_hbox)
+
 		# Left: Slot Info
 		var info_vbox = VBoxContainer.new()
 		info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot_hbox.add_child(info_vbox)
-		
+
 		var slot_title = Label.new()
 		slot_title.text = "Save Slot %d" % slot_idx
-		slot_title.add_theme_font_size_override("font_size", 15)
+		slot_title.add_theme_font_size_override("font_size", UITheme.FONT_SUBHEADING)
 		info_vbox.add_child(slot_title)
-		
+
 		var slot_desc = Label.new()
-		slot_desc.add_theme_font_size_override("font_size", 12)
-		slot_desc.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+		slot_desc.theme_type_variation = &"MutedLabel"
+		slot_desc.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
 		if info["empty"]:
 			slot_desc.text = "Empty Slot"
 		else:
@@ -1373,12 +1432,12 @@ func show_save_load_dialog(is_save: bool):
 				info["time"]
 			]
 		info_vbox.add_child(slot_desc)
-		
+
 		# Right: Actions
 		var act_btn = Button.new()
+		act_btn.theme_type_variation = &"AccentButton"
 		act_btn.custom_minimum_size = Vector2(80, 32)
 		act_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		act_btn.add_theme_font_size_override("font_size", 13)
 		if is_save:
 			act_btn.text = "Save"
 			act_btn.pressed.connect(func():
@@ -1391,20 +1450,18 @@ func show_save_load_dialog(is_save: bool):
 				_execute_load_from_slot(slot_idx)
 			)
 		slot_hbox.add_child(act_btn)
-		
+
 		var del_btn = Button.new()
+		del_btn.theme_type_variation = &"DangerButton"
 		del_btn.text = "Delete"
-		del_btn.custom_minimum_size = Vector2(70, 32)
+		del_btn.custom_minimum_size = Vector2(72, 32)
 		del_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		del_btn.add_theme_font_size_override("font_size", 13)
-		del_btn.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
-		del_btn.add_theme_color_override("font_color_disabled", Color(0.4, 0.4, 0.4))
 		del_btn.disabled = info["empty"]
 		del_btn.pressed.connect(func():
 			_execute_delete_slot(slot_idx)
 		)
 		slot_hbox.add_child(del_btn)
-		
+
 	var overlay = $UI/SaveLoadOverlay
 	if overlay:
 		overlay.show()
@@ -1463,55 +1520,52 @@ func _create_credits_ui():
 	# Overlay container (takes full screen)
 	credits_overlay = Control.new()
 	credits_overlay.name = "CreditsOverlay"
+	credits_overlay.z_index = 20
 	credits_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	credits_overlay.hide()
 	$UI.add_child(credits_overlay)
-	
+
 	# Backdrop
 	var backdrop = ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.75)
+	backdrop.color = UITheme.COLOR_BG_BACKDROP
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	credits_overlay.add_child(backdrop)
-	
+
 	# Main frame
 	var frame = PanelContainer.new()
-	frame.custom_minimum_size = Vector2(450, 420)
+	frame.theme_type_variation = &"ModalPanel"
+	frame.custom_minimum_size = Vector2(460, 420)
 	credits_overlay.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	frame.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	frame.grow_vertical = Control.GROW_DIRECTION_BOTH
-	
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	frame.add_child(margin)
-	
+
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
-	
+	vbox.add_theme_constant_override("separation", 14)
+	frame.add_child(vbox)
+
 	# Title
 	var title = Label.new()
 	title.text = "CREDITS"
-	title.add_theme_font_size_override("font_size", 24)
+	title.theme_type_variation = &"TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
-	
-	var sep1 = HSeparator.new()
-	vbox.add_child(sep1)
-	
+
+	vbox.add_child(HSeparator.new())
+
 	# Scroll area for credits content
 	var scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
-	
+
 	var content_vbox = VBoxContainer.new()
 	content_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_vbox.add_theme_constant_override("separation", 14)
+	content_vbox.add_theme_constant_override("separation", 12)
 	scroll.add_child(content_vbox)
-	
+
 	# Credits Text Elements
 	var items = [
 		{"role": "Lead Developer & Architect", "name": "DeepMind AI Pair"},
@@ -1523,33 +1577,32 @@ func _create_credits_ui():
 		{"role": "Audio Synthesis & Sound Effects", "name": "SoundManager Synth Engine"},
 		{"role": "Special Thanks", "name": "Godot Community, open-source contributors, and you for playing!"}
 	]
-	
+
 	for item in items:
 		var item_vbox = VBoxContainer.new()
 		item_vbox.add_theme_constant_override("separation", 2)
 		content_vbox.add_child(item_vbox)
-		
+
 		var lbl_role = Label.new()
 		lbl_role.text = item["role"].to_upper()
-		lbl_role.add_theme_font_size_override("font_size", 11)
-		lbl_role.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+		lbl_role.theme_type_variation = &"SectionLabel"
 		lbl_role.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item_vbox.add_child(lbl_role)
-		
+
 		var lbl_name = Label.new()
 		lbl_name.text = item["name"]
-		lbl_name.add_theme_font_size_override("font_size", 14)
+		lbl_name.add_theme_font_size_override("font_size", UITheme.FONT_SUBHEADING)
+		lbl_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item_vbox.add_child(lbl_name)
-		
-	var sep2 = HSeparator.new()
-	vbox.add_child(sep2)
-	
+
+	vbox.add_child(HSeparator.new())
+
 	# Close Button
 	var btn_close = Button.new()
+	btn_close.theme_type_variation = &"AccentButton"
 	btn_close.text = "Close"
 	btn_close.custom_minimum_size = Vector2(0, 40)
-	btn_close.add_theme_font_size_override("font_size", 16)
 	btn_close.pressed.connect(func():
 		SoundManager.play_click_sound()
 		credits_overlay.hide()
@@ -1560,63 +1613,59 @@ func _create_achievements_ui():
 	# Overlay container (takes full screen)
 	achievements_overlay = Control.new()
 	achievements_overlay.name = "AchievementsOverlay"
+	achievements_overlay.z_index = 20
 	achievements_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	achievements_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	achievements_overlay.hide()
 	$UI.add_child(achievements_overlay)
-	
+
 	# Backdrop
 	var backdrop = ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.75)
+	backdrop.color = UITheme.COLOR_BG_BACKDROP
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	achievements_overlay.add_child(backdrop)
-	
+
 	# Main frame
 	var frame = PanelContainer.new()
-	frame.custom_minimum_size = Vector2(500, 480)
+	frame.theme_type_variation = &"ModalPanel"
+	frame.custom_minimum_size = Vector2(520, 460)
 	achievements_overlay.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	frame.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	frame.grow_vertical = Control.GROW_DIRECTION_BOTH
-	
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	frame.add_child(margin)
-	
+
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
-	
+	vbox.add_theme_constant_override("separation", 14)
+	frame.add_child(vbox)
+
 	# Title
 	var title = Label.new()
 	title.text = "ACHIEVEMENTS"
-	title.add_theme_font_size_override("font_size", 24)
+	title.theme_type_variation = &"TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
-	
-	var sep1 = HSeparator.new()
-	vbox.add_child(sep1)
-	
+
+	vbox.add_child(HSeparator.new())
+
 	# Scroll area
 	var scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
-	
+
 	achievements_vbox = VBoxContainer.new()
 	achievements_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	achievements_vbox.add_theme_constant_override("separation", 10)
+	achievements_vbox.add_theme_constant_override("separation", 8)
 	scroll.add_child(achievements_vbox)
-	
-	var sep2 = HSeparator.new()
-	vbox.add_child(sep2)
-	
+
+	vbox.add_child(HSeparator.new())
+
 	# Close Button
 	var btn_close = Button.new()
+	btn_close.theme_type_variation = &"AccentButton"
 	btn_close.text = "Close"
 	btn_close.custom_minimum_size = Vector2(0, 40)
-	btn_close.add_theme_font_size_override("font_size", 16)
 	btn_close.pressed.connect(func():
 		SoundManager.play_click_sound()
 		achievements_overlay.hide()
@@ -1624,89 +1673,71 @@ func _create_achievements_ui():
 	vbox.add_child(btn_close)
 
 func show_achievements_dialog():
-	# Clear old items
 	for child in achievements_vbox.get_children():
 		child.queue_free()
-		
-	# Populate achievements
+
 	for id in GameState.achievements.keys():
 		var ach = GameState.achievements[id]
 		var unlocked = ach["unlocked"]
-		
+
 		var ach_panel = PanelContainer.new()
-		ach_panel.add_theme_stylebox_override("panel", _create_ach_slot_stylebox(unlocked))
+		ach_panel.theme_type_variation = &"GoldCardPanel" if unlocked else &"CardPanel"
 		achievements_vbox.add_child(ach_panel)
-		
-		var ach_margin = MarginContainer.new()
-		ach_margin.add_theme_constant_override("margin_left", 12)
-		ach_margin.add_theme_constant_override("margin_top", 10)
-		ach_margin.add_theme_constant_override("margin_right", 12)
-		ach_margin.add_theme_constant_override("margin_bottom", 10)
-		ach_panel.add_child(ach_margin)
-		
+
 		var ach_hbox = HBoxContainer.new()
-		ach_hbox.add_theme_constant_override("separation", 15)
-		ach_margin.add_child(ach_hbox)
-		
-		# Left: Status indicator (Trophy or Lock)
+		ach_hbox.add_theme_constant_override("separation", 12)
+		ach_panel.add_child(ach_hbox)
+
 		var status_lbl = Label.new()
 		status_lbl.text = "🏆" if unlocked else "🔒"
 		status_lbl.add_theme_font_size_override("font_size", 22)
 		status_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		ach_hbox.add_child(status_lbl)
-		
-		# Middle: Info
+
 		var info_vbox = VBoxContainer.new()
 		info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info_vbox.add_theme_constant_override("separation", 2)
 		ach_hbox.add_child(info_vbox)
-		
+
 		var ach_title = Label.new()
 		ach_title.text = ach["title"]
-		ach_title.add_theme_font_size_override("font_size", 15)
-		if not unlocked:
-			ach_title.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
-		else:
-			ach_title.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
+		ach_title.add_theme_font_size_override("font_size", UITheme.FONT_SUBHEADING)
+		ach_title.add_theme_color_override("font_color", UITheme.COLOR_TEXT_GOLD if unlocked else UITheme.COLOR_TEXT_MUTED)
 		info_vbox.add_child(ach_title)
-		
+
 		var ach_desc = Label.new()
 		ach_desc.text = ach["description"]
-		ach_desc.add_theme_font_size_override("font_size", 12)
-		if not unlocked:
-			ach_desc.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
-		else:
-			ach_desc.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+		ach_desc.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+		ach_desc.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY if unlocked else UITheme.COLOR_TEXT_MUTED)
 		info_vbox.add_child(ach_desc)
-		
-		# Right: Status Text
+
 		var st_lbl = Label.new()
 		st_lbl.text = "UNLOCKED" if unlocked else "LOCKED"
-		st_lbl.add_theme_font_size_override("font_size", 11)
-		if unlocked:
-			st_lbl.add_theme_color_override("font_color", Color(0.2, 0.9, 0.4))
-		else:
-			st_lbl.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+		st_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+		st_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SUCCESS if unlocked else UITheme.COLOR_TEXT_MUTED)
 		st_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		ach_hbox.add_child(st_lbl)
-		
+
 	achievements_overlay.show()
 
-func _create_ach_slot_stylebox(unlocked: bool) -> StyleBoxFlat:
-	var style = StyleBoxFlat.new()
-	if unlocked:
-		style.bg_color = Color(0.08, 0.12, 0.20, 0.6)
-		style.border_color = Color(0.9, 0.7, 0.1, 0.3)
-		style.border_width_left = 2
-	else:
-		style.bg_color = Color(0.04, 0.05, 0.07, 0.4)
-		style.border_color = Color(0.3, 0.3, 0.3, 0.2)
-		style.border_width_left = 2
-	style.corner_radius_top_left = 4
-	style.corner_radius_top_right = 4
-	style.corner_radius_bottom_left = 4
-	style.corner_radius_bottom_right = 4
-	return style
+func _create_toast_container_ui():
+	toast_container = VBoxContainer.new()
+	toast_container.name = "AchievementToastContainer"
+	toast_container.z_index = 25
+	toast_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_container.add_theme_constant_override("separation", 8)
+	$UI.add_child(toast_container)
+
+	toast_container.anchor_left = 0.5
+	toast_container.anchor_right = 0.5
+	toast_container.anchor_top = 0.0
+	toast_container.anchor_bottom = 0.0
+	toast_container.offset_left = -180
+	toast_container.offset_right = 180
+	toast_container.offset_top = 96
+	toast_container.offset_bottom = 96
+	toast_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast_container.grow_vertical = Control.GROW_DIRECTION_END
 
 func _on_achievement_unlocked(id: String, info: Dictionary):
 	# Play victory synth chime
@@ -1715,99 +1746,54 @@ func _on_achievement_unlocked(id: String, info: Dictionary):
 	SoundManager.play_synth_beep(659.25, 0.12, -10.0, "sine") # E5
 	await get_tree().create_timer(0.08).timeout
 	SoundManager.play_synth_beep(783.99, 0.25, -8.0, "sine") # G5
-	
-	# Instantiate Toast Container programmatically
+
+	# Keep toast container strictly below TopBar so it never overlaps it
+	if toast_container and hud and hud.top_bar:
+		toast_container.offset_top = max(92.0, hud.top_bar.size.y + 12.0)
+
 	var toast = PanelContainer.new()
 	toast.name = "AchievementToast_" + id
-	toast.custom_minimum_size = Vector2(340, 64)
-	
-	# Give it a nice premium styling (glassmorphic dark box with gold/white text)
-	toast.add_theme_stylebox_override("panel", _create_toast_stylebox())
-	
-	$UI.add_child(toast)
-	
-	# Anchor at the top center and set offsets manually to guarantee centering
-	toast.anchor_left = 0.5
-	toast.anchor_right = 0.5
-	toast.anchor_top = 0.0
-	toast.anchor_bottom = 0.0
-	
-	toast.offset_left = -170
-	toast.offset_right = 170
-	toast.offset_top = -80
-	toast.offset_bottom = -16
-	
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_bottom", 8)
-	toast.add_child(margin)
-	
+	toast.theme_type_variation = &"ToastPanel"
+	toast.custom_minimum_size = Vector2(360, 62)
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.modulate.a = 0.0
+	toast_container.add_child(toast)
+
 	var hbox = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 12)
-	margin.add_child(hbox)
-	
-	# Trophy Icon
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.add_child(hbox)
+
 	var icon = Label.new()
 	icon.text = "🏆"
 	icon.add_theme_font_size_override("font_size", 24)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.add_child(icon)
-	
-	# Text block
+
 	var vbox = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 2)
 	hbox.add_child(vbox)
-	
+
 	var header = Label.new()
 	header.text = "ACHIEVEMENT UNLOCKED!"
-	header.add_theme_font_size_override("font_size", 10)
-	header.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2)) # Gold!
+	header.add_theme_font_size_override("font_size", UITheme.FONT_TINY)
+	header.add_theme_color_override("font_color", UITheme.COLOR_TEXT_GOLD)
 	vbox.add_child(header)
-	
+
 	var title = Label.new()
 	title.text = info["title"]
-	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_font_size_override("font_size", UITheme.FONT_SUBHEADING)
 	vbox.add_child(title)
-	
+
 	var desc = Label.new()
 	desc.text = info["description"]
-	desc.add_theme_font_size_override("font_size", 11)
-	desc.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	desc.theme_type_variation = &"MutedLabel"
+	desc.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
 	vbox.add_child(desc)
-	
-	# Slide-in and Slide-out Tween using offsets
-	var tween = create_tween()
-	tween.set_parallel(true)
-	tween.set_trans(Tween.TRANS_BACK)
-	tween.set_ease(Tween.EASE_OUT)
-	tween.tween_property(toast, "offset_top", 20, 0.5)
-	tween.tween_property(toast, "offset_bottom", 84, 0.5)
-	
-	tween.chain().tween_interval(6.0) # Stay for 6 seconds
-	
-	var fade_tween = tween.chain()
-	fade_tween.set_trans(Tween.TRANS_LINEAR)
-	fade_tween.set_ease(Tween.EASE_IN)
-	fade_tween.set_parallel(true)
-	fade_tween.tween_property(toast, "offset_top", -80, 0.5)
-	fade_tween.tween_property(toast, "offset_bottom", -16, 0.5)
-	fade_tween.tween_property(toast, "modulate:a", 0.0, 0.5)
-	
-	tween.chain().tween_callback(toast.queue_free)
 
-func _create_toast_stylebox() -> StyleBoxFlat:
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.09, 0.15, 0.9)
-	style.border_color = Color(0.9, 0.7, 0.1, 0.8) # Gold border
-	style.border_width_left = 3
-	style.border_width_top = 1
-	style.border_width_right = 1
-	style.border_width_bottom = 1
-	style.corner_radius_top_left = 6
-	style.corner_radius_top_right = 6
-	style.corner_radius_bottom_left = 6
-	style.corner_radius_bottom_right = 6
-	return style
+	var tween = create_tween()
+	tween.tween_property(toast, "modulate:a", 1.0, 0.35)
+	tween.tween_interval(6.0)
+	tween.tween_property(toast, "modulate:a", 0.0, 0.45)
+	tween.tween_callback(toast.queue_free)

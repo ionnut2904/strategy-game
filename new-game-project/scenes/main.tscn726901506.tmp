@@ -1,0 +1,320 @@
+[gd_scene format=3 uid="uid://mainscene"]
+
+[ext_resource type="Script" uid="uid://hrciquj2m2pt" path="res://scenes/main.gd" id="1_main"]
+[ext_resource type="PackedScene" uid="uid://oiglpqm732ij" path="res://scenes/map_2d.tscn" id="2_map2d"]
+[ext_resource type="Script" uid="uid://cmk1jo6q36xj6" path="res://ui/settings_panel.gd" id="3_settings"]
+[ext_resource type="Script" uid="uid://cvda4d4whxt43" path="res://utils/camera_controller.gd" id="4_camera"]
+[ext_resource type="Script" uid="uid://b16g6pq5x6py8" path="res://ui/hud.gd" id="5_hud"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_globe"]
+radius = 1.0
+height = 2.0
+radial_segments = 128
+rings = 64
+
+[sub_resource type="SphereShape3D" id="SphereShape_collision"]
+radius = 1.0
+
+[node name="Main" type="Node3D" unique_id=1800130677]
+script = ExtResource("1_main")
+
+[node name="CameraGimbalY" type="Node3D" parent="." unique_id=879652677]
+script = ExtResource("4_camera")
+
+[node name="CameraGimbalX" type="Node3D" parent="CameraGimbalY" unique_id=2135562711]
+
+[node name="Camera3D" type="Camera3D" parent="CameraGimbalY/CameraGimbalX" unique_id=1052233844]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
+fov = 50.0
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1232427991]
+transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.707107, 0.707107, -0.707107, -0.5, 0.5, 5, 5, 5)
+light_energy = 1.2
+
+[node name="GlobeMeshInstance" type="MeshInstance3D" parent="." unique_id=322505493]
+mesh = SubResource("SphereMesh_globe")
+
+[node name="GlobeClickArea" type="Area3D" parent="GlobeMeshInstance" unique_id=87065893]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GlobeMeshInstance/GlobeClickArea" unique_id=957644749]
+shape = SubResource("SphereShape_collision")
+
+[node name="MapViewport" parent="." unique_id=1439043147 instance=ExtResource("2_map2d")]
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=1733507103]
+
+[node name="MainMenu" type="Control" parent="UI" unique_id=2092217851]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ColorRect" type="ColorRect" parent="UI/MainMenu" unique_id=345595906]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.08, 0.12, 0.45)
+
+[node name="VBoxContainer" type="VBoxContainer" parent="UI/MainMenu" unique_id=157974211]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -140.0
+offset_right = 150.0
+offset_bottom = 140.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="Title" type="Label" parent="UI/MainMenu/VBoxContainer" unique_id=478771689]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "CONQUEST GLOBE"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="UI/MainMenu/VBoxContainer" unique_id=1767474170]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6, 0.7, 0.8, 1)
+text = "Alternate History Simulator"
+horizontal_alignment = 1
+
+[node name="StartGame" type="Button" parent="UI/MainMenu/VBoxContainer" unique_id=1681317549]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Start Alternate Campaign"
+
+[node name="LoadGameButton" type="Button" parent="UI/MainMenu/VBoxContainer" unique_id=975526388]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Load Campaign"
+
+[node name="AchievementsButton" type="Button" parent="UI/MainMenu/VBoxContainer" unique_id=890277976]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Achievements"
+
+[node name="SettingsButton" type="Button" parent="UI/MainMenu/VBoxContainer" unique_id=1674827011]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Video Settings"
+
+[node name="CreditsButton" type="Button" parent="UI/MainMenu/VBoxContainer" unique_id=354030663]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Credits"
+
+[node name="HUD" type="Control" parent="UI" unique_id=1880367524]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("5_hud")
+
+[node name="TopBar" type="PanelContainer" parent="UI/HUD" unique_id=595245460]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 80.0
+grow_horizontal = 2
+
+[node name="MarginContainer" type="MarginContainer" parent="UI/HUD/TopBar" unique_id=1945298328]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 10
+
+[node name="VBoxContainer" type="HBoxContainer" parent="UI/HUD/TopBar/MarginContainer" unique_id=222557691]
+layout_mode = 2
+alignment = 1
+
+[node name="CountryInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer" unique_id=516396965]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "Select Starting Region"
+horizontal_alignment = 1
+
+[node name="FactionInfo" type="Label" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer" unique_id=747512262]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.7, 0.8, 0.9, 1)
+theme_override_font_sizes/font_size = 16
+text = "Click a region to claim"
+horizontal_alignment = 1
+
+[node name="HUDSettingsButton" type="Button" parent="UI/HUD/TopBar/MarginContainer/VBoxContainer" unique_id=723415205]
+custom_minimum_size = Vector2(36, 36)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Video Settings"
+theme_override_font_sizes/font_size = 16
+text = "Settings"
+
+[node name="BottomBar" type="PanelContainer" parent="UI/HUD" unique_id=365793013]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -60.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="MarginContainer" type="MarginContainer" parent="UI/HUD/BottomBar" unique_id=282395056]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_right = 20
+
+[node name="HBoxContainer" type="HBoxContainer" parent="UI/HUD/BottomBar/MarginContainer" unique_id=1851205251]
+layout_mode = 2
+alignment = 1
+
+[node name="GameStatus" type="Label" parent="UI/HUD/BottomBar/MarginContainer/HBoxContainer" unique_id=1730254401]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
+text = "Status: Spawning Factions"
+vertical_alignment = 1
+
+[node name="ActionButton" type="Button" parent="UI/HUD/BottomBar/MarginContainer/HBoxContainer" unique_id=1285615278]
+visible = false
+custom_minimum_size = Vector2(150, 40)
+layout_mode = 2
+size_flags_vertical = 4
+text = "Restart Campaign"
+
+[node name="FPSLabel" type="Label" parent="UI/HUD" unique_id=1086107268]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -110.0
+offset_top = 6.0
+offset_right = -8.0
+offset_bottom = 30.0
+grow_horizontal = 0
+theme_override_colors/font_color = Color(0.2, 1, 0.4, 0.85)
+theme_override_font_sizes/font_size = 14
+text = "FPS: --"
+horizontal_alignment = 2
+
+[node name="SettingsPanel" type="Control" parent="UI" unique_id=1563775122]
+visible = false
+z_index = 10
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("3_settings")
+
+[node name="Backdrop" type="ColorRect" parent="UI/SettingsPanel" unique_id=178136659]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.65)
+
+[node name="Background" type="PanelContainer" parent="UI/SettingsPanel" unique_id=274751192]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -220.0
+offset_top = -195.0
+offset_right = 220.0
+offset_bottom = 195.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="OuterMargin" type="MarginContainer" parent="UI/SettingsPanel/Background" unique_id=500757328]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin" unique_id=219119444]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=913357887]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Video Settings"
+horizontal_alignment = 1
+
+[node name="Separator1" type="HSeparator" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=1329614681]
+layout_mode = 2
+
+[node name="FPSRow" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=1092155459]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="FPSLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/FPSRow" unique_id=484511302]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "Max FPS"
+vertical_alignment = 1
+
+[node name="OptionButton" type="OptionButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/FPSRow" unique_id=753286716]
+custom_minimum_size = Vector2(120, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+
+[node name="VSync" type="HBoxContainer" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=456159581]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="VSyncLabel" type="Label" parent="UI/SettingsPanel/Background/OuterMargin/VBox/VSync" unique_id=278932016]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "VSync"
+vertical_alignment = 1
+
+[node name="CheckButton" type="CheckButton" parent="UI/SettingsPanel/Background/OuterMargin/VBox/VSync" unique_id=723312361]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+button_pressed = true
+text = "On"
+
+[node name="Separator2" type="HSeparator" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=1866209035]
+layout_mode = 2
+
+[node name="CloseButton" type="Button" parent="UI/SettingsPanel/Background/OuterMargin/VBox" unique_id=306017691]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Close"
+
+[connection signal="pressed" from="UI/MainMenu/VBoxContainer/StartGame" to="." method="_on_start_game_pressed"]
+[connection signal="pressed" from="UI/MainMenu/VBoxContainer/SettingsButton" to="." method="_on_settings_button_pressed"]
+[connection signal="pressed" from="UI/HUD/TopBar/MarginContainer/VBoxContainer/HUDSettingsButton" to="." method="_on_settings_button_pressed"]
+[connection signal="pressed" from="UI/HUD/BottomBar/MarginContainer/HBoxContainer/ActionButton" to="." method="_on_action_button_pressed"]

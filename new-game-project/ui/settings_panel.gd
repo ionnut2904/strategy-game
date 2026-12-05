@@ -5,8 +5,9 @@ extends Control
 # Preference keys stored in a local config file.
 const PREFS_PATH = "user://video_prefs.cfg"
 
-@onready var vsync_toggle: CheckButton = $Background/OuterMargin/VBox/VSync/CheckButton
-@onready var fps_option: OptionButton = $Background/OuterMargin/VBox/FPSRow/OptionButton
+@onready var rows_vbox: VBoxContainer = $Background/OuterMargin/VBox/SettingsScroll/RowsVBox
+@onready var vsync_toggle: CheckButton = $Background/OuterMargin/VBox/SettingsScroll/RowsVBox/VSync/CheckButton
+@onready var fps_option: OptionButton = $Background/OuterMargin/VBox/SettingsScroll/RowsVBox/FPSRow/OptionButton
 @onready var close_btn: Button = $Background/OuterMargin/VBox/CloseButton
 
 var troop_label_option: OptionButton
@@ -18,6 +19,10 @@ var window_mode_option: OptionButton
 var resolution_option: OptionButton
 const RESOLUTIONS = [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const RESOLUTION_LABELS  = ["1280 × 720", "1600 × 900", "1920 × 1080", "2560 × 1440"]
+
+var msaa_option: OptionButton
+# Maps OptionButton index → Viewport.MSAA enum (0=MSAA_0X, 1=MSAA_2X, 2=MSAA_4X, 3=MSAA_8X)
+const MSAA_LABELS = ["Disabled", "2x", "4x", "8x"]
 
 var save_game_btn: Button
 var load_game_btn: Button
@@ -37,6 +42,7 @@ func _ready():
 	# Setup options programmatically
 	_create_window_mode_setting_ui()
 	_create_resolution_setting_ui()
+	_create_msaa_setting_ui()
 	_create_troop_label_setting_ui()
 	_create_difficulty_setting_ui()
 	_create_volume_setting_ui()
@@ -52,60 +58,48 @@ func _ready():
 	_create_pause_menu_buttons_ui()
 
 func _create_troop_label_setting_ui():
-	var vbox = $Background/OuterMargin/VBox
-	
 	var row = HBoxContainer.new()
 	row.name = "TroopLabelRow"
 	row.add_theme_constant_override("separation", 12)
-	
+
 	var label = Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", 16)
 	label.text = "Troop Labels"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	
+
 	troop_label_option = OptionButton.new()
-	troop_label_option.custom_minimum_size = Vector2(120, 36)
-	troop_label_option.add_theme_font_size_override("font_size", 15)
+	troop_label_option.custom_minimum_size = Vector2(140, 34)
 	troop_label_option.add_item("3D Billboards") # Index 0
 	troop_label_option.add_item("2D Flat Map")   # Index 1
 	troop_label_option.add_item("Disabled")      # Index 2
-	
+
 	troop_label_option.item_selected.connect(_on_troop_label_selected)
 	row.add_child(troop_label_option)
-	
-	var insert_idx = vbox.get_child_count() - 2
-	vbox.add_child(row)
-	vbox.move_child(row, insert_idx)
+
+	rows_vbox.add_child(row)
 
 func _create_difficulty_setting_ui():
-	var vbox = $Background/OuterMargin/VBox
-	
 	var row = HBoxContainer.new()
 	row.name = "DifficultyRow"
 	row.add_theme_constant_override("separation", 12)
-	
+
 	var label = Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", 16)
 	label.text = "Difficulty"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	
+
 	difficulty_option = OptionButton.new()
-	difficulty_option.custom_minimum_size = Vector2(120, 36)
-	difficulty_option.add_theme_font_size_override("font_size", 15)
+	difficulty_option.custom_minimum_size = Vector2(140, 34)
 	difficulty_option.add_item("Easy")   # Index 0
 	difficulty_option.add_item("Normal") # Index 1
 	difficulty_option.add_item("Hard")   # Index 2
-	
+
 	difficulty_option.item_selected.connect(_on_difficulty_selected)
 	row.add_child(difficulty_option)
-	
-	var insert_idx = vbox.get_child_count() - 2
-	vbox.add_child(row)
-	vbox.move_child(row, insert_idx)
+
+	rows_vbox.add_child(row)
 
 func _on_difficulty_selected(idx: int):
 	var diff = "normal"
@@ -117,27 +111,19 @@ func _on_difficulty_selected(idx: int):
 	_save_prefs()
 
 func _create_volume_setting_ui():
-	# Change Title to "Settings" programmatically to cover video, game, and audio
-	var title = $Background/OuterMargin/VBox/Title
-	if title:
-		title.text = "Settings"
-		
-	var vbox = $Background/OuterMargin/VBox
-	
 	var row = HBoxContainer.new()
 	row.name = "VolumeRow"
 	row.add_theme_constant_override("separation", 12)
-	
+
 	var label = Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", 16)
 	label.text = "Sound Volume"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	
+
 	var control_box = HBoxContainer.new()
 	control_box.add_theme_constant_override("separation", 8)
-	
+
 	volume_slider = HSlider.new()
 	volume_slider.custom_minimum_size = Vector2(120, 24)
 	volume_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -146,22 +132,17 @@ func _create_volume_setting_ui():
 	volume_slider.step = 0.05
 	volume_slider.value = 0.8
 	control_box.add_child(volume_slider)
-	
+
 	volume_value_label = Label.new()
 	volume_value_label.custom_minimum_size = Vector2(40, 0)
-	volume_value_label.add_theme_font_size_override("font_size", 15)
 	volume_value_label.text = "80%"
 	volume_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	volume_value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	control_box.add_child(volume_value_label)
-	
+
 	row.add_child(control_box)
-	
-	var separator2 = vbox.get_node_or_null("Separator2")
-	var insert_idx = separator2.get_index() if separator2 else vbox.get_child_count() - 1
-	vbox.add_child(row)
-	vbox.move_child(row, insert_idx)
-	
+	rows_vbox.add_child(row)
+
 	volume_slider.value_changed.connect(_on_volume_value_changed)
 	volume_slider.drag_ended.connect(_on_volume_drag_ended)
 
@@ -232,6 +213,20 @@ func _sync_ui_to_current():
 	if resolution_option:
 		resolution_option.select(res_idx)
 
+	# Map MSAA (read current SubViewport setting)
+	var main = get_tree().current_scene
+	var msaa_idx = 2 # default fallback 4x
+	if main:
+		var vp = main.get_node_or_null("MapViewport")
+		if vp is SubViewport:
+			var enum_vals = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
+			for i in range(enum_vals.size()):
+				if vp.msaa_2d == enum_vals[i]:
+					msaa_idx = i
+					break
+	if msaa_option:
+		msaa_option.select(msaa_idx)
+
 	# Troop labels
 	var mode = GameState.show_troop_labels
 	var troop_idx = 0
@@ -296,6 +291,8 @@ func _save_prefs():
 		cfg.set_value("video", "window_mode", window_mode_option.selected)
 	if resolution_option:
 		cfg.set_value("video", "resolution_index", resolution_option.selected)
+	if msaa_option:
+		cfg.set_value("video", "msaa_index", msaa_option.selected)
 	cfg.set_value("game", "show_troop_labels", GameState.show_troop_labels)
 	cfg.set_value("game", "difficulty", GameState.difficulty)
 	if volume_slider:
@@ -336,6 +333,10 @@ func _load_and_apply():
 			volume_slider.value = 0.8
 		if volume_value_label:
 			volume_value_label.text = "80%"
+		# Default Map MSAA: 4x (index 2) — no quality reduction
+		if msaa_option:
+			msaa_option.select(2)
+			_apply_msaa_to_map_viewport(2)
 		_save_prefs()
 		return
 
@@ -347,10 +348,12 @@ func _load_and_apply():
 
 	var mode_idx: int   = cfg.get_value("video", "window_mode", 0)
 	var res_idx: int    = cfg.get_value("video", "resolution_index", 2) # default to 1920x1080
+	var msaa_idx: int   = cfg.get_value("video", "msaa_index", 2) # default to 4x
 
 	# Clamp to valid range in case the saved config is stale
 	fps_idx = clamp(fps_idx, 0, FPS_OPTIONS.size() - 1)
 	res_idx = clamp(res_idx, 0, RESOLUTIONS.size() - 1)
+	msaa_idx = clamp(msaa_idx, 0, MSAA_LABELS.size() - 1)
 
 	Engine.max_fps = FPS_OPTIONS[fps_idx]
 	var vsync_enum = DisplayServer.VSYNC_ENABLED if use_vsync else DisplayServer.VSYNC_DISABLED
@@ -378,6 +381,11 @@ func _load_and_apply():
 	if resolution_option:
 		resolution_option.select(res_idx)
 		_update_resolution_dropdown_state(mode_idx)
+
+	# Apply saved Map MSAA
+	if msaa_option:
+		msaa_option.select(msaa_idx)
+		_apply_msaa_to_map_viewport(msaa_idx)
 
 	GameState.show_troop_labels = show_labels
 
@@ -416,52 +424,42 @@ func _load_and_apply():
 # --- Programmatic Pause Menu Button UI ---
 
 func _create_pause_menu_buttons_ui():
-	var vbox = $Background/OuterMargin/VBox
-	if not vbox:
+	if not rows_vbox:
 		return
-		
+
 	# Separator above pause menu buttons
 	var separator3 = HSeparator.new()
 	separator3.name = "Separator3"
-	vbox.add_child(separator3)
-	
+	rows_vbox.add_child(separator3)
+
 	save_game_btn = Button.new()
 	save_game_btn.name = "SaveGameButton"
-	save_game_btn.custom_minimum_size = Vector2(0, 40)
-	save_game_btn.add_theme_font_size_override("font_size", 16)
+	save_game_btn.custom_minimum_size = Vector2(0, 38)
 	save_game_btn.text = "Save Campaign"
 	save_game_btn.pressed.connect(_on_save_campaign_pressed)
-	vbox.add_child(save_game_btn)
-	
+	rows_vbox.add_child(save_game_btn)
+
 	load_game_btn = Button.new()
 	load_game_btn.name = "LoadGameButton"
-	load_game_btn.custom_minimum_size = Vector2(0, 40)
-	load_game_btn.add_theme_font_size_override("font_size", 16)
+	load_game_btn.custom_minimum_size = Vector2(0, 38)
 	load_game_btn.text = "Load Campaign"
 	load_game_btn.pressed.connect(_on_load_campaign_pressed)
-	vbox.add_child(load_game_btn)
-	
+	rows_vbox.add_child(load_game_btn)
+
 	quit_menu_btn = Button.new()
 	quit_menu_btn.name = "QuitMenuButton"
-	quit_menu_btn.custom_minimum_size = Vector2(0, 40)
-	quit_menu_btn.add_theme_font_size_override("font_size", 16)
+	quit_menu_btn.theme_type_variation = &"DangerButton"
+	quit_menu_btn.custom_minimum_size = Vector2(0, 38)
 	quit_menu_btn.text = "Quit to Main Menu"
 	quit_menu_btn.pressed.connect(_on_quit_menu_pressed)
-	vbox.add_child(quit_menu_btn)
-	
-	# Move them above the CloseButton (which is the last child)
-	var close_idx = close_btn.get_index()
-	vbox.move_child(separator3, close_idx)
-	vbox.move_child(save_game_btn, close_idx + 1)
-	vbox.move_child(load_game_btn, close_idx + 2)
-	vbox.move_child(quit_menu_btn, close_idx + 3)
-	
+	rows_vbox.add_child(quit_menu_btn)
+
 	# Default hide them until checked
 	save_game_btn.hide()
 	load_game_btn.hide()
 	quit_menu_btn.hide()
 	separator3.hide()
-	
+
 	# Connect visibility of Separator3 to the buttons
 	save_game_btn.visibility_changed.connect(func():
 		separator3.visible = save_game_btn.visible
@@ -491,63 +489,55 @@ func _on_quit_menu_pressed():
 # --- Programmatic Window Mode & Resolution Settings UI ---
 
 func _create_window_mode_setting_ui():
-	var vbox = $Background/OuterMargin/VBox
-	if not vbox:
+	if not rows_vbox:
 		return
-		
+
 	var row = HBoxContainer.new()
 	row.name = "WindowModeRow"
 	row.add_theme_constant_override("separation", 12)
-	
+
 	var label = Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", 16)
 	label.text = "Window Mode"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	
+
 	window_mode_option = OptionButton.new()
-	window_mode_option.custom_minimum_size = Vector2(120, 36)
-	window_mode_option.add_theme_font_size_override("font_size", 15)
+	window_mode_option.custom_minimum_size = Vector2(140, 34)
 	window_mode_option.add_item("Windowed")
 	window_mode_option.add_item("Borderless")
 	window_mode_option.add_item("Fullscreen")
 	window_mode_option.item_selected.connect(_on_window_mode_selected)
 	row.add_child(window_mode_option)
-	
-	var sep1 = vbox.get_node_or_null("Separator1")
-	var insert_idx = sep1.get_index() + 1 if sep1 else 2
-	vbox.add_child(row)
-	vbox.move_child(row, insert_idx)
+
+	rows_vbox.add_child(row)
+	rows_vbox.move_child(row, 0)
 
 func _create_resolution_setting_ui():
-	var vbox = $Background/OuterMargin/VBox
-	if not vbox:
+	if not rows_vbox:
 		return
-		
+
 	var row = HBoxContainer.new()
 	row.name = "ResolutionRow"
 	row.add_theme_constant_override("separation", 12)
-	
+
 	var label = Label.new()
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", 16)
 	label.text = "Resolution"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	
+
 	resolution_option = OptionButton.new()
-	resolution_option.custom_minimum_size = Vector2(120, 36)
-	resolution_option.add_theme_font_size_override("font_size", 15)
+	resolution_option.custom_minimum_size = Vector2(140, 34)
 	for lbl in RESOLUTION_LABELS:
 		resolution_option.add_item(lbl)
 	resolution_option.item_selected.connect(_on_resolution_selected)
 	row.add_child(resolution_option)
-	
-	var w_row = vbox.get_node_or_null("WindowModeRow")
-	var insert_idx = w_row.get_index() + 1 if w_row else 3
-	vbox.add_child(row)
-	vbox.move_child(row, insert_idx)
+
+	var w_row = rows_vbox.get_node_or_null("WindowModeRow")
+	var insert_idx = w_row.get_index() + 1 if w_row else 1
+	rows_vbox.add_child(row)
+	rows_vbox.move_child(row, insert_idx)
 
 func _on_window_mode_selected(idx: int):
 	if idx == 0:
@@ -575,3 +565,45 @@ func _on_resolution_selected(idx: int):
 func _update_resolution_dropdown_state(mode_idx: int):
 	if resolution_option:
 		resolution_option.disabled = (mode_idx != 0)
+
+# --- Configurable MapViewport MSAA (video quality, no asset reduction) ---
+
+func _create_msaa_setting_ui():
+	if not rows_vbox:
+		return
+
+	var row = HBoxContainer.new()
+	row.name = "MSAARow"
+	row.add_theme_constant_override("separation", 12)
+
+	var label = Label.new()
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.text = "Map MSAA"
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+
+	msaa_option = OptionButton.new()
+	msaa_option.custom_minimum_size = Vector2(140, 34)
+	for lbl in MSAA_LABELS:
+		msaa_option.add_item(lbl)
+	msaa_option.item_selected.connect(_on_msaa_selected)
+	row.add_child(msaa_option)
+
+	var res_row = rows_vbox.get_node_or_null("ResolutionRow")
+	var insert_idx = res_row.get_index() + 1 if res_row else 2
+	rows_vbox.add_child(row)
+	rows_vbox.move_child(row, insert_idx)
+
+func _apply_msaa_to_map_viewport(idx: int):
+	var main = get_tree().current_scene
+	if not main:
+		return
+	var vp = main.get_node_or_null("MapViewport")
+	if vp is SubViewport:
+		# Enum order: 0=MSAA_0X, 1=MSAA_2X, 2=MSAA_4X, 3=MSAA_8X
+		var enum_vals = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
+		vp.msaa_2d = enum_vals[idx]
+
+func _on_msaa_selected(idx: int):
+	_apply_msaa_to_map_viewport(idx)
+	_save_prefs()

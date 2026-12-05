@@ -226,9 +226,8 @@ func client_receive_sync(data: Dictionary):
 		main.update_all_country_labels()
 		main.update_hud()
 		if main.map_2d:
-			main.map_2d.queue_redraw()
-			if main.map_2d.highlight_node:
-				main.map_2d.highlight_node.queue_redraw()
+			main.map_2d.trigger_redraw()
+			main.map_2d.queue_highlight_redraw()
 
 @rpc("authority", "call_local", "reliable")
 func client_visualize_operation_started(sources: Array, target_code: String, attacker_faction: String, is_reinforcement: bool, total_force: int):
@@ -255,7 +254,7 @@ func client_visualize_operation_started(sources: Array, target_code: String, att
 	
 	if main.map_2d:
 		main.map_2d.set_process(true)
-		main.map_2d.highlight_node.queue_redraw()
+		main.map_2d.queue_highlight_redraw()
 
 @rpc("authority", "call_local", "reliable")
 func client_visualize_combat_event(outcome: Dictionary):

@@ -2,6 +2,62 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.21] - 2026-12-05
+
+### Added
+- **Standardized Reusable UI Theme System** ([ui_theme.gd](file:///E:/Projects/idk-demo/new-game-project/ui/ui_theme.gd), [game_theme.tres](file:///E:/Projects/idk-demo/new-game-project/ui/theme/game_theme.tres), [project.godot](file:///E:/Projects/idk-demo/new-game-project/project.godot)):
+  - Created `UITheme` design tokens (glassmorphic naval-slate surfaces, gold/blue/danger semantic borders, typography scale, spacing/radii constants) and generated `res://ui/theme/game_theme.tres` configured globally via `gui/theme/custom`.
+  - Registered reusable Godot `Theme` type variations (`GlassPanel`, `ModalPanel`, `CardPanel`, `GoldCardPanel`, `DangerPanel`, `CapsulePanel`, `TopBarPanel`, `ToastPanel`, `PillPanel`, `AccentButton`, `DangerButton`, `SlotButton`, `SlotActiveButton`, `IconButton`, `TitleLabel`, `SectionLabel`, `MutedLabel`, `GoldLabel`, `DangerLabel`) and styled `OptionButton`, `CheckButton`, `CheckBox`, `LineEdit`, `HSlider`, `PopupMenu`, `TooltipPanel`, `ScrollContainer`, and separators uniformly across all screens.
+  - Added a quick `🏷️ Labels` cycle slot in [bottom_hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/bottom_hud.gd) to balance the bottom action capsule symmetrically around the central `PentagonBadge`.
+
+### Changed
+- **Modernized Menus, Modals & Custom Controls** ([main.tscn](file:///E:/Projects/idk-demo/new-game-project/scenes/main.tscn), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [settings_panel.gd](file:///E:/Projects/idk-demo/new-game-project/ui/settings_panel.gd), [multiplayer_lobby_ui.gd](file:///E:/Projects/idk-demo/new-game-project/ui/multiplayer_lobby_ui.gd), [pentagon_badge.gd](file:///E:/Projects/idk-demo/new-game-project/ui/pentagon_badge.gd), [tooltip_bubble.gd](file:///E:/Projects/idk-demo/new-game-project/ui/tooltip_bubble.gd)):
+  - Framed `MainMenu` inside a centered `ModalPanel` (`MenuCard`) with consistent button hierarchy.
+  - Restructured `SettingsPanel` with a `ScrollContainer` (`SettingsScroll/RowsVBox`) so all video, gameplay, audio, and pause buttons fit cleanly inside 720p viewports without vertical overflow.
+  - Upgraded `SaveLoadOverlay`, `CreditsOverlay`, `AchievementsOverlay`, and `MultiplayerLobbyUI` to use shared `ModalPanel` / `CardPanel` / `AccentButton` / `DangerButton` variations, `z_index = 20`, click-blocking backdrops, scrollable lists, and an inline `ErrorLabel` in the multiplayer lobby.
+  - Unified `PentagonBadge`, `TooltipBubble`, and `BottomHUD` custom drawing colors with `UITheme` constants.
+
+### Fixed
+- **Eliminated HUD & Overlay Element Overlaps** ([hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [bottom_hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/bottom_hud.gd), [main.tscn](file:///E:/Projects/idk-demo/new-game-project/scenes/main.tscn), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd)):
+  - Moved `FPSLabel` inside `TopBar`'s right control row (`FPSPill`) so it no longer overlaps `HUDSettingsButton` or `TopRightControls`, and restored the `ResourcesRow` strip inside `TopBar`.
+  - Grouped `CountryInfoPanel` and `TargetInfoPanel` inside a dynamic `LeftSidebar` (`VBoxContainer`) positioned dynamically below `TopBar` (`top_bar.size.y + 12`), eliminating overlaps between the two panels and with `TopBar`.
+  - Split `BottomHUD` action slots into symmetrical `LeftSlots` and `RightSlots` flanking a dedicated `BadgeSpacer` (`98px`) so `PentagonBadge` no longer covers the center `Buildings` slot, and replaced the `remove_theme_stylebox_override` bug with `SlotButton` / `SlotActiveButton` theme variations.
+  - Constrained `StatusPill` strictly left of `PentagonBadge` and `MainActionButton` strictly right of `PentagonBadge` so neither collides with the badge or `TooltipBubble`.
+  - Raised `BuildingsPanel` (`BUILDINGS_BOTTOM_CLEARANCE = 156px`) with dynamic viewport height clamping so it no longer overlaps `FlagBadge`, `TooltipBubble`, `StatusPill`, or `MainActionButton`.
+  - Adjusted `BottomHUD` max width (`720px`) and `MinimapPanel` clearance (`MINIMAP_BOTTOM_CLEARANCE = 112px`) so the minimap no longer collides with `ActionBar` or `MainActionButton`.
+  - Replaced free-floating achievement toasts with a stacked `AchievementToastContainer` anchored below `TopBar` so toasts never cover `TopBar` or stack on top of each other.
+  - Removed duplicate `msaa_option.item_selected` signal connection in [settings_panel.gd](file:///E:/Projects/idk-demo/new-game-project/ui/settings_panel.gd).
+
+## [2.0.0-alpha.20] - 2026-12-05
+
+### Fixed
+- **Subnational Region Borders Alignment & Parsing** ([parse_svg_v2.js](file:///E:/Projects/idk-demo/new-game-project/parse_svg_v2.js), [world_regions_subnational.json](file:///E:/Projects/idk-demo/new-game-project/assets/world_regions_subnational.json), [map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd)):
+  - Identified that `assets/world_subdivisions.svg` uses the **Robinson projection** (`1000 × 507.224`, central meridian `~10.04°E`), whereas `parse_svg_v2.js` previously assumed equirectangular coordinates (`lon0 = 0°`), causing subnational borders to misalign with the global map when toggling **Borders**.
+  - Implemented cubic-interpolated inverse Robinson projection (`robinsonInverse`) in `parse_svg_v2.js` and regenerated `world_regions_subnational.json` (2,515 regions across 197 global map entities).
+  - Replaced the lazy `<g>` regex in `parse_svg_v2.js` with depth-aware group extraction so countries with nested `<g>` elements (`USA`, `GBR`, `CHN`, `AUS`, `PHL`, `IDN`, `ESP`, `MYS`, `AUT`, etc.) are no longer truncated at the first inner `</g>`, skipping lowercase whole-country overlay groups and merging multi-island subdivision groups.
+  - Fixed `parsePathD()` in `parse_svg_v2.js` where `M`/`m` commands were overwritten to `L`/`l` before executing, restoring clean subpath handling.
+  - Added missing country codes (`KOS`, `SAH`, `PSE`, microstates) and overseas territory parent mappings (`GL` → `DNK`, `GF`/`NC`/`PF` → `FRA`, `PR` → `USA`, `FK` → `GBR`, etc.).
+  - Fixed `is_subnational_visible_to_camera()` in `map_2d.gd` (looking up `parent_country` instead of splitting on `"_"`), added triangulation-safe subnational simplification in `scale_polygons()`, and updated `_draw_highlights()` so subnational borders and hover highlights render above hovered/selected country fills.
+
+## [2.0.0-alpha.19] - 2026-12-05
+
+### Changed
+- **Split Static Map & Dynamic Overlay Viewports** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), [map_2d.tscn](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.tscn), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd)):
+  - Moved `AttackRenderer_0..3` and `Highlight2D` out of the 8192×4096 4x MSAA `MapViewport` into a dedicated lightweight 4096×2048 transparent `OverlayViewport` (`msaa_2d = MSAA_DISABLED`), composited over the static base map inside `globe_shader`.
+  - Kept `MapViewport` strictly on `SubViewport.UPDATE_ONCE` so the 3,300+ static country, FOW, subdivision, and capital draw calls are never re-rasterized during combat animations, flashes, hovers, or camera movement.
+  - Throttled `OverlayViewport` redraws via `UPDATE_ONCE` at `UPDATE_FPS` and avoided calling `r.queue_redraw()` on `AttackRenderer` nodes when their target geometry has not changed.
+  - Enabled backface culling in `is_country_visible_to_camera()` / `_refresh_state_caches()` across all zoom levels (including default zoom) using a single local-space dot product, and added a fast-path check for the last hovered country in `get_country_at_pixel()`.
+  - Removed unused `h_center` texture fetch in `globe_shader`.
+- **3D Globe Labels, Floating Text & Camera Smoothing** ([main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [camera_controller.gd](file:///E:/Projects/idk-demo/new-game-project/utils/camera_controller.gd)):
+  - Added camera-hemisphere visibility culling for the 201+ `Label3D` troop nodes and eliminated idle per-frame `_process_dirty_labels()` loops when the camera is stationary.
+  - Guarded `spawn_floating_text()` to skip Fog-of-War shrouded or back-hemisphere regions.
+  - Switched `camera_controller.gd` smoothing to frame-rate independent exponential damping (`1.0 - exp(-10.0 * delta)`).
+- **HUD & AI Decision Pipeline Optimizations** ([main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [bottom_hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/bottom_hud.gd), [pentagon_badge.gd](file:///E:/Projects/idk-demo/new-game-project/ui/pentagon_badge.gd), [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd)):
+  - Throttled cooldown HUD refreshes to `0.1s`, removed redundant unconditional `update_hud()` calls on mouse motion, and removed redundant `GameState.update_faction_incomes()` calls from `update_resources_hud()`.
+  - Added state-signature diffing to `update_buildings_menu()` so the Construction Hub UI cards are not destroyed and recreated on every cooldown/hover update.
+  - Cached flag textures in `PentagonBadge` and skipped redundant style overrides in `BottomHUD`.
+  - Replaced per-province/per-neighbor BFS traversals in `ai_decision_rule.gd` with a single lazy multi-source BFS distance map per faction per AI tick.
+
 ## [2.0.0-alpha.18] - 2026-08-07
 
 ### Added
