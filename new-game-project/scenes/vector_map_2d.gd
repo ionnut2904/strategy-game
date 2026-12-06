@@ -845,7 +845,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			var world_pos := _screen_to_world(mb.position)
 			var c_code := get_country_at_mercator(world_pos)
 			if _main_node and _main_node.has_method("select_country"):
-				_main_node.select_country(c_code)
+				# When subdivision borders are on, target the clicked subnational region for building
+				var click_sub_code := ""
+				var click_show_sub: bool = _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+				if click_show_sub:
+					click_sub_code = get_subnational_at_mercator(world_pos, c_code)
+				_main_node.select_country(c_code, click_sub_code)
 				_colors_dirty = true
 				_highlights_dirty = true
 				if _overlay_control:
@@ -1310,10 +1315,12 @@ class _VectorPlanTextOverlay extends Control:
 	var _cap_cache: Dictionary = {} # code -> Vector2
 	var _sub_cache: Dictionary = {} # sub_code -> { "name": String, "sz": Vector2 }
 	var _pill_cache: Dictionary = {} # zoom_str -> Vector2
+	var _building_icon_cache: Dictionary = {} # sub_code -> { "txt": String, "sz": Vector2 }
 	var _sb_troop: StyleBoxFlat
 	var _sb_cap: StyleBoxFlat
 	var _sb_cap_active: StyleBoxFlat
 	var _sb_info: StyleBoxFlat
+	var _sb_building: StyleBoxFlat
 
 	func _init(owner_map: VectorMap2D) -> void:
 		_owner_map = owner_map
@@ -1321,12 +1328,28 @@ class _VectorPlanTextOverlay extends Control:
 		_sb_cap = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_SUBTLE, 1, UITheme.RADIUS_SM, 6, 2)
 		_sb_cap_active = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_GOLD, 1, UITheme.RADIUS_SM, 6, 2)
 		_sb_info = UITheme.make_stylebox(UITheme.COLOR_BG_DEEP, UITheme.COLOR_BORDER_ACCENT, 1, UITheme.RADIUS_SM, 9, 4)
+		_sb_building = UITheme.make_stylebox(Color(UITheme.COLOR_BG_DEEP.r, UITheme.COLOR_BG_DEEP.g, UITheme.COLOR_BG_DEEP.b, 0.72), UITheme.COLOR_BORDER_GOLD, 1, UITheme.RADIUS_SM, 6, 2)
 
 	func clear_text_caches() -> void:
 		_troop_cache.clear()
 		_cap_cache.clear()
 		_sub_cache.clear()
 		_pill_cache.clear()
+		_building_icon_cache.clear()
+
+	# Builds the emoji string for a region's constructed facilities (order: fort, ind, radar, logistics).
+	func _building_icon_string(sub_code: String) -> String:
+		var b: Dictionary = GameState.get_region_buildings(sub_code)
+		var txt := ""
+		if b.get("fortification", 0.0) > 0.0:
+			txt += "🛡️"
+		if b.get("industrial", 0.0) > 0.0:
+			txt += "🏭"
+		if b.get("radar", 0.0) > 0.0:
+			txt += "📡"
+		if b.get("logistics", 0.0) > 0.0:
+			txt += "📦"
+		return txt
 
 	func _draw() -> void:
 		if not _owner_map or not _owner_map.is_active or not _owner_map.camera_2d:
@@ -1385,6 +1408,45 @@ class _VectorPlanTextOverlay extends Control:
 					var tp := sp - Vector2((cached_sub["sz"] as Vector2).x * 0.5, 0)
 					draw_string(font, tp + Vector2(1, 1), cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.85))
 					draw_string(font, tp, cached_sub["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, sub_font_size, UITheme.COLOR_TEXT_SECONDARY)
+
+		# 1.5. Regional building icons — an emoji marker on every region where facilities were
+		# constructed. Anchored from each region's geographic centre so icons render in both
+		# subdivision modes (Borders on/off), culled by view rect and fog of war.
+		var building_font_size := UITheme.FONT_BODY
+		var building_ascent := font.get_ascent(building_font_size)
+		for sub_code: String in GameState.subnational_regions.keys():
+			var icon_txt := _building_icon_string(sub_code)
+			if icon_txt == "":
+				continue
+			var sub_info: Dictionary = GameState.subnational_regions[sub_code]
+			var parent_c: String = sub_info.get("parent_country", "")
+			if not visible_dict.is_empty() and parent_c != "" and not visible_dict.has(parent_c):
+				continue
+			var center_ll: Vector2 = sub_info.get("center_2d", Vector2.ZERO)
+			var center_merc: Vector2 = VectorMap2D.lon_lat_to_mercator(center_ll.x, center_ll.y)
+			var wrap_offsets: Array = [0.0]
+			if center_ll.x < -VectorMap2D.WRAP_BAND_LON:
+				wrap_offsets.append(VectorMap2D.WORLD_WIDTH)
+			elif center_ll.x > VectorMap2D.WRAP_BAND_LON:
+				wrap_offsets.append(-VectorMap2D.WORLD_WIDTH)
+			for offset_x: float in wrap_offsets:
+				var wp := Vector2(center_merc.x + offset_x, center_merc.y)
+				if not view_rect.has_point(wp):
+					continue
+				var sp := (wp - cam_pos) * zoom + half_vp
+				var cached_icon: Dictionary
+				if _building_icon_cache.has(sub_code) and _building_icon_cache[sub_code]["txt"] == icon_txt:
+					cached_icon = _building_icon_cache[sub_code]
+				else:
+					var isz := font.get_string_size(icon_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, building_font_size)
+					cached_icon = { "txt": icon_txt, "sz": isz }
+					_building_icon_cache[sub_code] = cached_icon
+				var isz: Vector2 = cached_icon["sz"]
+				var pill_w := isz.x + 10.0
+				var pill_h := isz.y + 5.0
+				var pill := Rect2(sp - Vector2(pill_w * 0.5, pill_h * 0.5), Vector2(pill_w, pill_h))
+				draw_style_box(_sb_building, pill)
+				draw_string(font, Vector2(pill.position.x + 5.0, pill.position.y + 2.5 + building_ascent), icon_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, building_font_size, Color.WHITE)
 
 		# 2. Country troop labels & capital markers (aligned to UITheme)
 		var troop_font_size := UITheme.FONT_BODY

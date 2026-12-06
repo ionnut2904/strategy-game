@@ -179,19 +179,6 @@ func modify_stockpile(faction: String, resource: String, amount: float):
 		_stockpiles[faction][resource] = max(0.0, _stockpiles[faction][resource] + amount)
 		_stockpiles[faction][resource] = snapped(_stockpiles[faction][resource], 0.1)
 
-func increment_fortification_level(code: String):
-	if not _check_dependency("countries"):
-		return
-	if _countries.has(code):
-		_countries[code]["fortification_level"] = _countries[code].get("fortification_level", 0.0) + 1.0
-
-func increment_industrial_level(code: String):
-	if not _check_dependency("countries"):
-		return
-	if _countries.has(code):
-		_countries[code]["industrial_level"] = _countries[code].get("industrial_level", 0.0) + 1.0
-		GameState.update_faction_incomes()
-
 func add_operation(op: Dictionary):
 	if not _check_dependency("operations"):
 		return

@@ -205,13 +205,26 @@ func client_receive_sync(data: Dictionary):
 	for code in data["countries"].keys():
 		if not GameState.countries.has(code):
 			continue
-		var c_data = data["countries"][code] # [owner, army_strength, fortification_level, industrial_level]
+		var c_data = data["countries"][code] # [owner, army_strength]
 		var c = GameState.countries[code]
 		c["owner"] = c_data[0]
 		c["army_strength"] = c_data[1]
-		c["fortification_level"] = c_data[2]
-		c["industrial_level"] = c_data[3]
-		
+
+	# Apply regional buildings: region_code -> [fortification, industrial, radar, logistics]
+	if data.has("regions"):
+		for region_code in data["regions"].keys():
+			if not GameState.subnational_regions.has(region_code):
+				continue
+			var r_data = data["regions"][region_code]
+			var rb = GameState.get_region_buildings(region_code)
+			if rb.is_empty() or r_data.size() < 4:
+				continue
+			rb["fortification"] = float(r_data[0])
+			rb["industrial"] = float(r_data[1])
+			rb["radar"] = float(r_data[2])
+			rb["logistics"] = float(r_data[3])
+		GameState.mark_buildings_dirty()
+
 	GameState.faction_stockpiles = data["stockpiles"]
 	GameState.faction_incomes = data["incomes"]
 	GameRules.cooldowns = data["cooldowns"]
@@ -220,14 +233,16 @@ func client_receive_sync(data: Dictionary):
 	GameState.current_phase = data["current_phase"]
 	GameState.update_faction_incomes()
 	GameRules.invalidate_vision_cache()
-	
+
 	if data.has("faction_names"):
 		for f in data["faction_names"].keys():
 			GameState.FACTIONS[f]["name"] = data["faction_names"][f]
-	
+
 	var main = get_node_or_null("/root/Main")
 	if main:
 		main.update_all_country_labels()
+		if main.has_method("refresh_building_labels"):
+			main.refresh_building_labels()
 		main.update_hud()
 		if main.map_2d:
 			main.map_2d.trigger_redraw()
@@ -342,14 +357,22 @@ func broadcast_game_state():
 	var countries_sync = {}
 	for code in GameState.countries.keys():
 		var c = GameState.countries[code]
-		countries_sync[code] = [c["owner"], c["army_strength"], c.get("fortification_level", 0.0), c.get("industrial_level", 0.0)]
-		
+		countries_sync[code] = [c["owner"], c["army_strength"]]
+
+	# Regional buildings sync: region_code -> [fortification, industrial, radar, logistics]
+	var regions_sync = {}
+	for region_code in GameState.subnational_regions.keys():
+		var b = GameState.subnational_regions[region_code].get("buildings", {})
+		if b.get("fortification", 0.0) > 0.0 or b.get("industrial", 0.0) > 0.0 or b.get("radar", 0.0) > 0.0 or b.get("logistics", 0.0) > 0.0:
+			regions_sync[region_code] = [b.get("fortification", 0.0), b.get("industrial", 0.0), b.get("radar", 0.0), b.get("logistics", 0.0)]
+
 	var faction_names = {}
 	for f in GameState.FACTIONS.keys():
 		faction_names[f] = GameState.FACTIONS[f]["name"]
-		
+
 	var sync_data = {
 		"countries": countries_sync,
+		"regions": regions_sync,
 		"stockpiles": GameState.faction_stockpiles,
 		"incomes": GameState.faction_incomes,
 		"cooldowns": GameRules.cooldowns,
@@ -408,7 +431,7 @@ func _on_server_disconnected():
 	disconnect_game()
 
 @rpc("any_peer", "call_local", "reliable")
-func server_request_economic_action(type: String, country_code: String):
+func server_request_economic_action(type: String, code: String):
 	if not is_server:
 		return
 	var peer_id = multiplayer.get_remote_sender_id()
@@ -416,54 +439,64 @@ func server_request_economic_action(type: String, country_code: String):
 		peer_id = multiplayer.get_unique_id()
 	if not players.has(peer_id):
 		return
-		
+
 	var faction = players[peer_id]["faction"]
-	var c = GameState.countries.get(country_code)
+	var stock = GameState.faction_stockpiles[faction]
+
+	# Mobilize is a country-level troop action; every other facility is regional.
+	if type == "mobilize":
+		var mc = GameState.countries.get(code)
+		if not mc or mc["owner"] != faction:
+			return
+		var cost = GameRules.get_mobilize_cost(faction)
+		if stock["money"] >= cost:
+			stock["money"] -= cost
+			mc["army_strength"] = min(mc["army_strength"] + 10, GameRules.MAX_TROOPS)
+			broadcast_economic_action(code, "+10 Troops", GameState.FACTIONS[faction]["color"])
+			broadcast_game_state()
+		return
+
+	# Regional facility: `code` is a subnational region; ownership comes from its parent country.
+	var region = GameState.subnational_regions.get(code)
+	if not region:
+		return
+	var parent_code: String = region.get("parent_country", "")
+	var c = GameState.countries.get(parent_code)
 	if not c or c["owner"] != faction:
 		return
-		
-	var stock = GameState.faction_stockpiles[faction]
+
 	if type == "fortify":
-		var fort_lvl = c.get("fortification_level", 0.0)
-		if fort_lvl < 4.0 and stock["money"] >= 150.0 and stock["iron"] >= 50.0:
+		if GameState.get_region_building_level(code, "fortification") < 4.0 and stock["money"] >= 150.0 and stock["iron"] >= 50.0:
 			stock["money"] -= 150.0
 			stock["iron"] -= 50.0
-			c["fortification_level"] = min(fort_lvl + 1.0, 4.0)
-			broadcast_economic_action(country_code, "🛡️ Fortified Lvl %d" % int(c["fortification_level"]), GameState.FACTIONS[faction]["color"])
+			GameState.increment_region_building(code, "fortification")
+			var lvl = int(GameState.get_region_building_level(code, "fortification"))
+			broadcast_economic_action(parent_code, "🛡️ Fortified Lvl %d" % lvl, GameState.FACTIONS[faction]["color"])
 			broadcast_game_state()
 	elif type == "industrialize":
-		var ind_lvl = c.get("industrial_level", 0.0)
 		if stock["money"] >= 200.0 and stock["coal"] >= 50.0 and stock["iron"] >= 50.0:
 			stock["money"] -= 200.0
 			stock["coal"] -= 50.0
 			stock["iron"] -= 50.0
-			c["industrial_level"] = ind_lvl + 1.0
-			GameState.update_faction_incomes()
-			broadcast_economic_action(country_code, "🏭 Factory Built", GameState.FACTIONS[faction]["color"])
-			broadcast_game_state()
-	elif type == "mobilize":
-		var cost = GameRules.get_mobilize_cost(faction)
-		if stock["money"] >= cost:
-			stock["money"] -= cost
-			c["army_strength"] = min(c["army_strength"] + 10, GameRules.MAX_TROOPS)
-			broadcast_economic_action(country_code, "+10 Troops", GameState.FACTIONS[faction]["color"])
+			GameState.increment_region_building(code, "industrial")
+			broadcast_economic_action(parent_code, "🏭 Factory Built", GameState.FACTIONS[faction]["color"])
 			broadcast_game_state()
 	elif type == "radar":
-		var radar_lvl = c.get("radar_level", 0.0)
-		if radar_lvl < 2.0 and stock["money"] >= 120.0 and stock["iron"] >= 30.0 and stock["oil"] >= 30.0:
+		if GameState.get_region_building_level(code, "radar") < 2.0 and stock["money"] >= 120.0 and stock["iron"] >= 30.0 and stock["oil"] >= 30.0:
 			stock["money"] -= 120.0
 			stock["iron"] -= 30.0
 			stock["oil"] -= 30.0
-			c["radar_level"] = min(radar_lvl + 1.0, 2.0)
-			broadcast_economic_action(country_code, "📡 Radar Lvl %d" % int(c["radar_level"]), GameState.FACTIONS[faction]["color"])
+			GameState.increment_region_building(code, "radar")
+			var lvl = int(GameState.get_region_building_level(code, "radar"))
+			broadcast_economic_action(parent_code, "📡 Radar Lvl %d" % lvl, GameState.FACTIONS[faction]["color"])
 			broadcast_game_state()
 	elif type == "supply_depot":
-		var log_lvl = c.get("logistics_level", 0.0)
-		if log_lvl < 2.0 and stock["money"] >= 150.0 and stock["coal"] >= 40.0:
+		if GameState.get_region_building_level(code, "logistics") < 2.0 and stock["money"] >= 150.0 and stock["coal"] >= 40.0:
 			stock["money"] -= 150.0
 			stock["coal"] -= 40.0
-			c["logistics_level"] = min(log_lvl + 1.0, 2.0)
-			broadcast_economic_action(country_code, "📦 Supply Depot Lvl %d" % int(c["logistics_level"]), GameState.FACTIONS[faction]["color"])
+			GameState.increment_region_building(code, "logistics")
+			var lvl = int(GameState.get_region_building_level(code, "logistics"))
+			broadcast_economic_action(parent_code, "📦 Supply Depot Lvl %d" % lvl, GameState.FACTIONS[faction]["color"])
 			broadcast_game_state()
 
 # --- Starting country selection RPC handlers ---

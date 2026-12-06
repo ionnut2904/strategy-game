@@ -29,8 +29,21 @@ var countries = {}
 var _base_country_geometry: Dictionary = {}
 # Capital cities: code -> { city, lon, lat }
 var capital_cities = {}
-# Subnational regions: code -> { id, name, parent_country, polygons, bounds, center_2d }
+# Subnational regions: code -> { id, name, parent_country, polygons, bounds, center_2d, buildings }
 var subnational_regions = {}
+# Parent country -> [region codes] index, used to aggregate regional buildings up to countries
+var subnational_by_parent = {}
+
+# --- Regional Buildings ---
+# Buildings are regional: every facility is constructed inside one subnational region
+# (e.g. "AFG-1") and rendered as an icon on that region in both the 2D Plan and the 3D globe.
+# Country-level effects (income, defense, radar vision) aggregate these regional levels.
+const BUILDING_KEYS = ["fortification", "industrial", "radar", "logistics"]
+const BUILDING_MAX_LEVELS = {"fortification": 4.0, "industrial": 99.0, "radar": 2.0, "logistics": 2.0}
+
+# Lazily rebuilt country aggregates: country_code -> { fortification, industrial, radar, logistics, radar_max }
+var _country_building_cache = {}
+var _country_building_cache_dirty = true
 
 # Faction resource stockpiles: faction -> resource -> balance
 var faction_stockpiles = {
@@ -208,11 +221,7 @@ func load_regions():
 			"money_production": snapped(base_money, 0.01),
 			"coal_production": snapped(base_coal, 0.1),
 			"iron_production": snapped(base_iron, 0.1),
-			"oil_production": snapped(base_oil, 0.1),
-			"fortification_level": 0.0,
-			"industrial_level": 0.0,
-			"radar_level": 0.0,
-			"logistics_level": 0.0
+			"oil_production": snapped(base_oil, 0.1)
 		}
 	
 	update_faction_incomes()
@@ -262,10 +271,113 @@ func load_subnational_regions():
 			"parent_country": region_info["parent_country"],
 			"polygons": polygons,
 			"bounds": bounds,
-			"center_2d": Vector2(region_info["center_2d"][0], region_info["center_2d"][1])
+			"center_2d": Vector2(region_info["center_2d"][0], region_info["center_2d"][1]),
+			"buildings": _make_empty_buildings()
 		}
-		
+		var parent_code: String = region_info["parent_country"]
+		if parent_code != "":
+			if not subnational_by_parent.has(parent_code):
+				subnational_by_parent[parent_code] = []
+			subnational_by_parent[parent_code].append(code)
+
 	print("Loaded ", subnational_regions.size(), " subnational regions into GameState.")
+
+# --- Regional Buildings API ---
+
+func _make_empty_buildings() -> Dictionary:
+	return {"fortification": 0.0, "industrial": 0.0, "radar": 0.0, "logistics": 0.0}
+
+func get_region_buildings(region_code: String) -> Dictionary:
+	if subnational_regions.has(region_code):
+		var r = subnational_regions[region_code]
+		if not r.has("buildings"):
+			r["buildings"] = _make_empty_buildings()
+		return r["buildings"]
+	return {}
+
+func get_region_building_level(region_code: String, building: String) -> float:
+	var b = get_region_buildings(region_code)
+	return b.get(building, 0.0)
+
+# Total number of facility levels built in a region (used for icon rendering).
+func get_region_building_total(region_code: String) -> int:
+	var b = get_region_buildings(region_code)
+	var total := 0
+	for key in BUILDING_KEYS:
+		total += int(b.get(key, 0.0))
+	return total
+
+# Adds one level of a facility to a region, respecting per-building caps.
+# Returns false when the region is unknown or the facility is already maxed.
+func increment_region_building(region_code: String, building: String) -> bool:
+	var b = get_region_buildings(region_code)
+	if b.is_empty() or not b.has(building):
+		return false
+	var cap = BUILDING_MAX_LEVELS.get(building, 99.0)
+	var cur = b.get(building, 0.0)
+	if cur >= cap:
+		return false
+	b[building] = cur + 1.0
+	mark_buildings_dirty()
+	if building == "radar":
+		var gr = get_node_or_null("/root/GameRules")
+		if gr:
+			gr.invalidate_vision_cache()
+	if building == "industrial":
+		update_faction_incomes()
+	return true
+
+func mark_buildings_dirty() -> void:
+	_country_building_cache_dirty = true
+
+# Rebuilds country aggregates from regional building levels.
+# fortification/industrial/logistics are summed; radar keeps both the sum and the max
+# (vision uses the max so stacked radars do not blow up the fog-of-war BFS).
+func _rebuild_country_building_cache() -> void:
+	_country_building_cache.clear()
+	for region_code in subnational_regions.keys():
+		var r = subnational_regions[region_code]
+		var parent = r.get("parent_country", "")
+		if parent == "":
+			continue
+		var b = r.get("buildings", {})
+		if not _country_building_cache.has(parent):
+			_country_building_cache[parent] = {"fortification": 0.0, "industrial": 0.0, "radar": 0.0, "logistics": 0.0, "radar_max": 0.0}
+		var agg = _country_building_cache[parent]
+		agg["fortification"] += b.get("fortification", 0.0)
+		agg["industrial"] += b.get("industrial", 0.0)
+		agg["radar"] += b.get("radar", 0.0)
+		agg["logistics"] += b.get("logistics", 0.0)
+		agg["radar_max"] = maxf(agg["radar_max"], b.get("radar", 0.0))
+
+func get_country_building_levels(country_code: String) -> Dictionary:
+	if _country_building_cache_dirty:
+		_rebuild_country_building_cache()
+		_country_building_cache_dirty = false
+	return _country_building_cache.get(country_code, {"fortification": 0.0, "industrial": 0.0, "radar": 0.0, "logistics": 0.0, "radar_max": 0.0})
+
+# Resolves the subnational region a build action should target.
+# Prefers an explicit region (e.g. the one clicked in the 2D Plan); otherwise falls back
+# to the country's primary (largest-area) region so building always has a concrete target.
+func resolve_build_target(country_code: String, sub_code: String = "") -> String:
+	if sub_code != "" and subnational_regions.has(sub_code):
+		return sub_code
+	if country_code == "":
+		return ""
+	var regions = subnational_by_parent.get(country_code, [])
+	if regions.is_empty():
+		return ""
+	var best := ""
+	var best_area := -1.0
+	for rc in regions:
+		var area := 0.0
+		var bounds_list = subnational_regions[rc].get("bounds", [])
+		for b in bounds_list:
+			area += b.size.x * b.size.y
+		if area > best_area:
+			best_area = area
+			best = rc
+	return best
 
 func update_faction_incomes():
 	for f in faction_incomes.keys():
@@ -286,11 +398,11 @@ func update_faction_incomes():
 			var i_prod = c.get("iron_production", 0.0)
 			var o_prod = c.get("oil_production", 0.0)
 			
-			# Apply industrialization upgrade multiplier if any
-			# level 1 is 1.5x, level 2 is 2.0x, etc.
-			var ind_lvl = c.get("industrial_level", 0.0)
-			var multiplier = 1.0 + (ind_lvl * 0.5)
-			
+			# Apply industrialization multiplier aggregated from the country's regional factories
+			# (each factory level adds +50% resource generation, summed across all regions).
+			var ind_agg = get_country_building_levels(code)
+			var multiplier = 1.0 + (ind_agg["industrial"] * 0.5)
+
 			faction_incomes[owner_key]["coal"] += c_prod * multiplier
 			faction_incomes[owner_key]["iron"] += i_prod * multiplier
 			faction_incomes[owner_key]["oil"] += o_prod * multiplier
@@ -368,14 +480,11 @@ func clear_game_state():
 	FACTIONS["ai_green"]["name"] = "Green Republic"
 	FACTIONS["ai_yellow"]["name"] = "Yellow Empire"
 	
-	# 2. Reset country-level upgrade levels
-	for code in countries.keys():
-		var c = countries[code]
-		c["fortification_level"] = 0.0
-		c["industrial_level"] = 0.0
-		c["radar_level"] = 0.0
-		c["logistics_level"] = 0.0
-		
+	# 2. Reset regional building levels (buildings live on subnational regions now)
+	for region_code in subnational_regions.keys():
+		subnational_regions[region_code]["buildings"] = _make_empty_buildings()
+	mark_buildings_dirty()
+
 	# 3. Recalculate incomes
 	update_faction_incomes()
 
@@ -557,6 +666,7 @@ func save_game_to_slot(slot_idx: int) -> bool:
 		"money_tick_timer": game_rules.money_tick_timer,
 		"faction_stockpiles": faction_stockpiles,
 		"countries": {},
+		"subnational_buildings": {},
 		"active_operations": game_rules.active_operations
 	}
 	
@@ -576,13 +686,25 @@ func save_game_to_slot(slot_idx: int) -> bool:
 			"money_production": c.get("money_production", 0.1),
 			"coal_production": c.get("coal_production", 1.0),
 			"iron_production": c.get("iron_production", 1.0),
-			"oil_production": c.get("oil_production", 0.5),
-			"fortification_level": c.get("fortification_level", 0.0),
-			"industrial_level": c.get("industrial_level", 0.0),
-			"radar_level": c.get("radar_level", 0.0),
-			"logistics_level": c.get("logistics_level", 0.0)
+			"oil_production": c.get("oil_production", 0.5)
 		}
-		
+
+	# Persist regional buildings (only regions that actually have something built)
+	for region_code in subnational_regions.keys():
+		var b = subnational_regions[region_code].get("buildings", {})
+		var has_build := false
+		for key in BUILDING_KEYS:
+			if b.get(key, 0.0) > 0.0:
+				has_build = true
+				break
+		if has_build:
+			save_data["subnational_buildings"][region_code] = {
+				"fortification": b.get("fortification", 0.0),
+				"industrial": b.get("industrial", 0.0),
+				"radar": b.get("radar", 0.0),
+				"logistics": b.get("logistics", 0.0)
+			}
+
 	var dir = DirAccess.open("user://")
 	if not dir.dir_exists("saves"):
 		dir.make_dir("saves")
@@ -650,20 +772,57 @@ func load_game_from_slot(slot_idx: int) -> bool:
 			var c_data = countries_data[code]
 			c["owner"] = c_data["owner"]
 			c["army_strength"] = c_data["army_strength"]
-			
+
 			c["money_production"] = c_data.get("money_production", c["money_production"])
 			c["coal_production"] = c_data.get("coal_production", c["coal_production"])
 			c["iron_production"] = c_data.get("iron_production", c["iron_production"])
 			c["oil_production"] = c_data.get("oil_production", c["oil_production"])
-			c["fortification_level"] = c_data.get("fortification_level", 0.0)
-			c["industrial_level"] = c_data.get("industrial_level", 0.0)
-			c["radar_level"] = c_data.get("radar_level", 0.0)
-			c["logistics_level"] = c_data.get("logistics_level", 0.0)
-			
+
 			var cd = c_data.get("cooldown", 0.0)
 			if cd > 0.0:
 				game_rules.set_cooldown(code, cd)
-				
+
+	# 4.2 Restore regional buildings
+	var regions_buildings_data = save_data.get("subnational_buildings", {})
+	for region_code in regions_buildings_data.keys():
+		if subnational_regions.has(region_code):
+			var rb = regions_buildings_data[region_code]
+			var region_buildings = subnational_regions[region_code].get("buildings", _make_empty_buildings())
+			for key in BUILDING_KEYS:
+				region_buildings[key] = float(rb.get(key, 0.0))
+
+	# 4.3 Migrate legacy country-level buildings (pre-regional saves) into the country's primary region
+	for code in countries_data.keys():
+		if not countries.has(code):
+			continue
+		var c_data = countries_data[code]
+		var legacy_fort = float(c_data.get("fortification_level", 0.0))
+		var legacy_ind = float(c_data.get("industrial_level", 0.0))
+		var legacy_radar = float(c_data.get("radar_level", 0.0))
+		var legacy_log = float(c_data.get("logistics_level", 0.0))
+		if legacy_fort <= 0.0 and legacy_ind <= 0.0 and legacy_radar <= 0.0 and legacy_log <= 0.0:
+			continue
+		var primary_region = resolve_build_target(code)
+		if primary_region == "":
+			continue
+		var target_buildings = get_region_buildings(primary_region)
+		if target_buildings.is_empty():
+			continue
+		# Only migrate when the region has nothing built yet (genuinely old-format save)
+		var region_has_build := false
+		for key in BUILDING_KEYS:
+			if target_buildings.get(key, 0.0) > 0.0:
+				region_has_build = true
+				break
+		if region_has_build:
+			continue
+		target_buildings["fortification"] = legacy_fort
+		target_buildings["industrial"] = legacy_ind
+		target_buildings["radar"] = legacy_radar
+		target_buildings["logistics"] = legacy_log
+
+	mark_buildings_dirty()
+
 	# 4.5 Restore faction stockpiles
 	faction_stockpiles = save_data.get("faction_stockpiles", faction_stockpiles)
 	update_faction_incomes()

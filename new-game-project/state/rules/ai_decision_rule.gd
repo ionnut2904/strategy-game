@@ -199,64 +199,81 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 				MultiplayerManager.broadcast_game_state()
 			return
 
-	# 2. Fortification: Cost: $150 Money, 50 Iron
+	# 2. Fortification: Cost: $150 Money, 50 Iron — constructed inside a border region
 	if stockpile["money"] >= 150.0 and stockpile["iron"] >= 50.0:
-		var fortify_candidates = []
+		var fortify_options = []
 		for code in countries.keys():
 			var c = countries[code]
-			if c["owner"] == faction and c.get("fortification_level", 0.0) < 4.0:
-				var neighbors = GameRules.get_neighbors(code)
-				var is_border = false
-				for n_code in neighbors:
-					if countries.has(n_code) and countries[n_code]["owner"] != faction:
-						is_border = true
-						break
-				if is_border:
-					fortify_candidates.append(code)
-					
-		if not fortify_candidates.is_empty():
-			var target_code = fortify_candidates.pick_random()
+			if c["owner"] != faction:
+				continue
+			var neighbors = GameRules.get_neighbors(code)
+			var is_border = false
+			for n_code in neighbors:
+				if countries.has(n_code) and countries[n_code]["owner"] != faction:
+					is_border = true
+					break
+			if not is_border:
+				continue
+			for region_code in GameState.subnational_by_parent.get(code, []):
+				if GameState.get_region_building_level(region_code, "fortification") < 4.0:
+					fortify_options.append({"country": code, "region": region_code})
+
+		if not fortify_options.is_empty():
+			var pick = fortify_options.pick_random()
+			var target_code = pick["country"]
+			var target_region = pick["region"]
 			context.modify_stockpile(faction, "money", -150.0)
 			context.modify_stockpile(faction, "iron", -50.0)
-			context.increment_fortification_level(target_code)
-			
-			var lvl = int(countries[target_code].get("fortification_level", 0.0))
+			GameState.increment_region_building(target_region, "fortification")
+
+			var lvl = int(GameState.get_region_building_level(target_region, "fortification"))
 			var main = GameRules.get_node_or_null("/root/Main")
 			if main:
 				if main.has_method("spawn_floating_text"):
 					main.spawn_floating_text(target_code, "🛡️ Fortified Lvl %d" % lvl, UITheme.COLOR_FEEDBACK_REINFORCE)
+				if main.has_method("on_building_constructed"):
+					main.on_building_constructed(target_region)
 			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
+				# Floating text is positioned by country, so broadcast the parent country code
 				MultiplayerManager.broadcast_economic_action(target_code, "🛡️ Fortified Lvl %d" % lvl, UITheme.COLOR_FEEDBACK_REINFORCE)
 				MultiplayerManager.broadcast_game_state()
 			return
 
-	# 3. Industrialization: Cost: $200 Money, 50 Coal, 50 Iron
+	# 3. Industrialization: Cost: $200 Money, 50 Coal, 50 Iron — constructed inside an interior region
 	if stockpile["money"] >= 200.0 and stockpile["coal"] >= 50.0 and stockpile["iron"] >= 50.0:
-		var ind_candidates = []
+		var ind_options = []
 		for code in countries.keys():
 			var c = countries[code]
-			if c["owner"] == faction:
-				var neighbors = GameRules.get_neighbors(code)
-				var is_interior = true
-				for n_code in neighbors:
-					if countries.has(n_code) and countries[n_code]["owner"] != faction:
-						is_interior = false
-						break
-				if is_interior:
-					ind_candidates.append(code)
-					
-		if not ind_candidates.is_empty():
-			var target_code = ind_candidates.pick_random()
+			if c["owner"] != faction:
+				continue
+			var neighbors = GameRules.get_neighbors(code)
+			var is_interior = true
+			for n_code in neighbors:
+				if countries.has(n_code) and countries[n_code]["owner"] != faction:
+					is_interior = false
+					break
+			if not is_interior:
+				continue
+			for region_code in GameState.subnational_by_parent.get(code, []):
+				ind_options.append({"country": code, "region": region_code})
+
+		if not ind_options.is_empty():
+			var pick = ind_options.pick_random()
+			var target_code = pick["country"]
+			var target_region = pick["region"]
 			context.modify_stockpile(faction, "money", -200.0)
 			context.modify_stockpile(faction, "coal", -50.0)
 			context.modify_stockpile(faction, "iron", -50.0)
-			context.increment_industrial_level(target_code)
-			
+			GameState.increment_region_building(target_region, "industrial")
+
 			var main = GameRules.get_node_or_null("/root/Main")
 			if main:
 				if main.has_method("spawn_floating_text"):
 					main.spawn_floating_text(target_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
+				if main.has_method("on_building_constructed"):
+					main.on_building_constructed(target_region)
 			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
+				# Floating text is positioned by country, so broadcast the parent country code
 				MultiplayerManager.broadcast_economic_action(target_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
 				MultiplayerManager.broadcast_game_state()
 			return

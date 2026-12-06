@@ -236,9 +236,10 @@ func get_visible_countries(faction_key: String) -> Dictionary:
 			visible[n] = true
 			
 	# 2. Radar Station Extended Vision (Lvl 1 = +2 borders, Lvl 2 = +3 borders)
+	# Radar levels are regional; the country's strongest regional radar sets its vision range.
 	for code in owned_codes:
-		var c = GameState.countries[code]
-		var radar_lvl = int(c.get("radar_level", 0.0))
+		var radar_agg = GameState.get_country_building_levels(code)
+		var radar_lvl = int(radar_agg.get("radar_max", 0.0))
 		if radar_lvl > 0:
 			var max_hops = 1 + radar_lvl # Lvl 1 = 2 hops, Lvl 2 = 3 hops
 			var queue = [{"code": code, "hops": 0}]
@@ -303,14 +304,15 @@ func get_defense_multiplier(code: String) -> float:
 	# Faction strategy: Yellow Empire has heavy defense (+25% bonus)
 	var faction_bonus = 1.25 if target_owner == "ai_yellow" else 1.0
 	
-	# Fortification bonus (+0.5 per level)
-	var fort_lvl = target.get("fortification_level", 0.0)
+	# Fortification bonus (+0.5 per level), aggregated from the country's regional bunkers
+	var building_agg = GameState.get_country_building_levels(code)
+	var fort_lvl = building_agg.get("fortification", 0.0)
 	var fort_bonus = fort_lvl * 0.5
-	
-	# Radar Station bonus (+0.2 per level)
-	var radar_lvl = target.get("radar_level", 0.0)
+
+	# Radar Station bonus (+0.2 per level), aggregated from the country's regional radars
+	var radar_lvl = building_agg.get("radar", 0.0)
 	var radar_bonus = radar_lvl * 0.2
-	
+
 	var total_def_bonus = fort_bonus + radar_bonus
 	
 	if entrenched_countries.has(code):

@@ -54,6 +54,9 @@ var cp_fortify_btn: Button
 var cp_industrialize_btn: Button
 var cp_mobilize_btn: Button
 var current_selected_code: String = ""
+# Subnational region code that build actions target (regional buildings).
+# Set by Main on click; falls back to the selected country's primary region.
+var build_target_code: String = ""
 
 # Minimap UI
 var minimap_panel: PanelContainer
@@ -401,8 +404,13 @@ func update_leaderboard() -> void:
 		leaderboard_vbox.move_child(hbox, child_idx)
 		child_idx += 1
 
-func update_hud(last_hovered_country: String, selected_countries: Array[String], current_phase: String, hovered_subnational: String = "", pending_target: String = "") -> void:
+func update_hud(last_hovered_country: String, selected_countries: Array[String], current_phase: String, hovered_subnational: String = "", pending_target: String = "", build_target = null) -> void:
 	update_resources_hud()
+
+	# Main passes the regional build target explicitly; internal refreshes omit it (null)
+	# so the current target is preserved across in-HUD rebuilds.
+	if build_target != null:
+		build_target_code = str(build_target)
 
 	var is_playing_phase := (current_phase == "playing" or current_phase == "waiting_for_first_move")
 	if resources_row:
@@ -526,12 +534,22 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 					cp_upgrade_vbox.show()
 					current_selected_code = target_code
 
-					var fort_lvl: float = c.get("fortification_level", 0.0)
+					# Buildings are regional: show the targeted region's facility levels when it
+					# belongs to this country, otherwise the country-wide aggregate across regions.
+					var agg: Dictionary = GameState.get_country_building_levels(target_code)
+					var fort_lvl: float = agg.get("fortification", 0.0)
+					var ind_lvl: float = agg.get("industrial", 0.0)
+					var bt_parent := ""
+					if build_target_code != "" and GameState.subnational_regions.has(build_target_code):
+						bt_parent = GameState.subnational_regions[build_target_code].get("parent_country", "")
+					if bt_parent == target_code:
+						fort_lvl = GameState.get_region_building_level(build_target_code, "fortification")
+						ind_lvl = GameState.get_region_building_level(build_target_code, "industrial")
+
 					cp_fortify_btn.text = "🛡️ Fortify Lvl %d ($150, 50 Fe)" % int(fort_lvl)
 					if fort_lvl >= 4.0:
 						cp_fortify_btn.text = "🛡️ Fortify (Max Level)"
 
-					var ind_lvl: float = c.get("industrial_level", 0.0)
 					cp_industrialize_btn.text = "🏭 Industrialize Lvl %d ($200, 50 C, 50 Fe)" % int(ind_lvl)
 
 					var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
@@ -920,42 +938,74 @@ func update_resources_hud() -> void:
 		stock["oil"], inc["oil"]
 	]
 
+# Resolves the subnational region a build action should target:
+# the explicit build target set by Main, or the selected country's primary region.
+func _resolve_build_target_code() -> String:
+	if build_target_code != "" and GameState.subnational_regions.has(build_target_code):
+		return build_target_code
+	if current_selected_code != "" and GameState.countries.has(current_selected_code):
+		return GameState.resolve_build_target(current_selected_code)
+	return ""
+
+# Returns { region, region_data, country_code, country } for the resolved build target, or {} if invalid.
+func _get_build_target_context() -> Dictionary:
+	var region_code := _resolve_build_target_code()
+	if region_code == "":
+		return {}
+	var region_data: Dictionary = GameState.subnational_regions[region_code]
+	var parent_code: String = region_data.get("parent_country", "")
+	if not GameState.countries.has(parent_code):
+		return {}
+	return {
+		"region": region_code,
+		"region_data": region_data,
+		"country_code": parent_code,
+		"country": GameState.countries[parent_code]
+	}
+
 func _on_fortify_pressed() -> void:
-	if current_selected_code == "" or not GameState.countries.has(current_selected_code):
+	var ctx := _get_build_target_context()
+	if ctx.is_empty():
 		return
-	var c: Dictionary = GameState.countries[current_selected_code]
-	if c["owner"] != MultiplayerManager.local_faction:
+	var region_code: String = ctx["region"]
+	var country: Dictionary = ctx["country"]
+	if country["owner"] != MultiplayerManager.local_faction:
 		return
 
 	if MultiplayerManager.is_multiplayer_active:
-		MultiplayerManager.rpc_id(1, "server_request_economic_action", "fortify", current_selected_code)
+		MultiplayerManager.rpc_id(1, "server_request_economic_action", "fortify", region_code)
 		return
 
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
 	if stock["money"] < 150.0 or stock["iron"] < 50.0:
 		return
+	if GameState.get_region_building_level(region_code, "fortification") >= 4.0:
+		return
 
 	stock["money"] -= 150.0
 	stock["iron"] -= 50.0
+	GameState.increment_region_building(region_code, "fortification")
 
-	var fort_lvl: float = c.get("fortification_level", 0.0)
-	c["fortification_level"] = min(fort_lvl + 1.0, 4.0)
-
+	var lvl := int(GameState.get_region_building_level(region_code, "fortification"))
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "🛡️ Fortified Lvl %d" % int(c["fortification_level"]), UITheme.COLOR_FEEDBACK_REINFORCE)
-	update_hud("", [current_selected_code], GameState.current_phase)
+		main.spawn_floating_text(ctx["country_code"], "🛡️ Fortified Lvl %d" % lvl, UITheme.COLOR_FEEDBACK_REINFORCE)
+	if main and main.has_method("on_building_constructed"):
+		main.on_building_constructed(region_code)
+	update_hud("", [ctx["country_code"]], GameState.current_phase)
 
 func _on_industrialize_pressed() -> void:
-	if current_selected_code == "" or not GameState.countries.has(current_selected_code):
+	var ctx := _get_build_target_context()
+	if ctx.is_empty():
 		return
-	var c: Dictionary = GameState.countries[current_selected_code]
-	if c["owner"] != MultiplayerManager.local_faction:
+	var region_code: String = ctx["region"]
+	var country: Dictionary = ctx["country"]
+	if country["owner"] != MultiplayerManager.local_faction:
 		return
 
 	if MultiplayerManager.is_multiplayer_active:
-		MultiplayerManager.rpc_id(1, "server_request_economic_action", "industrialize", current_selected_code)
+		MultiplayerManager.rpc_id(1, "server_request_economic_action", "industrialize", region_code)
 		return
 
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
@@ -965,27 +1015,27 @@ func _on_industrialize_pressed() -> void:
 	stock["money"] -= 200.0
 	stock["coal"] -= 50.0
 	stock["iron"] -= 50.0
-
-	var ind_lvl: float = c.get("industrial_level", 0.0)
-	c["industrial_level"] = ind_lvl + 1.0
-
-	GameState.update_faction_incomes()
+	GameState.increment_region_building(region_code, "industrial")
 
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
-	update_hud("", [current_selected_code], GameState.current_phase)
+		main.spawn_floating_text(ctx["country_code"], "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
+	if main and main.has_method("on_building_constructed"):
+		main.on_building_constructed(region_code)
+	update_hud("", [ctx["country_code"]], GameState.current_phase)
 
 func _on_mobilize_pressed() -> void:
-	if current_selected_code == "" or not GameState.countries.has(current_selected_code):
+	var ctx := _get_build_target_context()
+	if ctx.is_empty():
 		return
-	var c: Dictionary = GameState.countries[current_selected_code]
-	if c["owner"] != MultiplayerManager.local_faction:
+	var country_code: String = ctx["country_code"]
+	var country: Dictionary = ctx["country"]
+	if country["owner"] != MultiplayerManager.local_faction:
 		return
 
 	if MultiplayerManager.is_multiplayer_active:
-		MultiplayerManager.rpc_id(1, "server_request_economic_action", "mobilize", current_selected_code)
+		MultiplayerManager.rpc_id(1, "server_request_economic_action", "mobilize", country_code)
 		return
 
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
@@ -996,73 +1046,78 @@ func _on_mobilize_pressed() -> void:
 	stock["money"] -= cost
 
 	var max_troops := 200
-	c["army_strength"] = min(c["army_strength"] + 10, max_troops)
+	country["army_strength"] = min(country["army_strength"] + 10, max_troops)
 
 	var main := get_tree().current_scene
 	if main and main.has_method("update_country_label"):
-		main.update_country_label(current_selected_code)
+		main.update_country_label(country_code)
 
 	SoundManager.play_capture_sound()
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "+10 Troops", UITheme.COLOR_FEEDBACK_GAIN)
-	update_hud("", [current_selected_code], GameState.current_phase)
+		main.spawn_floating_text(country_code, "+10 Troops", UITheme.COLOR_FEEDBACK_GAIN)
+	update_hud("", [country_code], GameState.current_phase)
 
 func _on_radar_pressed() -> void:
-	if current_selected_code == "" or not GameState.countries.has(current_selected_code):
+	var ctx := _get_build_target_context()
+	if ctx.is_empty():
 		return
-	var c: Dictionary = GameState.countries[current_selected_code]
-	if c["owner"] != MultiplayerManager.local_faction:
+	var region_code: String = ctx["region"]
+	var country: Dictionary = ctx["country"]
+	if country["owner"] != MultiplayerManager.local_faction:
 		return
 
 	if MultiplayerManager.is_multiplayer_active:
-		MultiplayerManager.rpc_id(1, "server_request_economic_action", "radar", current_selected_code)
+		MultiplayerManager.rpc_id(1, "server_request_economic_action", "radar", region_code)
 		return
 
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
-	var radar_lvl: float = c.get("radar_level", 0.0)
-	if radar_lvl >= 2.0 or stock["money"] < 120.0 or stock["iron"] < 30.0 or stock["oil"] < 30.0:
+	if GameState.get_region_building_level(region_code, "radar") >= 2.0 or stock["money"] < 120.0 or stock["iron"] < 30.0 or stock["oil"] < 30.0:
 		return
 
 	stock["money"] -= 120.0
 	stock["iron"] -= 30.0
 	stock["oil"] -= 30.0
-	c["radar_level"] = min(radar_lvl + 1.0, 2.0)
-	GameRules.invalidate_vision_cache()
+	GameState.increment_region_building(region_code, "radar")
 
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main:
 		if main.has_method("spawn_floating_text"):
-			main.spawn_floating_text(current_selected_code, "📡 Radar Lvl %d" % int(c["radar_level"]), UITheme.COLOR_FEEDBACK_TECH)
+			main.spawn_floating_text(ctx["country_code"], "📡 Radar Lvl %d" % int(GameState.get_region_building_level(region_code, "radar")), UITheme.COLOR_FEEDBACK_TECH)
 		if main.has_method("update_all_country_labels"):
 			main.update_all_country_labels()
-	update_hud("", [current_selected_code], GameState.current_phase)
+		if main.has_method("on_building_constructed"):
+			main.on_building_constructed(region_code)
+	update_hud("", [ctx["country_code"]], GameState.current_phase)
 
 func _on_supply_depot_pressed() -> void:
-	if current_selected_code == "" or not GameState.countries.has(current_selected_code):
+	var ctx := _get_build_target_context()
+	if ctx.is_empty():
 		return
-	var c: Dictionary = GameState.countries[current_selected_code]
-	if c["owner"] != MultiplayerManager.local_faction:
+	var region_code: String = ctx["region"]
+	var country: Dictionary = ctx["country"]
+	if country["owner"] != MultiplayerManager.local_faction:
 		return
 
 	if MultiplayerManager.is_multiplayer_active:
-		MultiplayerManager.rpc_id(1, "server_request_economic_action", "supply_depot", current_selected_code)
+		MultiplayerManager.rpc_id(1, "server_request_economic_action", "supply_depot", region_code)
 		return
 
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
-	var log_lvl: float = c.get("logistics_level", 0.0)
-	if log_lvl >= 2.0 or stock["money"] < 150.0 or stock["coal"] < 40.0:
+	if GameState.get_region_building_level(region_code, "logistics") >= 2.0 or stock["money"] < 150.0 or stock["coal"] < 40.0:
 		return
 
 	stock["money"] -= 150.0
 	stock["coal"] -= 40.0
-	c["logistics_level"] = min(log_lvl + 1.0, 2.0)
+	GameState.increment_region_building(region_code, "logistics")
 
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "📦 Supply Depot Lvl %d" % int(c["logistics_level"]), UITheme.COLOR_FEEDBACK_SUPPLY)
-	update_hud("", [current_selected_code], GameState.current_phase)
+		main.spawn_floating_text(ctx["country_code"], "📦 Supply Depot Lvl %d" % int(GameState.get_region_building_level(region_code, "logistics")), UITheme.COLOR_FEEDBACK_SUPPLY)
+	if main and main.has_method("on_building_constructed"):
+		main.on_building_constructed(region_code)
+	update_hud("", [ctx["country_code"]], GameState.current_phase)
 
 func _setup_buildings_panel_ui() -> void:
 	buildings_panel = PanelContainer.new()
@@ -1175,26 +1230,26 @@ func update_buildings_menu(force_rebuild: bool = false) -> void:
 		return
 
 	var player_faction := MultiplayerManager.local_faction
-	var is_valid_region := (current_selected_code != "" and GameState.countries.has(current_selected_code))
+	var ctx := _get_build_target_context()
 	var is_owned := false
 	var region_name := ""
+	var region_code := ""
 
-	if is_valid_region:
-		var c: Dictionary = GameState.countries[current_selected_code]
-		region_name = c["name"]
-		is_owned = (c["owner"] == player_faction)
+	if not ctx.is_empty():
+		region_code = ctx["region"]
+		region_name = ctx["region_data"].get("name", region_code)
+		is_owned = (ctx["country"]["owner"] == player_faction)
 
-	var country_dict: Dictionary = GameState.countries.get(current_selected_code, {})
 	var stock: Dictionary = GameState.faction_stockpiles.get(player_faction, {"money": 0.0, "coal": 0.0, "iron": 0.0, "oil": 0.0})
 
-	var fort_lvl: float = country_dict.get("fortification_level", 0.0) if is_owned else 0.0
-	var ind_lvl: float = country_dict.get("industrial_level", 0.0) if is_owned else 0.0
-	var radar_lvl: float = country_dict.get("radar_level", 0.0) if is_owned else 0.0
-	var log_lvl: float = country_dict.get("logistics_level", 0.0) if is_owned else 0.0
+	var fort_lvl: float = GameState.get_region_building_level(region_code, "fortification") if is_owned else 0.0
+	var ind_lvl: float = GameState.get_region_building_level(region_code, "industrial") if is_owned else 0.0
+	var radar_lvl: float = GameState.get_region_building_level(region_code, "radar") if is_owned else 0.0
+	var log_lvl: float = GameState.get_region_building_level(region_code, "logistics") if is_owned else 0.0
 	var mob_cost := GameRules.get_mobilize_cost(player_faction)
 
 	var state_sig := [
-		current_selected_code,
+		region_code,
 		is_owned,
 		int(fort_lvl),
 		int(ind_lvl),
@@ -1219,10 +1274,10 @@ func update_buildings_menu(force_rebuild: bool = false) -> void:
 		child.queue_free()
 
 	if is_owned:
-		buildings_region_lbl.text = "Target Region: %s (%s) — Select a facility to upgrade:" % [region_name, current_selected_code]
+		buildings_region_lbl.text = "Target Region: %s (%s) — Select a facility to construct:" % [region_name, region_code]
 		buildings_region_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SUCCESS)
-	elif is_valid_region:
-		buildings_region_lbl.text = "Target Region: %s (%s) — [🔒 Cannot build on foreign territory]" % [region_name, current_selected_code]
+	elif region_code != "":
+		buildings_region_lbl.text = "Target Region: %s (%s) — [🔒 Cannot build on foreign territory]" % [region_name, region_code]
 		buildings_region_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DANGER)
 	else:
 		buildings_region_lbl.text = "No region selected. Click one of your territories on the map to start building."

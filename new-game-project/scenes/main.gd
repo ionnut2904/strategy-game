@@ -58,6 +58,16 @@ var _capital_labels_container: Node3D = null
 var _last_label_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
 var _last_cap_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
 var _cap_overlay_dirty: bool = true
+
+# --- Regional building icons on the 3D globe ---
+# One Label3D per subnational region that has facilities built; shows the building emoji(s).
+var _building_labels: Dictionary = {} # region_code -> Label3D
+var _building_normals: Dictionary = {} # region_code -> Vector3 unit sphere local normal
+var _building_labels_container: Node3D = null
+var _building_labels_dirty: bool = true
+var _last_building_cam_local_pos: Vector3 = Vector3(9999, 9999, 9999)
+# Subnational region code that build actions target (set on click; see HUD build_target_code).
+var build_target_code: String = ""
 var _cooldown_hud_timer: float = 0.0
 const FLOATING_LABEL_POOL_SIZE: int = 20
 var _floating_label_pool: Array[Label3D] = []
@@ -98,6 +108,7 @@ func _ready():
 	_create_country_labels()
 	_create_globe_capitals_overlay()
 	_create_floating_label_pool()
+	_create_building_labels_container()
 	
 	# Setup 2D Vector Plan Mode renderer (subpixel-perfect native vector view)
 	vector_map_2d = VectorMap2D.new()
@@ -219,6 +230,7 @@ func _process(delta):
 		# Dynamic reactive visibility culling & update of visible 3D troop labels
 		_update_labels_and_dirty()
 	_update_globe_capitals_overlay()
+	_update_building_labels_overlay()
 
 func process_game_loop(delta: float):
 	if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
@@ -777,10 +789,11 @@ func _create_floating_label_pool():
 		_floating_label_pool.append(label)
 		_floating_label_tweens.append(null)
 		
-	# Pre-warm font & emoji glyphs at startup so first capture/defense never stalls FreeType/Windows emoji font
+	# Pre-warm font & emoji glyphs at startup so first capture/defense never stalls FreeType/Windows emoji font.
+	# Includes the regional building icons (🛡️ 🏭 📡 📦 ⚔️ 🏗️) rendered on the globe and 2D Plan.
 	if not _floating_label_pool.is_empty():
 		var warm_lbl = _floating_label_pool[0]
-		warm_lbl.text = "0123456789+-Conquered!TroopsFactoryBuiltFortifiedRadarSupplyDepot🛡️🏆"
+		warm_lbl.text = "0123456789+-Conquered!TroopsFactoryBuiltFortifiedRadarSupplyDepot🛡️🏆🏭📡📦⚔️🏗️"
 		warm_lbl.position = Vector3(0, 0, 1.05)
 		warm_lbl.modulate = Color(1, 1, 1, 0.004)
 		warm_lbl.visible = true
@@ -788,6 +801,117 @@ func _create_floating_label_pool():
 			if is_instance_valid(warm_lbl) and warm_lbl.modulate.a < 0.01:
 				warm_lbl.visible = false
 		, CONNECT_ONE_SHOT)
+
+# --- Regional Building Icons (3D Globe) ---
+
+func _create_building_labels_container():
+	if _building_labels_container != null:
+		return
+	_building_labels_container = Node3D.new()
+	_building_labels_container.name = "BuildingLabels"
+	_building_labels_container.visible = false
+	globe_mesh.add_child(_building_labels_container)
+
+# Creates/updates a Label3D for every subnational region that has facilities built.
+# Called after any construction (player or AI) and on load.
+func refresh_building_labels():
+	if not _building_labels_container:
+		return
+	# Drop labels for regions that no longer have anything built
+	for region_code in _building_labels.keys():
+		if GameState.get_region_building_total(region_code) <= 0:
+			var stale = _building_labels[region_code]
+			if is_instance_valid(stale):
+				stale.queue_free()
+			_building_labels.erase(region_code)
+			_building_normals.erase(region_code)
+	# Add labels for regions that now have facilities
+	for region_code in GameState.subnational_regions.keys():
+		if GameState.get_region_building_total(region_code) <= 0:
+			continue
+		if _building_labels.has(region_code):
+			continue
+		var r_data: Dictionary = GameState.subnational_regions[region_code]
+		var center: Vector2 = r_data["center_2d"]
+		var pos := lat_lon_to_point(center.x, center.y)
+		var lbl := Label3D.new()
+		lbl.position = pos * 1.014
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
+		lbl.font_size = 30
+		lbl.pixel_size = 0.00048
+		lbl.outline_size = 8
+		lbl.outline_modulate = Color(UITheme.COLOR_ANCHOR_SLATE.r, UITheme.COLOR_ANCHOR_SLATE.g, UITheme.COLOR_ANCHOR_SLATE.b, 0.96)
+		lbl.render_priority = 13
+		lbl.sorting_offset = 10.5
+		lbl.visible = false
+		_building_labels_container.add_child(lbl)
+		_building_labels[region_code] = lbl
+		_building_normals[region_code] = pos
+	_building_labels_dirty = true
+	_update_building_label_text()
+
+func _update_building_label_text():
+	for region_code in _building_labels.keys():
+		var lbl = _building_labels[region_code]
+		var b: Dictionary = GameState.get_region_buildings(region_code)
+		var txt := ""
+		if b.get("fortification", 0.0) > 0.0:
+			txt += "🛡️"
+		if b.get("industrial", 0.0) > 0.0:
+			txt += "🏭"
+		if b.get("radar", 0.0) > 0.0:
+			txt += "📡"
+		if b.get("logistics", 0.0) > 0.0:
+			txt += "📦"
+		if lbl.text != txt:
+			lbl.text = txt
+
+# Per-frame visibility culling for globe building icons (camera side + fog of war).
+func _update_building_labels_overlay():
+	if not _building_labels_container:
+		return
+	var transitioning_2d := vector_map_2d != null and (vector_map_2d.is_active or vector_map_2d._transitioning_out)
+	var should_show := GameState.current_phase != "menu" and not transitioning_2d and not _building_labels.is_empty()
+	if _building_labels_container.visible != should_show:
+		_building_labels_container.visible = should_show
+		_building_labels_dirty = true
+	if not should_show:
+		return
+	if not _camera_node:
+		_camera_node = get_viewport().get_camera_3d()
+	if not _camera_node:
+		return
+	var cam_local_pos = globe_mesh.to_local(_camera_node.global_position)
+	if not _building_labels_dirty and cam_local_pos.distance_squared_to(_last_building_cam_local_pos) <= 0.0001:
+		return
+	_last_building_cam_local_pos = cam_local_pos
+	_building_labels_dirty = false
+	var cam_dist = cam_local_pos.length()
+	var cam_dir = cam_local_pos / max(cam_dist, 0.001)
+	var min_dot = clamp((1.0 / max(cam_dist, 1.05)) - 0.30, -0.25, 0.50)
+	var visible_dict := {}
+	if GameState.current_phase == "playing" or GameState.current_phase == "waiting_for_first_move":
+		visible_dict = GameRules.get_visible_countries(MultiplayerManager.local_faction)
+	for region_code in _building_labels.keys():
+		var lbl = _building_labels[region_code]
+		var normal: Vector3 = _building_normals.get(region_code, Vector3.ZERO)
+		var is_vis = normal.dot(cam_dir) >= min_dot
+		if is_vis and not visible_dict.is_empty():
+			var parent_code: String = GameState.subnational_regions[region_code].get("parent_country", "")
+			if parent_code != "" and not visible_dict.has(parent_code):
+				is_vis = false
+		if lbl.visible != is_vis:
+			lbl.visible = is_vis
+
+# Central hook fired after any facility is constructed (player or AI):
+# refreshes globe icons, marks the 2D Plan dirty, and refreshes an open Buildings panel.
+func on_building_constructed(region_code: String):
+	refresh_building_labels()
+	if is_2d_plan_active() and vector_map_2d:
+		vector_map_2d.mark_state_dirty()
+	if hud and hud.buildings_visible:
+		hud.update_buildings_menu(true)
 
 func spawn_floating_text(code: String, text_val: String, color: Color):
 	if is_2d_plan_active():
@@ -916,7 +1040,11 @@ func _on_globe_input_event(_camera, event, click_position, _normal, _shape_idx):
 				update_hud()
 
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			select_country(country_code)
+			# When subdivision borders are on, target the clicked subnational region for building
+			var click_sub_code := ""
+			if map_2d.show_subdivisions:
+				click_sub_code = map_2d.get_subnational_region_at_pixel(pixel_pos)
+			select_country(country_code, click_sub_code)
 
 func _on_globe_mouse_entered():
 	pass
@@ -932,9 +1060,19 @@ func _on_globe_mouse_exited():
 		_cap_overlay_dirty = true
 		update_hud()
 
-func select_country(code: String):
+func select_country(code: String, sub_code: String = ""):
 	SoundManager.play_click_sound()
-	
+
+	# Regional build targeting: aim construction at the clicked subnational region (2D Plan)
+	# or the country's primary region, but only when the country belongs to the local faction.
+	if code != "" and GameState.countries.has(code):
+		if GameState.countries[code]["owner"] == MultiplayerManager.local_faction:
+			build_target_code = GameState.resolve_build_target(code, sub_code)
+		else:
+			build_target_code = ""
+	else:
+		build_target_code = ""
+
 	if GameState.current_phase == "starting_selection":
 		if not can_select_yet:
 			return
@@ -1084,10 +1222,11 @@ func claim_starting_country(code: String):
 	game_speed = 1.0
 	
 	hud.set_status_text("Starting region claimed! Click an adjacent region to make your first move.")
-	
+
 	selected_countries.clear()
 	selected_countries.append(code)
 	map_2d.set_selected_countries(selected_countries)
+	build_target_code = GameState.resolve_build_target(code)
 	
 	hud.show()
 	main_menu.hide()
@@ -1394,7 +1533,7 @@ func _on_exit_2d_plan_requested(center_lon_lat: Vector2) -> void:
 	exit_2d_plan_mode(center_lon_lat, true)
 
 func update_hud():
-	hud.update_hud(last_hovered_country, selected_countries, GameState.current_phase, map_2d.hovered_subnational_id, pending_target_code)
+	hud.update_hud(last_hovered_country, selected_countries, GameState.current_phase, map_2d.hovered_subnational_id, pending_target_code, build_target_code)
 	_cap_overlay_dirty = true
 
 func _on_action_button_pressed():
@@ -1958,18 +2097,20 @@ func on_game_loaded():
 	_sync_split_map_cleanup()
 	update_all_country_labels()
 	update_troop_labels_mode()
-	
+	refresh_building_labels()
+
 	map_2d.trigger_redraw()
-	
+
 	hud.show()
 	main_menu.hide()
 	hud.update_leaderboard()
 	update_hud()
-	
+
 	# Clear active selections
 	selected_countries.clear()
 	map_2d.set_selected_countries([])
 	pending_target_code = ""
+	build_target_code = ""
 	hud.hide_action_button()
 
 # --- Version 1.0: Achievements and Credits Screen UI/Logic ---
