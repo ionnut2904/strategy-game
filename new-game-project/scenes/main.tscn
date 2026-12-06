@@ -58,7 +58,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.03, 0.06, 0.48)
+color = Color(0.058, 0.081, 0.1, 0.48)
 
 [node name="MenuCard" type="PanelContainer" parent="UI/MainMenu"]
 layout_mode = 1
@@ -204,7 +204,6 @@ theme_type_variation = &"PillPanel"
 [node name="FPSLabel" type="Label" parent="UI/HUD/TopBar/MarginContainer/TopVBox/TopRow/FPSPill"]
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.32, 0.92, 0.54, 1)
 theme_override_font_sizes/font_size = 11
 text = "-- FPS"
 horizontal_alignment = 1
@@ -276,7 +275,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.03, 0.06, 0.72)
+color = Color(0.058, 0.081, 0.1, 0.72)
 mouse_filter = 0
 
 [node name="Background" type="PanelContainer" parent="UI/SettingsPanel"]

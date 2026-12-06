@@ -253,7 +253,7 @@ func process_game_loop(delta: float):
 			var s_code = src["code"]
 			var s_force = src["force"]
 			update_country_label(s_code)
-			spawn_floating_text(s_code, "-" + str(s_force), Color(1.0, 0.3, 0.3))
+			spawn_floating_text(s_code, "-" + str(s_force), UITheme.COLOR_FEEDBACK_LOSS)
 		
 		var tgt_name = GameState.countries[tgt_code]["name"]
 		var faction_name = GameState.FACTIONS[faction_id]["name"]
@@ -307,7 +307,7 @@ func _visualize_combat_event(event: Dictionary):
 	if is_reinforcement:
 		SoundManager.play_attack_sound()
 		map_2d.flash_country(tgt_code, Color.BLUE, 0.4)
-		spawn_floating_text(tgt_code, "+" + str(attack_force), Color(0.2, 0.6, 1.0))
+		spawn_floating_text(tgt_code, "+" + str(attack_force), UITheme.COLOR_FEEDBACK_REINFORCE)
 		if is_2d_plan_active():
 			vector_map_2d.mark_state_dirty()
 		if attacker_faction == MultiplayerManager.local_faction:
@@ -321,7 +321,7 @@ func _visualize_combat_event(event: Dictionary):
 			var faction_color = GameState.FACTIONS[attacker_faction]["color"]
 			map_2d.flash_country(tgt_code, faction_color, 0.6)
 			spawn_floating_text(tgt_code, "Conquered!", faction_color)
-			spawn_floating_text(src_code, "-" + str(attack_force), Color(1.0, 0.3, 0.3))
+			spawn_floating_text(src_code, "-" + str(attack_force), UITheme.COLOR_FEEDBACK_LOSS)
 			SoundManager.play_capture_sound()
 			
 			if attacker_faction == MultiplayerManager.local_faction:
@@ -338,7 +338,7 @@ func _visualize_combat_event(event: Dictionary):
 				hud.update_leaderboard()
 		else:
 			map_2d.flash_country(tgt_code, Color.RED, 0.4)
-			spawn_floating_text(tgt_code, "-" + str(attack_force), Color(1.0, 0.3, 0.3))
+			spawn_floating_text(tgt_code, "-" + str(attack_force), UITheme.COLOR_FEEDBACK_LOSS)
 			if is_2d_plan_active():
 				vector_map_2d.mark_state_dirty()
 			if attacker_faction == MultiplayerManager.local_faction:
@@ -360,7 +360,7 @@ func _visualize_multi_combat_event(event: Dictionary):
 	if is_reinforcement:
 		SoundManager.play_attack_sound()
 		map_2d.flash_country(tgt_code, Color.BLUE, 0.4)
-		spawn_floating_text(tgt_code, "+" + str(attack_force), Color(0.2, 0.6, 1.0))
+		spawn_floating_text(tgt_code, "+" + str(attack_force), UITheme.COLOR_FEEDBACK_REINFORCE)
 		if is_2d_plan_active():
 			vector_map_2d.mark_state_dirty()
 		if attacker_faction == MultiplayerManager.local_faction:
@@ -408,7 +408,7 @@ func _visualize_multi_combat_event(event: Dictionary):
 			map_2d.flash_country(tgt_code, Color.RED, 0.4)
 			if is_2d_plan_active():
 				vector_map_2d.mark_state_dirty()
-			spawn_floating_text(tgt_code, "-" + str(attack_force), Color(1.0, 0.3, 0.3))
+			spawn_floating_text(tgt_code, "-" + str(attack_force), UITheme.COLOR_FEEDBACK_LOSS)
 			if attacker_faction == MultiplayerManager.local_faction:
 				hud.set_status_text("Attack failed on " + GameState.countries[tgt_code]["name"] + ".")
 			else:
@@ -620,7 +620,7 @@ func _real_update_country_label(code: String):
 	var faction = GameState.FACTIONS[c["owner"]]
 	var base_tint := UITheme.COLOR_TEXT_PRIMARY.lerp(faction["color"].lightened(0.45), 0.30)
 	if c["owner"] == "neutral":
-		base_tint = Color(0.84, 0.89, 0.96, 0.95)
+		base_tint = Color(UITheme.COLOR_TEXT_PRIMARY.r, UITheme.COLOR_TEXT_PRIMARY.g, UITheme.COLOR_TEXT_PRIMARY.b, 0.95)
 	var target_modulate = base_tint
 	if not is_code_visible:
 		target_modulate = Color(UITheme.COLOR_TEXT_MUTED.r, UITheme.COLOR_TEXT_MUTED.g, UITheme.COLOR_TEXT_MUTED.b, 0.72)
@@ -1415,7 +1415,7 @@ func start_operation(sources: Array, target_code: String):
 	# Update source labels and spawn floating deduction text instantly
 	for src in op["sources"]:
 		update_country_label(src["code"])
-		spawn_floating_text(src["code"], "-" + str(src["force"]), Color(1.0, 0.3, 0.3))
+		spawn_floating_text(src["code"], "-" + str(src["force"]), UITheme.COLOR_FEEDBACK_LOSS)
 	if is_2d_plan_active():
 		vector_map_2d.mark_state_dirty()
 		

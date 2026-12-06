@@ -87,6 +87,10 @@ func _ready() -> void:
 	_setup_top_right_controls()
 	_setup_buildings_panel_ui()
 
+	# FPS counter uses the palette success color (no hardcoded green in the scene)
+	if fps_label:
+		fps_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SUCCESS)
+
 	if top_bar:
 		top_bar.resized.connect(_relayout_sidebars)
 	resized.connect(_on_hud_resized)
@@ -940,7 +944,7 @@ func _on_fortify_pressed() -> void:
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "🛡️ Fortified Lvl %d" % int(c["fortification_level"]), Color(0.4, 0.7, 1.0))
+		main.spawn_floating_text(current_selected_code, "🛡️ Fortified Lvl %d" % int(c["fortification_level"]), UITheme.COLOR_FEEDBACK_REINFORCE)
 	update_hud("", [current_selected_code], GameState.current_phase)
 
 func _on_industrialize_pressed() -> void:
@@ -970,7 +974,7 @@ func _on_industrialize_pressed() -> void:
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "🏭 Factory Built", Color(1.0, 0.8, 0.2))
+		main.spawn_floating_text(current_selected_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
 	update_hud("", [current_selected_code], GameState.current_phase)
 
 func _on_mobilize_pressed() -> void:
@@ -1000,7 +1004,7 @@ func _on_mobilize_pressed() -> void:
 
 	SoundManager.play_capture_sound()
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "+10 Troops", Color(0.2, 1.0, 0.4))
+		main.spawn_floating_text(current_selected_code, "+10 Troops", UITheme.COLOR_FEEDBACK_GAIN)
 	update_hud("", [current_selected_code], GameState.current_phase)
 
 func _on_radar_pressed() -> void:
@@ -1029,7 +1033,7 @@ func _on_radar_pressed() -> void:
 	var main := get_tree().current_scene
 	if main:
 		if main.has_method("spawn_floating_text"):
-			main.spawn_floating_text(current_selected_code, "📡 Radar Lvl %d" % int(c["radar_level"]), Color(0.2, 0.9, 1.0))
+			main.spawn_floating_text(current_selected_code, "📡 Radar Lvl %d" % int(c["radar_level"]), UITheme.COLOR_FEEDBACK_TECH)
 		if main.has_method("update_all_country_labels"):
 			main.update_all_country_labels()
 	update_hud("", [current_selected_code], GameState.current_phase)
@@ -1057,7 +1061,7 @@ func _on_supply_depot_pressed() -> void:
 	SoundManager.play_capture_sound()
 	var main := get_tree().current_scene
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(current_selected_code, "📦 Supply Depot Lvl %d" % int(c["logistics_level"]), Color(1.0, 0.7, 0.3))
+		main.spawn_floating_text(current_selected_code, "📦 Supply Depot Lvl %d" % int(c["logistics_level"]), UITheme.COLOR_FEEDBACK_SUPPLY)
 	update_hud("", [current_selected_code], GameState.current_phase)
 
 func _setup_buildings_panel_ui() -> void:

@@ -389,7 +389,7 @@ func _update_lobby_screen():
 			# Just show a status label for other players
 			var lbl_status = Label.new()
 			lbl_status.text = "Ready" if p_data["ready"] else "Not Ready"
-			lbl_status.add_theme_color_override("font_color", Color.GREEN if p_data["ready"] else Color.RED)
+			lbl_status.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SUCCESS if p_data["ready"] else UITheme.COLOR_TEXT_DANGER)
 			row.add_child(lbl_status)
 			
 	if is_host:

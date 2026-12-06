@@ -252,7 +252,7 @@ func client_visualize_operation_started(sources: Array, target_code: String, att
 		var code = src["code"]
 		var force = src["force"]
 		main.update_country_label(code)
-		main.spawn_floating_text(code, "-" + str(force), Color(1.0, 0.3, 0.3))
+		main.spawn_floating_text(code, "-" + str(force), UITheme.COLOR_FEEDBACK_LOSS)
 		
 	SoundManager.play_attack_sound()
 	

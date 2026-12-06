@@ -281,7 +281,7 @@ func _process(_delta: float) -> void:
 		return
 
 	if _map_2d:
-		var cur_sub: bool = _map_2d.show_subdivisions
+		var cur_sub: bool = bool(_map_2d.get("show_subdivisions"))
 		if cur_sub != _last_show_sub:
 			_last_show_sub = cur_sub
 			if cur_sub:
@@ -289,9 +289,9 @@ func _process(_delta: float) -> void:
 			_sub_borders_mi.visible = cur_sub
 			_highlights_dirty = true
 
-		var hc: String = _map_2d.hovered_country_id
-		var hs: String = _map_2d.hovered_subnational_id
-		var sel_arr: Array = _map_2d.selected_countries_ids
+		var hc: String = str(_map_2d.get("hovered_country_id"))
+		var hs: String = str(_map_2d.get("hovered_subnational_id"))
+		var sel_arr: Array = _map_2d.get("selected_countries_ids")
 		var sel_count := sel_arr.size()
 		var sel_first: String = str(sel_arr[0]) if sel_count > 0 else ""
 		if hc != _last_hover_country or hs != _last_hover_sub or sel_count != _last_sel_count or sel_first != _last_sel_first:
@@ -302,7 +302,8 @@ func _process(_delta: float) -> void:
 			_colors_dirty = true
 			_highlights_dirty = true
 
-		if not _map_2d.active_flashes.is_empty() or not _prev_flash_codes.is_empty():
+		var flashes_dict: Dictionary = _map_2d.get("active_flashes")
+		if not flashes_dict.is_empty() or not _prev_flash_codes.is_empty():
 			_flash_only_dirty = true
 
 	if _geometry_dirty or _colors_dirty or _flash_only_dirty or _highlights_dirty:
@@ -625,9 +626,9 @@ func _refresh_palette() -> void:
 			visible_dict = _game_rules.get_visible_countries(MultiplayerManager.local_faction)
 			use_fow = true
 
-	var hovered_c: String = _map_2d.hovered_country_id if _map_2d else ""
-	var selected_arr: Array = _map_2d.selected_countries_ids if _map_2d else []
-	var flashes: Dictionary = _map_2d.active_flashes if _map_2d else {}
+	var hovered_c: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
+	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
+	var flashes: Dictionary = _map_2d.get("active_flashes") if _map_2d else {}
 	var fog_tint := Color(0.05, 0.07, 0.12)
 
 	_prev_flash_codes.clear()
@@ -662,7 +663,7 @@ func _refresh_palette() -> void:
 func _refresh_flashes_only() -> void:
 	if not _palette_image or not _palette_tex or not _map_2d:
 		return
-	var flashes: Dictionary = _map_2d.active_flashes
+	var flashes: Dictionary = _map_2d.get("active_flashes")
 	for code in _prev_flash_codes:
 		if not flashes.has(code) and _country_palette_ids.has(code):
 			var pid: int = _country_palette_ids[code]
@@ -680,16 +681,16 @@ func _refresh_flashes_only() -> void:
 	_palette_tex.update(_palette_image)
 
 func _sync_highlights() -> void:
-	var show_sub := _map_2d != null and _map_2d.show_subdivisions
-	var hs: String = _map_2d.hovered_subnational_id if _map_2d else ""
+	var show_sub: bool = _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var hs: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else ""
 	if show_sub and hs != "" and GameState.subnational_regions.has(hs):
 		_hover_sub_mi.mesh = _get_or_build_sub_outline(hs)
 		_hover_sub_mi.visible = _hover_sub_mi.mesh != null
 	else:
 		_hover_sub_mi.visible = false
 
-	var hc: String = _map_2d.hovered_country_id if _map_2d else ""
-	var selected_arr: Array = _map_2d.selected_countries_ids if _map_2d else []
+	var hc: String = str(_map_2d.get("hovered_country_id")) if _map_2d else ""
+	var selected_arr: Array = _map_2d.get("selected_countries_ids") if _map_2d else []
 	if hc != "" and GameState.countries.has(hc) and not selected_arr.has(hc):
 		_hover_border_mi.mesh = _get_or_build_country_outline(hc)
 		_hover_border_mi.visible = _hover_border_mi.mesh != null

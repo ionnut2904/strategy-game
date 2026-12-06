@@ -224,9 +224,9 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 			var main = GameRules.get_node_or_null("/root/Main")
 			if main:
 				if main.has_method("spawn_floating_text"):
-					main.spawn_floating_text(target_code, "🛡️ Fortified Lvl %d" % lvl, Color(0.4, 0.7, 1.0))
+					main.spawn_floating_text(target_code, "🛡️ Fortified Lvl %d" % lvl, UITheme.COLOR_FEEDBACK_REINFORCE)
 			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
-				MultiplayerManager.broadcast_economic_action(target_code, "🛡️ Fortified Lvl %d" % lvl, Color(0.4, 0.7, 1.0))
+				MultiplayerManager.broadcast_economic_action(target_code, "🛡️ Fortified Lvl %d" % lvl, UITheme.COLOR_FEEDBACK_REINFORCE)
 				MultiplayerManager.broadcast_game_state()
 			return
 
@@ -255,9 +255,9 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 			var main = GameRules.get_node_or_null("/root/Main")
 			if main:
 				if main.has_method("spawn_floating_text"):
-					main.spawn_floating_text(target_code, "🏭 Factory Built", Color(1.0, 0.8, 0.2))
+					main.spawn_floating_text(target_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
 			if MultiplayerManager.is_multiplayer_active and MultiplayerManager.is_server:
-				MultiplayerManager.broadcast_economic_action(target_code, "🏭 Factory Built", Color(1.0, 0.8, 0.2))
+				MultiplayerManager.broadcast_economic_action(target_code, "🏭 Factory Built", UITheme.COLOR_FEEDBACK_BUILD)
 				MultiplayerManager.broadcast_game_state()
 			return
 

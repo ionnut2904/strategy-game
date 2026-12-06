@@ -86,7 +86,7 @@ func _draw() -> void:
 	if flag_texture:
 		draw_polygon(points, [Color.WHITE], uvs, flag_texture)
 	else:
-		var faction_color := Color(0.10, 0.14, 0.22)
+		var faction_color := UITheme.COLOR_FACTION_FALLBACK
 		if GameState.countries.has(country_code):
 			var country_owner: String = GameState.countries[country_code]["owner"]
 			if GameState.FACTIONS.has(country_owner):
