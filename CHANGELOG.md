@@ -2,6 +2,34 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.31] - 2026-12-06
+
+### Fixed
+- **Merged-back countries no longer show the old split line** ([globe_vector_map.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/globe_vector_map.gd)):
+  - After a partial conquest splits a country and a later full conquest calls `merge_back_split_countries()`, the parent keeps both halves as **adjacent polygons** (GDScript has no polygon union). The globe's border pass drew every polygon's outline, so the shared frontline edge was re-emitted as a border and the "split" line stayed visible inside what is now a single country.
+  - Country borders now run a per-country **interior-edge scan** (`_collect_interior_border_edges()`): any edge used by 2+ of the country's own polygons is an interior seam and is skipped when emitting border quads. Single-polygon countries skip the scan entirely. Genuine international borders are drawn by each side separately (used once within each country), so they are unaffected; antimeridian-split polygons don't touch, so no false seams.
+  - The hover/select highlight outline (`_build_single_outline_mesh()`) applies the same interior-seam skip, so selecting a merged-back country no longer traces the old frontline.
+  - Verified with [diag_merge_border.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_merge_border.gd): a two-polygon player country beside an ai_red neighbour — before the fix a vertical seam runs through the middle of the player's territory; after, the player's land is uniform while the international border with the neighbour remains.
+
+## [2.0.0-alpha.30] - 2026-12-06
+
+### Fixed
+- **Partial-conquest territory now takes the attacker's colour** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd)):
+  - When an attack is defended and only part of a country is captured, `split_country_state()` creates a new country for the attacker's share and shrinks the defender's polygons. It marked the 2D Plan (`vector_map_2d`) geometry dirty but **never** the 3D globe, and `trigger_redraw()` only flags globe *colours*. The globe's land geometry therefore stayed stale, so the attacker's freshly split territory was never re-emitted and never rendered in the attacker's colour — only the frontier line showed.
+  - `split_country_state()` and `merge_back_split_countries()` now also call `globe_vector_map.mark_geometry_dirty()`, rebuilding the globe's land mesh + palette so the captured share renders in the attacker's colour (and merged-back territory re-renders under the parent). Verified with [diag_split_capture.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_split_capture.gd): before the fix a player-owned region is absent from the globe; after, it renders in the owner colour.
+
+## [2.0.0-alpha.29] - 2026-12-06
+
+### Added
+- **Regional Buildings & Facility Icons** ([game_state.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_state.gd), [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd), [vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd), [multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd), [ai_decision_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/ai_decision_rule.gd)):
+  - **Buildings are now regional, not national.** Fortification, Industry, Radar, and Supply Depots attach to the **938 subnational regions** (e.g. `AFG-1`) instead of the 201 countries. Each region stores its own `{fortification, industrial, radar, logistics}` levels; country-wide effects aggregate upward via a cached `get_country_building_levels()` (fortification/industry/logistics summed, radar tracked as `radar_max` for vision and summed for defense).
+  - **Representative icons appear wherever you build.** Every region with facilities drawn gets an emoji marker — 🛡️ fort, 🏭 industry, 📡 radar, 📦 supply depot — rendered as a `Label3D` billboard on the **3D globe** (camera-side + fog-of-war culled, like capitals) and as a gold-outlined pill in the **2D Plan** overlay (anchored from each region's geographic centre, so icons show with Borders on or off).
+  - **Region-aware build targeting.** Clicking a country in the 2D Plan (with Borders on) targets the clicked subnational region; the globe and Borders-off clicks target the country's largest primary region (`resolve_build_target()`). The Buildings panel header now names the targeted region, and all five build buttons (Fortify / Industrialize / Mobilize / Radar / Supply Depot) construct into that region. Mobilize stays country-level (troops).
+  - **Persistence & migration.** Saves write a `subnational_buildings` map (only non-empty regions); loads restore it, then migrate legacy country-level `*_level` keys from pre-regional saves into the country's primary region. Buildings persist through conquest as infrastructure. `clear_game_state()` resets all regional buildings.
+  - **AI builds regionally.** AI fortify/industrialize decisions now pick a specific region of a border/interior country and call the shared `main.on_building_constructed()` hook (refreshes globe icons, marks the 2D Plan dirty, refreshes an open Buildings panel).
+  - **Multiplayer syncs regions.** `server_request_economic_action()` validates ownership via the region's parent country and applies facilities regionally; `broadcast_game_state()`/`client_receive_sync()` carry a `regions` payload and refresh building icons on clients.
+  - Added [diag_regional_buildings.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_regional_buildings.gd), a headless regression probe verifying build-target resolution, per-region construction, country aggregation, building caps, defense multiplier, and state reset.
+
 ## [2.0.0-alpha.28] - 2026-12-05
 
 ### Fixed

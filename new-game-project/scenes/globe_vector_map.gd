@@ -343,6 +343,13 @@ func _build_all_country_geometry() -> void:
 		_country_palette_ids[code] = pid
 		var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
 		var vmap: Dictionary = {} # Vector2i -> vertex index for shared-vertex indexing per country
+		# Interior border seams: edges shared by 2+ polygons of this country (e.g. a country merged
+		# back from a partial-conquest split keeps its two halves as adjacent polygons). They are
+		# interior to the country, so drawing them would leave the old "split" line visible inside the
+		# unified country. Single-polygon countries have no interior seams, so the scan is skipped.
+		var interior_edges := {}
+		if c_data.get("polygons", []).size() > 1:
+			interior_edges = _collect_interior_border_edges(c_data.get("polygons", []), code)
 
 		for raw_poly: PackedVector2Array in c_data.get("polygons", []):
 			if raw_poly.size() < 3:
@@ -360,7 +367,7 @@ func _build_all_country_geometry() -> void:
 				else:
 					_append_spherical_triangles(poly, tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
 
-				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, null, b_verts, b_normals, b_cols, b_uvs, b_indices)
+				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, null, b_verts, b_normals, b_cols, b_uvs, b_indices, interior_edges)
 
 	var land_mesh := ArrayMesh.new()
 	if not land_indices.is_empty():
@@ -504,22 +511,13 @@ func _emit_subdivided_tri(a: Vector2, b: Vector2, c: Vector2, depth: int, uv_pt:
 		out_indices.append(ib)
 		out_indices.append(ic)
 
-func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_u: float, edge_seen, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
+func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_u: float, edge_seen, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array, interior_edges: Dictionary = {}) -> void:
 	var n_pts := poly.size()
 	if n_pts < 3:
 		return
 
 	# Coalesce sub-3km micro-segments so dense shorelines emit ~2x fewer border quads
-	var simp := PackedVector2Array()
-	simp.append(poly[0])
-	var last_kept := poly[0]
-	for i in range(1, n_pts):
-		var pt := poly[i]
-		if pt.distance_squared_to(last_kept) >= MIN_BORDER_STEP_DEG_SQ:
-			simp.append(pt)
-			last_kept = pt
-	if simp.size() < 3:
-		simp = poly
+	var simp := _coalesce_border_points(poly)
 
 	var s_count := simp.size()
 	for i in range(s_count):
@@ -530,10 +528,11 @@ func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_
 		if dlon > 180.0 or (dlon < 0.0001 and dlat < 0.0001):
 			continue
 
+		var ekey := _border_edge_key(a, b)
+		# Skip interior seams: an edge shared by 2+ polygons of this country is not a border.
+		if interior_edges.has(ekey):
+			continue
 		if edge_seen != null:
-			var ka := ((roundi(a.x * 5000.0) + 2000000) << 24) | (roundi(a.y * 5000.0) + 1000000)
-			var kb := ((roundi(b.x * 5000.0) + 2000000) << 24) | (roundi(b.y * 5000.0) + 1000000)
-			var ekey := Vector2i(mini(ka, kb), maxi(ka, kb))
 			if edge_seen.has(ekey):
 				continue
 			edge_seen[ekey] = true
@@ -549,6 +548,53 @@ func _append_spherical_border_loop(poly: PackedVector2Array, radius: float, pal_
 				var nxt := b if s == steps else a.lerp(b, float(s) * inv_steps)
 				_emit_spherical_segment_quad(prev, nxt, radius, pal_u, out_verts, out_normals, out_cols, out_uvs, out_indices)
 				prev = nxt
+
+func _coalesce_border_points(poly: PackedVector2Array) -> PackedVector2Array:
+	# Drop sub-3km micro-vertices so dense shorelines emit fewer border quads.
+	var simp := PackedVector2Array()
+	simp.append(poly[0])
+	var last_kept := poly[0]
+	for i in range(1, poly.size()):
+		var pt := poly[i]
+		if pt.distance_squared_to(last_kept) >= MIN_BORDER_STEP_DEG_SQ:
+			simp.append(pt)
+			last_kept = pt
+	if simp.size() < 3:
+		simp = poly
+	return simp
+
+static func _border_edge_key(a: Vector2, b: Vector2) -> Vector2i:
+	# Symmetric, position-quantised key so an edge matches regardless of traversal direction.
+	var ka := ((roundi(a.x * 5000.0) + 2000000) << 24) | (roundi(a.y * 5000.0) + 1000000)
+	var kb := ((roundi(b.x * 5000.0) + 2000000) << 24) | (roundi(b.y * 5000.0) + 1000000)
+	return Vector2i(mini(ka, kb), maxi(ka, kb))
+
+func _collect_interior_border_edges(polys: Array, code: String) -> Dictionary:
+	# Count how many of this country's polygons use each border edge. Edges used 2+ times are
+	# interior seams (a merged-back split keeps both halves), not real borders, and are skipped.
+	var counts := {}
+	for raw_poly: PackedVector2Array in polys:
+		if raw_poly.size() < 3:
+			continue
+		for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
+			if poly.size() < 3:
+				continue
+			var simp := _coalesce_border_points(poly)
+			var s_count := simp.size()
+			for i in range(s_count):
+				var a := simp[i]
+				var b := simp[(i + 1) % s_count]
+				var dlon := absf(b.x - a.x)
+				var dlat := absf(b.y - a.y)
+				if dlon > 180.0 or (dlon < 0.0001 and dlat < 0.0001):
+					continue
+				var ekey := _border_edge_key(a, b)
+				counts[ekey] = int(counts.get(ekey, 0)) + 1
+	var interior := {}
+	for ekey in counts:
+		if int(counts[ekey]) >= 2:
+			interior[ekey] = true
+	return interior
 
 func _emit_spherical_segment_quad(a: Vector2, b: Vector2, radius: float, pal_u: float, out_verts: PackedVector3Array, out_normals: PackedVector3Array, out_cols: PackedColorArray, out_uvs: PackedVector2Array, out_indices: PackedInt32Array) -> void:
 	const D2R: float = 0.017453292519943295
@@ -747,12 +793,16 @@ func _build_single_outline_mesh(polys: Array, code: String, radius: float) -> Ar
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
+	# Skip interior seams so a merged-back country's highlight doesn't trace the old split line.
+	var interior := {}
+	if polys.size() > 1:
+		interior = _collect_interior_border_edges(polys, code)
 	for raw_poly: PackedVector2Array in polys:
 		if raw_poly.size() < 3:
 			continue
 		for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
 			if poly.size() >= 3:
-				_append_spherical_border_loop(poly, radius, 0.5, null, verts, normals, cols, uvs, indices)
+				_append_spherical_border_loop(poly, radius, 0.5, null, verts, normals, cols, uvs, indices, interior)
 	return _pack_border_mesh(verts, normals, cols, uvs, indices)
 
 func _split_at_meridian(poly: PackedVector2Array, code: String) -> Array:
