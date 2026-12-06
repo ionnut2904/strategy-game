@@ -19,6 +19,9 @@ const MAX_ZOOM: float = 40.0
 const ZOOM_FACTOR: float = 1.18
 const PAN_KEY_SPEED: float = 750.0 # Screen pixels per second
 const PALETTE_SIZE: int = 512
+## Regions processed per frame when streaming the subnational border build (RENDER_PROFILE.md
+## source 2): spreads the 938-region build over frames instead of one ~1.1-1.6 s freeze.
+const SUBNATIONAL_BUILD_CHUNK: int = 24
 
 var is_active: bool = false
 var _transitioning_out: bool = false
@@ -90,6 +93,15 @@ var _sub_wrap_offsets: Dictionary = {}
 # Lazy geometry & dirty state tracking
 var _geometry_dirty: bool = true
 var _subnational_built: bool = false
+## Chunked subnational build state (see SUBNATIONAL_BUILD_CHUNK). The static 938-region
+## border mesh streams across frames instead of building in one synchronous freeze.
+var _sub_building: bool = false
+var _sub_queue: Array = []
+var _sub_queue_idx: int = 0
+var _sub_build_verts := PackedVector2Array()
+var _sub_build_uvs := PackedVector2Array()
+var _sub_build_cols := PackedColorArray()
+var _sub_build_indices := PackedInt32Array()
 var _built_country_count: int = -1
 var _colors_dirty: bool = true
 var _grid_dirty: bool = true
@@ -327,6 +339,9 @@ func build_vector_geometry() -> void:
 	_sub_border_meshes.clear()
 	_sub_wrap_offsets.clear()
 	_subnational_built = false
+	_sub_building = false
+	_sub_queue.clear()
+	_sub_queue_idx = 0
 	_sub_borders_mesh_instance.mesh = null
 	_sub_borders_mesh_instance.visible = false
 	_capital_merc_cache.clear()
@@ -472,84 +487,106 @@ func build_vector_geometry() -> void:
 	_highlights_dirty = true
 
 func _ensure_subnational_built() -> void:
-	if _subnational_built:
+	if _subnational_built or _sub_building:
 		return
-	_subnational_built = true
+	# Kick off the chunked build; _process drives _sub_process_chunk() each frame until done.
+	_sub_building = true
+	_sub_queue = GameState.subnational_regions.keys()
+	_sub_queue_idx = 0
+	_sub_build_verts = PackedVector2Array()
+	_sub_build_uvs = PackedVector2Array()
+	_sub_build_cols = PackedColorArray()
+	_sub_build_indices = PackedInt32Array()
 
-	var sub_verts := PackedVector2Array()
-	var sub_uvs := PackedVector2Array()
-	var sub_cols := PackedColorArray()
-	var sub_indices := PackedInt32Array()
+## Processes up to SUBNATIONAL_BUILD_CHUNK regions per call (driven from _process), appending
+## to the persistent build arrays. Finalizes the border mesh once the queue is drained.
+func _sub_process_chunk() -> void:
+	if not _sub_building:
+		return
+	var processed := 0
+	while _sub_queue_idx < _sub_queue.size() and processed < SUBNATIONAL_BUILD_CHUNK:
+		var code: String = _sub_queue[_sub_queue_idx]
+		_build_subnational_region(code)
+		_sub_queue_idx += 1
+		processed += 1
+	if _sub_queue_idx >= _sub_queue.size():
+		_finalize_subnational_mesh()
+		_sub_building = false
+		_subnational_built = true
 
-	for code: String in GameState.subnational_regions.keys():
-		var r_data: Dictionary = GameState.subnational_regions[code]
-		var merc_polys: Array = []
-		var closed_polys: Array = []
-		var bounds_list: Array = []
-		var min_lon := 999.0
-		var max_lon := -999.0
-		var sub_total := Rect2()
-		var has_sub_total := false
+## Builds one subnational region: Mercator-converts its polygons, fills the pick/render caches,
+## and appends its border ribbon to the persistent build arrays. Extracted verbatim from the
+## old monolithic _ensure_subnational_built loop body.
+func _build_subnational_region(code: String) -> void:
+	var r_data: Dictionary = GameState.subnational_regions[code]
+	var merc_polys: Array = []
+	var closed_polys: Array = []
+	var bounds_list: Array = []
+	var min_lon := 999.0
+	var max_lon := -999.0
+	var sub_total := Rect2()
+	var has_sub_total := false
 
-		for raw_poly: PackedVector2Array in r_data["polygons"]:
-			var split_list := _split_at_meridian(raw_poly, code)
-			for sub_poly: PackedVector2Array in split_list:
-				if sub_poly.size() < 3:
-					continue
-				var conv := _convert_poly_to_mercator(sub_poly)
-				var poly_min_lon: float = conv["min_lon"]
-				var poly_max_lon: float = conv["max_lon"]
-				if poly_min_lon < min_lon: min_lon = poly_min_lon
-				if poly_max_lon > max_lon: max_lon = poly_max_lon
-				var merc: PackedVector2Array = conv["merc"]
-				if merc.size() < 3:
-					continue
-				var b: Rect2 = conv["bounds"]
-				if b.size.x < 0.01 or b.size.y < 0.01:
-					continue
-				if not has_sub_total:
-					sub_total = b
-					has_sub_total = true
-				else:
-					sub_total = sub_total.merge(b)
-				merc_polys.append(merc)
-				var closed := PackedVector2Array(merc)
-				closed.append(merc[0])
-				closed_polys.append(closed)
-				bounds_list.append(b)
+	for raw_poly: PackedVector2Array in r_data["polygons"]:
+		var split_list := _split_at_meridian(raw_poly, code)
+		for sub_poly: PackedVector2Array in split_list:
+			if sub_poly.size() < 3:
+				continue
+			var conv := _convert_poly_to_mercator(sub_poly)
+			var poly_min_lon: float = conv["min_lon"]
+			var poly_max_lon: float = conv["max_lon"]
+			if poly_min_lon < min_lon: min_lon = poly_min_lon
+			if poly_max_lon > max_lon: max_lon = poly_max_lon
+			var merc: PackedVector2Array = conv["merc"]
+			if merc.size() < 3:
+				continue
+			var b: Rect2 = conv["bounds"]
+			if b.size.x < 0.01 or b.size.y < 0.01:
+				continue
+			if not has_sub_total:
+				sub_total = b
+				has_sub_total = true
+			else:
+				sub_total = sub_total.merge(b)
+			merc_polys.append(merc)
+			var closed := PackedVector2Array(merc)
+			closed.append(merc[0])
+			closed_polys.append(closed)
+			bounds_list.append(b)
 
-		sub_merc_polys[code] = merc_polys
-		sub_merc_closed[code] = closed_polys
-		sub_merc_bounds[code] = bounds_list
-		_sub_total_bounds[code] = sub_total
-		var center_ll: Vector2 = r_data["center_2d"]
-		sub_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
+	sub_merc_polys[code] = merc_polys
+	sub_merc_closed[code] = closed_polys
+	sub_merc_bounds[code] = bounds_list
+	_sub_total_bounds[code] = sub_total
+	var center_ll: Vector2 = r_data["center_2d"]
+	sub_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
 
-		var wrap_offsets: Array = [0.0]
-		if min_lon < -WRAP_BAND_LON:
-			wrap_offsets.append(WORLD_WIDTH)
-		if max_lon > WRAP_BAND_LON:
-			wrap_offsets.append(-WORLD_WIDTH)
-		_sub_wrap_offsets[code] = wrap_offsets
+	var wrap_offsets: Array = [0.0]
+	if min_lon < -WRAP_BAND_LON:
+		wrap_offsets.append(WORLD_WIDTH)
+	if max_lon > WRAP_BAND_LON:
+		wrap_offsets.append(-WORLD_WIDTH)
+	_sub_wrap_offsets[code] = wrap_offsets
 
-		for offset_x: float in wrap_offsets:
-			for cp: PackedVector2Array in closed_polys:
-				_append_ribbon_polyline(cp, offset_x, sub_verts, sub_uvs, sub_cols, sub_indices)
+	for offset_x: float in wrap_offsets:
+		for cp: PackedVector2Array in closed_polys:
+			_append_ribbon_polyline(cp, offset_x, _sub_build_verts, _sub_build_uvs, _sub_build_cols, _sub_build_indices)
 
-		var parent_code: String = r_data.get("parent_country", "")
-		if parent_code != "":
-			if not sub_by_parent.has(parent_code):
-				sub_by_parent[parent_code] = []
-			sub_by_parent[parent_code].append(code)
+	var parent_code: String = r_data.get("parent_country", "")
+	if parent_code != "":
+		if not sub_by_parent.has(parent_code):
+			sub_by_parent[parent_code] = []
+		sub_by_parent[parent_code].append(code)
 
-	if sub_verts.size() >= 3 and sub_indices.size() >= 3:
+func _finalize_subnational_mesh() -> void:
+	if _sub_build_verts.size() >= 3 and _sub_build_indices.size() >= 3:
 		var s_border_mesh := ArrayMesh.new()
 		var sb_arrays := []
 		sb_arrays.resize(Mesh.ARRAY_MAX)
-		sb_arrays[Mesh.ARRAY_VERTEX] = sub_verts
-		sb_arrays[Mesh.ARRAY_TEX_UV] = sub_uvs
-		sb_arrays[Mesh.ARRAY_COLOR] = sub_cols
-		sb_arrays[Mesh.ARRAY_INDEX] = sub_indices
+		sb_arrays[Mesh.ARRAY_VERTEX] = _sub_build_verts
+		sb_arrays[Mesh.ARRAY_TEX_UV] = _sub_build_uvs
+		sb_arrays[Mesh.ARRAY_COLOR] = _sub_build_cols
+		sb_arrays[Mesh.ARRAY_INDEX] = _sub_build_indices
 		s_border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sb_arrays)
 		_sub_borders_mesh_instance.mesh = s_border_mesh
 	else:
@@ -711,6 +748,11 @@ func _process(delta: float) -> void:
 			if _overlay_control:
 				_overlay_control.queue_redraw()
 		return
+
+	# Drive the chunked subnational border build (streams across frames instead of one
+	# ~1.1-1.6 s freeze — RENDER_PROFILE.md source 2). No-op unless a build is in progress.
+	if _sub_building:
+		_sub_process_chunk()
 
 	if _exit_scroll_cooldown > 0.0:
 		_exit_scroll_cooldown = maxf(0.0, _exit_scroll_cooldown - delta)

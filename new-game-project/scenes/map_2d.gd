@@ -60,6 +60,14 @@ var subnational_polygons_bounds = {}
 var subnational_polygons_closed = {}
 var subnational_by_parent = {}
 var _subnational_scaled_ready: bool = false
+## Chunked subnational pixel-build state (see SUBNATIONAL_SCALED_CHUNK). Streams the 938-region
+## pick cache + border mesh across frames instead of one ~1 s synchronous freeze.
+var _sub_scaled_building: bool = false
+var _sub_scaled_queue: Array = []
+var _sub_scaled_queue_idx: int = 0
+var _sub_scaled_verts := PackedVector2Array()
+var _sub_scaled_uvs := PackedVector2Array()
+var _sub_scaled_indices := PackedInt32Array()
 
 var highlight_node: Node2D
 var _last_query_pixel: Vector2 = Vector2(-9999, -9999)
@@ -72,6 +80,10 @@ var active_flashes = {}
 var update_timer: float = 0.0
 const UPDATE_FPS: float = 60.0
 const UPDATE_INTERVAL: float = 1.0 / UPDATE_FPS
+## Regions processed per frame when streaming the subnational pixel build (RENDER_PROFILE.md
+## sources 2-3): spreads the 938-region pick-cache + border-mesh build over frames instead of
+## one ~1 s synchronous freeze on 2D entry / first subnational hover.
+const SUBNATIONAL_SCALED_CHUNK: int = 24
 var _last_under_attack_countries = []
 var attack_renderers: Array[Node2D] = []
 var attack_renderer_targets: Array = ["", "", "", ""]
@@ -238,7 +250,10 @@ void fragment() {
 	overlay_root.add_child(highlight_node)
 		
 	scale_polygons()
-	GameState.connect("ready", scale_polygons) # Re-scale if data updates
+	# NOTE: no GameState "ready" connection here — that signal fires during autoload
+	# startup, before this node exists, so it never fired. Re-scaling is handled by the
+	# count-mismatch path in main._sync_split_map_cleanup() and the incremental cache
+	# updates in split_country_state()/merge_back_split_countries().
 	
 	_load_and_process_capital_icon()
 	
@@ -384,6 +399,10 @@ func _draw_attack_renderer(index: int):
 			r.draw_polygon(poly, [Color.WHITE])
 
 func _process(delta):
+	# Drive the chunked subnational pixel build (streams across frames instead of one ~1 s
+	# freeze — RENDER_PROFILE.md sources 2-3). No-op unless a build is in progress.
+	if _sub_scaled_building:
+		_sub_scaled_process_chunk()
 	# Rebuild per-frame state caches once (avoid redundant recomputation downstream)
 	_refresh_state_caches()
 	var game_rules = _cached_game_rules
@@ -533,7 +552,9 @@ func _process(delta):
 			has_visible_flashes = true
 			break
 			
-	if active_flashes.is_empty() and not has_operations:
+	# Don't self-pause while the chunked subnational build is streaming (it is driven from
+	# _process); once it completes, the normal idle re-pause resumes on the next frame.
+	if active_flashes.is_empty() and not has_operations and not _sub_scaled_building:
 		set_process(false)
 		update_timer = 0.0
 		_overlay_dirty = false
@@ -855,6 +876,9 @@ func scale_polygons():
 	_static_meshes_dirty = true
 	# Pre-populate subnational_by_parent index lazily on demand; avoid triangulating 2,515 regions at startup when subdivision borders are off
 	_subnational_scaled_ready = false
+	_sub_scaled_building = false
+	_sub_scaled_queue.clear()
+	_sub_scaled_queue_idx = 0
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
 	subnational_polygons_closed.clear()
@@ -1020,78 +1044,108 @@ func _update_palette_colors() -> void:
 	_palette_tex.update(_palette_image)
 
 func _ensure_subnational_scaled() -> void:
-	if _subnational_scaled_ready:
+	if _subnational_scaled_ready or _sub_scaled_building:
 		return
-	_subnational_scaled_ready = true
+	# Kick off the chunked build; _process drives _sub_scaled_process_chunk() each frame until done.
+	_sub_scaled_building = true
+	_sub_scaled_queue = GameState.subnational_regions.keys()
+	_sub_scaled_queue_idx = 0
+	_sub_scaled_verts = PackedVector2Array()
+	_sub_scaled_uvs = PackedVector2Array()
+	_sub_scaled_indices = PackedInt32Array()
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
 	subnational_polygons_closed.clear()
 	subnational_by_parent.clear()
-	for code in GameState.subnational_regions.keys():
-		var scaled_polys = []
-		var scaled_bounds = []
-		var closed_polys = []
-		for poly in GameState.subnational_regions[code]["polygons"]:
-			var split_polys = split_polygon_at_meridian(poly, code)
-			for sub_poly in split_polys:
-				if sub_poly.size() < 3:
-					continue
-				var cleaned_poly = clean_polygon(sub_poly)
-				if cleaned_poly.size() < 3:
-					continue
-				var scaled_poly = PackedVector2Array()
-				for pt in cleaned_poly:
-					scaled_poly.append(to_pixel(pt))
-				scaled_poly = clean_pixel_polygon(scaled_poly)
-				if scaled_poly.size() >= 3:
-					var simplified = simplify_polyline(scaled_poly, 0.15)
-					if simplified.size() >= 3:
-						scaled_poly = simplified
-				if scaled_poly.size() < 3:
-					continue
-				var min_pt = scaled_poly[0]
-				var max_pt = scaled_poly[0]
-				for pt in scaled_poly:
-					if pt.x < min_pt.x: min_pt.x = pt.x
-					elif pt.x > max_pt.x: max_pt.x = pt.x
-					if pt.y < min_pt.y: min_pt.y = pt.y
-					elif pt.y > max_pt.y: max_pt.y = pt.y
-				var bounds_size = max_pt - min_pt
-				if bounds_size.x < 0.5 or bounds_size.y < 0.5:
-					continue
-				scaled_polys.append(scaled_poly)
-				var closed_loop = PackedVector2Array(scaled_poly)
-				closed_loop.append(scaled_poly[0])
-				closed_polys.append(closed_loop)
-				scaled_bounds.append(Rect2(min_pt, bounds_size))
-		subnational_polygons_scaled[code] = scaled_polys
-		subnational_polygons_bounds[code] = scaled_bounds
-		subnational_polygons_closed[code] = closed_polys
-		var parent_code = GameState.subnational_regions[code].get("parent_country", "")
-		if parent_code != "":
-			if not subnational_by_parent.has(parent_code):
-				subnational_by_parent[parent_code] = []
-			subnational_by_parent[parent_code].append(code)
+	# map_2d self-pauses when idle (set_process(false) at _ready; re-paused by the
+	# no-flashes/no-operations check in _process). Force processing so the chunked build
+	# streams to completion; the _process self-pause skips pausing while _sub_scaled_building,
+	# then resumes pausing once the build finishes. Without this the build stalls after one chunk.
+	set_process(true)
 
-	# Batch all 3,238 subnational border loops into a single ArrayMesh draw call
-	if _subdivision_mesh_instance:
-		var s_verts := PackedVector2Array()
-		var s_uvs := PackedVector2Array()
-		var s_indices := PackedInt32Array()
-		var s_hw: float = 1.10 * LINE_SCALE
-		for s_code in subnational_polygons_closed.keys():
-			for closed_poly in subnational_polygons_closed[s_code]:
-				_build_polyline_ribbon_into(closed_poly, s_hw, s_verts, s_uvs, s_indices, 0.5)
-		var s_mesh := ArrayMesh.new()
-		if not s_indices.is_empty():
-			var s_arrays := []
-			s_arrays.resize(Mesh.ARRAY_MAX)
-			s_arrays[Mesh.ARRAY_VERTEX] = s_verts
-			s_arrays[Mesh.ARRAY_TEX_UV] = s_uvs
-			s_arrays[Mesh.ARRAY_INDEX] = s_indices
-			s_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s_arrays)
-		_subdivision_mesh_instance.mesh = s_mesh
-		_subdivision_mesh_instance.visible = show_subdivisions
+## Processes up to SUBNATIONAL_SCALED_CHUNK regions per call (driven from _process), filling the
+## pick caches and appending each region's border ribbons to the persistent build arrays.
+## Finalizes the border mesh once the queue is drained.
+func _sub_scaled_process_chunk() -> void:
+	if not _sub_scaled_building:
+		return
+	var processed := 0
+	while _sub_scaled_queue_idx < _sub_scaled_queue.size() and processed < SUBNATIONAL_SCALED_CHUNK:
+		var code: String = _sub_scaled_queue[_sub_scaled_queue_idx]
+		_build_subnational_scaled_region(code)
+		_sub_scaled_queue_idx += 1
+		processed += 1
+	if _sub_scaled_queue_idx >= _sub_scaled_queue.size():
+		_finalize_subnational_scaled_mesh()
+		_sub_scaled_building = false
+		_subnational_scaled_ready = true
+
+## Builds one subnational region's pixel-space pick cache and appends its border ribbons to the
+## persistent build arrays. Extracted verbatim from the old monolithic _ensure_subnational_scaled.
+func _build_subnational_scaled_region(code: String) -> void:
+	var scaled_polys = []
+	var scaled_bounds = []
+	var closed_polys = []
+	for poly in GameState.subnational_regions[code]["polygons"]:
+		var split_polys = split_polygon_at_meridian(poly, code)
+		for sub_poly in split_polys:
+			if sub_poly.size() < 3:
+				continue
+			var cleaned_poly = clean_polygon(sub_poly)
+			if cleaned_poly.size() < 3:
+				continue
+			var scaled_poly = PackedVector2Array()
+			for pt in cleaned_poly:
+				scaled_poly.append(to_pixel(pt))
+			scaled_poly = clean_pixel_polygon(scaled_poly)
+			if scaled_poly.size() >= 3:
+				var simplified = simplify_polyline(scaled_poly, 0.15)
+				if simplified.size() >= 3:
+					scaled_poly = simplified
+			if scaled_poly.size() < 3:
+				continue
+			var min_pt = scaled_poly[0]
+			var max_pt = scaled_poly[0]
+			for pt in scaled_poly:
+				if pt.x < min_pt.x: min_pt.x = pt.x
+				elif pt.x > max_pt.x: max_pt.x = pt.x
+				if pt.y < min_pt.y: min_pt.y = pt.y
+				elif pt.y > max_pt.y: max_pt.y = pt.y
+			var bounds_size = max_pt - min_pt
+			if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+				continue
+			scaled_polys.append(scaled_poly)
+			var closed_loop = PackedVector2Array(scaled_poly)
+			closed_loop.append(scaled_poly[0])
+			closed_polys.append(closed_loop)
+			scaled_bounds.append(Rect2(min_pt, bounds_size))
+	subnational_polygons_scaled[code] = scaled_polys
+	subnational_polygons_bounds[code] = scaled_bounds
+	subnational_polygons_closed[code] = closed_polys
+	var parent_code = GameState.subnational_regions[code].get("parent_country", "")
+	if parent_code != "":
+		if not subnational_by_parent.has(parent_code):
+			subnational_by_parent[parent_code] = []
+		subnational_by_parent[parent_code].append(code)
+	# Append this region's border ribbons to the persistent build arrays; the batched mesh is
+	# assembled once in _finalize_subnational_scaled_mesh (RENDER_PROFILE.md sources 2-3).
+	var s_hw: float = 1.10 * LINE_SCALE
+	for closed_poly in closed_polys:
+		_build_polyline_ribbon_into(closed_poly, s_hw, _sub_scaled_verts, _sub_scaled_uvs, _sub_scaled_indices, 0.5)
+
+func _finalize_subnational_scaled_mesh() -> void:
+	if not _subdivision_mesh_instance:
+		return
+	var s_mesh := ArrayMesh.new()
+	if not _sub_scaled_indices.is_empty():
+		var s_arrays := []
+		s_arrays.resize(Mesh.ARRAY_MAX)
+		s_arrays[Mesh.ARRAY_VERTEX] = _sub_scaled_verts
+		s_arrays[Mesh.ARRAY_TEX_UV] = _sub_scaled_uvs
+		s_arrays[Mesh.ARRAY_INDEX] = _sub_scaled_indices
+		s_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s_arrays)
+	_subdivision_mesh_instance.mesh = s_mesh
+	_subdivision_mesh_instance.visible = show_subdivisions
 
 # Converts geographic lon/lat coords to texture pixel coordinates.
 # Data range: lon x ∈ [-180, 180], lat y ∈ [-90, 90] (Y increases northward).

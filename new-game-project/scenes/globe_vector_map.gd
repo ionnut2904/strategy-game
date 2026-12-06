@@ -49,6 +49,13 @@ var _country_palette_ids: Dictionary = {}
 var _country_border_meshes: Dictionary = {}
 var _sub_border_meshes: Dictionary = {}
 
+## Per-country geometry chunk cache for incremental rebuilds (RENDER_PROFILE.md source 1).
+## A split / merge-back changes only two countries' polygons; caching each country's land +
+## border chunks lets a rebuild recompute just the changed countries and re-assemble the
+## cached rest (~1.33 s full rebuild -> ~50-80 ms). Entry: {"polys": deep copy for change
+## detection, "pid": palette id the chunk was baked with, "land"/"border": local-index arrays}.
+var _geo_cache: Dictionary = {}
+
 var _geometry_dirty: bool = true
 var _sub_built: bool = false
 var _colors_dirty: bool = true
@@ -323,6 +330,11 @@ func _build_all_country_geometry() -> void:
 	_sub_borders_mi.mesh = null
 	_sub_borders_mi.visible = false
 
+	# Drop cache entries for countries that no longer exist (merge-back / new-game restore).
+	for code in _geo_cache.keys():
+		if not GameState.countries.has(code):
+			_geo_cache.erase(code)
+
 	var land_verts := PackedVector3Array()
 	var land_normals := PackedVector3Array()
 	var land_uvs := PackedVector2Array()
@@ -342,32 +354,36 @@ func _build_all_country_geometry() -> void:
 		next_pid += 1
 		_country_palette_ids[code] = pid
 		var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
-		var vmap: Dictionary = {} # Vector2i -> vertex index for shared-vertex indexing per country
-		# Interior border seams: edges shared by 2+ polygons of this country (e.g. a country merged
-		# back from a partial-conquest split keeps its two halves as adjacent polygons). They are
-		# interior to the country, so drawing them would leave the old "split" line visible inside the
-		# unified country. Single-polygon countries have no interior seams, so the scan is skipped.
-		var interior_edges := {}
-		if c_data.get("polygons", []).size() > 1:
-			interior_edges = _collect_interior_border_edges(c_data.get("polygons", []), code)
 
-		for raw_poly: PackedVector2Array in c_data.get("polygons", []):
-			if raw_poly.size() < 3:
-				continue
-			for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
-				if poly.size() < 3:
-					continue
-				var tris := Geometry2D.triangulate_polygon(poly)
-				if tris.is_empty():
-					var offset_polys := Geometry2D.offset_polygon(poly, 0.02)
-					for op: PackedVector2Array in offset_polys:
-						var o_tris := Geometry2D.triangulate_polygon(op)
-						if not o_tris.is_empty():
-							_append_spherical_triangles(op, o_tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
-				else:
-					_append_spherical_triangles(poly, tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+		# Reuse the cached chunk when the palette id (baked into the UVs) and the polygon
+		# content are unchanged; otherwise recompute just this country's chunk.
+		var entry: Dictionary = _geo_cache.get(code, {})
+		var reusable := not entry.is_empty() \
+			and int(entry.get("pid", -1)) == pid \
+			and _polys_match(entry.get("polys", []), c_data.get("polygons", []))
+		if not reusable:
+			entry = _build_country_chunk(c_data, code, pal_u)
+			entry["pid"] = pid
+			_geo_cache[code] = entry
 
-				_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, null, b_verts, b_normals, b_cols, b_uvs, b_indices, interior_edges)
+		# Assemble this country's chunk into the global arrays; chunk indices are local.
+		var land: Dictionary = entry["land"]
+		var land_base := land_verts.size()
+		land_verts.append_array(land["verts"])
+		land_normals.append_array(land["normals"])
+		land_uvs.append_array(land["uvs"])
+		land_uv2s.append_array(land["uv2s"])
+		for idx in land["indices"]:
+			land_indices.append(idx + land_base)
+
+		var border: Dictionary = entry["border"]
+		var border_base := b_verts.size()
+		b_verts.append_array(border["verts"])
+		b_normals.append_array(border["normals"])
+		b_cols.append_array(border["cols"])
+		b_uvs.append_array(border["uvs"])
+		for idx in border["indices"]:
+			b_indices.append(idx + border_base)
 
 	var land_mesh := ArrayMesh.new()
 	if not land_indices.is_empty():
@@ -386,6 +402,70 @@ func _build_all_country_geometry() -> void:
 	if _map_2d and bool(_map_2d.get("show_subdivisions")):
 		_ensure_subnational_built()
 		_sub_borders_mi.visible = true
+
+## Computes one country's land + border geometry chunks (local indices) — the unit cached in
+## _geo_cache. Same math as the old monolithic per-country loop, so a fresh chunk is
+## byte-identical to what the inline build produced.
+func _build_country_chunk(c_data: Dictionary, code: String, pal_u: float) -> Dictionary:
+	var vmap: Dictionary = {} # Vector2i -> vertex index for shared-vertex indexing per country
+	# Interior border seams: edges shared by 2+ polygons of this country (e.g. a country merged
+	# back from a partial-conquest split keeps its two halves as adjacent polygons). They are
+	# interior to the country, so drawing them would leave the old "split" line visible inside the
+	# unified country. Single-polygon countries have no interior seams, so the scan is skipped.
+	var interior_edges := {}
+	var polys: Array = c_data.get("polygons", [])
+	if polys.size() > 1:
+		interior_edges = _collect_interior_border_edges(polys, code)
+
+	var land_verts := PackedVector3Array()
+	var land_normals := PackedVector3Array()
+	var land_uvs := PackedVector2Array()
+	var land_uv2s := PackedVector2Array()
+	var land_indices := PackedInt32Array()
+
+	var b_verts := PackedVector3Array()
+	var b_normals := PackedVector3Array()
+	var b_cols := PackedColorArray()
+	var b_uvs := PackedVector2Array()
+	var b_indices := PackedInt32Array()
+
+	for raw_poly: PackedVector2Array in polys:
+		if raw_poly.size() < 3:
+			continue
+		for poly: PackedVector2Array in _split_at_meridian(raw_poly, code):
+			if poly.size() < 3:
+				continue
+			var tris := Geometry2D.triangulate_polygon(poly)
+			if tris.is_empty():
+				var offset_polys := Geometry2D.offset_polygon(poly, 0.02)
+				for op: PackedVector2Array in offset_polys:
+					var o_tris := Geometry2D.triangulate_polygon(op)
+					if not o_tris.is_empty():
+						_append_spherical_triangles(op, o_tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+			else:
+				_append_spherical_triangles(poly, tris, pal_u, vmap, land_verts, land_normals, land_uvs, land_uv2s, land_indices)
+
+			_append_spherical_border_loop(poly, R_COUNTRY_BORDER, pal_u, null, b_verts, b_normals, b_cols, b_uvs, b_indices, interior_edges)
+
+	# Deep copy of the source polygons for exact change detection on future rebuilds.
+	var polys_copy: Array = []
+	for p: PackedVector2Array in polys:
+		polys_copy.append(p.duplicate())
+
+	return {
+		"polys": polys_copy,
+		"land": {"verts": land_verts, "normals": land_normals, "uvs": land_uvs, "uv2s": land_uv2s, "indices": land_indices},
+		"border": {"verts": b_verts, "normals": b_normals, "cols": b_cols, "uvs": b_uvs, "indices": b_indices},
+	}
+
+## Exact content comparison of stored vs. current polygons (packed arrays compare by value).
+func _polys_match(stored: Array, current: Array) -> bool:
+	if stored.size() != current.size():
+		return false
+	for i in range(stored.size()):
+		if stored[i] != current[i]:
+			return false
+	return true
 
 func _ensure_subnational_built() -> void:
 	if _sub_built:

@@ -2088,10 +2088,15 @@ func _sync_split_map_cleanup() -> void:
 		remove_labels_for_deleted_country(code)
 	if map_2d and map_2d.country_polygons_scaled.size() != GameState.countries.size():
 		map_2d.scale_polygons()
-	if vector_map_2d:
-		vector_map_2d.mark_geometry_dirty()
-	if globe_vector_map:
-		globe_vector_map.mark_geometry_dirty()
+		# Only a changed split set invalidates vector geometry: split children live in
+		# country_polygons_scaled but are erased from GameState.countries by
+		# restore_base_countries(), so the size mismatch is the "splits existed" signal.
+		# Marking dirty unconditionally forced a redundant ~1.3 s globe rebuild on every
+		# load / new campaign even when nothing changed (RENDER_PROFILE.md source 4).
+		if vector_map_2d:
+			vector_map_2d.mark_geometry_dirty()
+		if globe_vector_map:
+			globe_vector_map.mark_geometry_dirty()
 
 func on_game_loaded():
 	_sync_split_map_cleanup()
