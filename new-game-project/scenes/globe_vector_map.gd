@@ -11,7 +11,13 @@ const R_COUNTRY_BORDER: float = 1.0025
 const R_HIGHLIGHT_BORDER: float = 1.0031
 
 const MAX_TRI_EDGE_DEG: float = 4.8
-const MAX_TRI_SUBDIV_DEPTH: int = 3
+## Canonical edge subdivision: splitting is gated purely by edge length so every triangle
+## sharing an edge makes the identical split decision (same midpoints -> welded vertices).
+## A path-depth cap makes subdivision depend on recursion history: neighbours that stop at
+## different depths leave chord-vs-arc T-junction wedges (hairline holes across the land,
+## most visible over dense coastlines like Russia). The cap only exists as a recursion
+## safety net; real edges need at most ~6 halvings (180 deg / 4.8 deg), so it never binds.
+const MAX_TRI_SUBDIV_DEPTH: int = 12
 const MAX_SEG_DEG: float = 3.2
 const MIN_BORDER_STEP_DEG_SQ: float = 0.0009 # ~0.03 deg (~3.3 km) coalescing threshold
 const PALETTE_SIZE: int = 512
