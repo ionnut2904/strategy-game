@@ -2100,6 +2100,10 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 					main_node.update_country_label(new_code)
 			if "vector_map_2d" in main_node and main_node.vector_map_2d:
 				main_node.vector_map_2d.mark_geometry_dirty()
+			# The 3D globe renders its own land geometry + palette; without a geometry rebuild the
+			# freshly split country is never emitted, so its territory never takes the attacker colour.
+			if "globe_vector_map" in main_node and main_node.globe_vector_map:
+				main_node.globe_vector_map.mark_geometry_dirty()
 	GameRules.invalidate_neighbors_cache()
 	GameRules.invalidate_vision_cache()
 	trigger_redraw()
@@ -2165,6 +2169,9 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 		var ml := Engine.get_main_loop()
 		if ml and ml.current_scene and "vector_map_2d" in ml.current_scene and ml.current_scene.vector_map_2d:
 			ml.current_scene.vector_map_2d.mark_geometry_dirty()
+		# Rebuild the globe's land geometry too so merged-back territory re-renders under the parent.
+		if ml and ml.current_scene and "globe_vector_map" in ml.current_scene and ml.current_scene.globe_vector_map:
+			ml.current_scene.globe_vector_map.mark_geometry_dirty()
 		GameRules.invalidate_neighbors_cache()
 		GameRules.invalidate_vision_cache()
 		trigger_redraw()
