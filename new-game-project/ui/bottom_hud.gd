@@ -23,7 +23,8 @@ var status_pill: PanelContainer
 var status_label: Label
 var main_action_button: Button
 
-# Action slots array (indexed 0..6: Blitz, Borders, Buildings, Map, Capitals, Labels, 2D Plan)
+# Action slots array (indexed 0..5: Blitz, Buildings, Map, Capitals, Labels, 2D Plan)
+# Note: subdivision borders have no toggle; they are enabled exclusively in 2D Plan mode.
 var slots: Array[Button] = []
 
 func _ready() -> void:
@@ -119,27 +120,60 @@ func _ready() -> void:
 	_on_resized()
 
 func _setup_slots() -> void:
-	# Maintain indices 0..4 compatible with existing logic, plus slot 5 (Troop Labels)
-	# Visual order: Left = [Blitz(0), Borders(1), Labels(5)] | Badge | Right = [Buildings(2), Capitals(4), Map(3), 2D Plan(6)]
+	# Visual order: Left = [Blitz(0), Labels(4)] | Badge | Right = [Buildings(1), Map(2), Capitals(3), 2D Plan(5)]
 	var slots_def := [
 		{"idx": 0, "group": "left", "emoji": "⚡", "label": "Blitz", "tooltip": "Toggle Blitzkrieg Coordinated Attack Mode"},
-		{"idx": 1, "group": "left", "emoji": "🌐", "label": "Borders", "tooltip": "Toggle regional subdivision boundaries"},
-		{"idx": 2, "group": "right", "emoji": "🏗️", "label": "Buildings", "tooltip": "Open Construction & Regional Upgrades Hub"},
-		{"idx": 3, "group": "right", "emoji": "🗺️", "label": "Map", "tooltip": "Toggle the tactical minimap"},
-		{"idx": 4, "group": "right", "emoji": "★", "label": "Capitals", "tooltip": "Show capital cities on the map"},
-		{"idx": 5, "group": "left", "emoji": "🏷️", "label": "Labels", "tooltip": "Cycle troop label mode (3D / 2D / Off)"},
-		{"idx": 6, "group": "right", "emoji": "📐", "label": "2D Plan", "tooltip": "Switch between 3D Globe and subpixel-perfect 2D Vector Plan [M]"}
+		{"idx": 1, "group": "right", "emoji": "🏗️", "label": "Buildings", "tooltip": "Open Construction & Regional Upgrades Hub"},
+		{"idx": 2, "group": "right", "emoji": "🗺️", "label": "Map", "tooltip": "Toggle the tactical minimap"},
+		{"idx": 3, "group": "right", "emoji": "★", "label": "Capitals", "tooltip": "Show capital cities on the map"},
+		{"idx": 4, "group": "left", "emoji": "🏷️", "label": "Labels", "tooltip": "Cycle troop label mode (3D / 2D / Off)"},
+		{"idx": 5, "group": "right", "emoji": "📐", "label": "2D Plan", "tooltip": "Manual toggle between 3D Globe and subpixel-perfect 2D Vector Plan [M]. The small Auto radio enables scroll-based switching."}
 	]
 
 	slots.resize(slots_def.size())
 	for def in slots_def:
 		var idx: int = def["idx"]
 		var btn := _create_slot_button(idx, def["emoji"], def["label"], def["tooltip"])
+		if idx == 5:
+			_attach_auto_scroll_radio(btn)
 		if def["group"] == "left":
 			left_slots_box.add_child(btn)
 		else:
 			right_slots_box.add_child(btn)
 		slots[idx] = btn
+
+# Embed the "Auto" radio in the 2D Plan slot: it controls scroll-based auto switching
+# between the 3D globe and the 2D Plan. The big button area remains the manual toggle
+# (as does the [M] key).
+# The top row keeps the slot's own design: [📐][toggle] side by side — the toggle is
+# a small custom-drawn switch (no text), so the row fits inside the narrow button and
+# the button keeps its two-row vertical layout like its siblings:
+#   [ 📐  ◐ ]
+#   [ 3D Globe / 2D Plan ]
+func _attach_auto_scroll_radio(btn: Button) -> void:
+	var vbox := btn.get_node_or_null("VBox")
+	if not vbox:
+		return
+
+	var row := HBoxContainer.new()
+	row.name = "IconRow"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var emoji_lbl := vbox.get_node_or_null("Emoji")
+	if emoji_lbl:
+		vbox.remove_child(emoji_lbl)
+		row.add_child(emoji_lbl)
+
+	var auto_toggle := AutoScrollToggle.new()
+	auto_toggle.name = "AutoToggle"
+	row.add_child(auto_toggle)
+
+	vbox.add_child(row)
+	vbox.move_child(row, 0)
 
 func _create_slot_button(index: int, emoji: String, text: String, tip_text: String) -> Button:
 	var btn := Button.new()
@@ -266,23 +300,18 @@ func _on_slot_pressed(index: int) -> void:
 			GameState.blitzkrieg_mode = not GameState.blitzkrieg_mode
 			_update_toggle_visuals()
 		1:
-			var main := get_node_or_null("/root/Main")
-			if main and main.map_2d:
-				main.map_2d.show_subdivisions = not main.map_2d.show_subdivisions
-				_update_toggle_visuals()
-		2:
 			action_requested.emit("toggle_buildings")
-		3:
+		2:
 			var hud := get_parent()
 			if hud and hud.has_method("toggle_minimap"):
 				hud.toggle_minimap()
 			_update_map_button_visual()
-		4:
+		3:
 			var main := get_node_or_null("/root/Main")
 			if main and main.map_2d:
 				main.map_2d.show_all_capitals = not main.map_2d.show_all_capitals
 				_update_toggle_visuals()
-		5:
+		4:
 			var modes := ["3d", "2d", "none"]
 			var cur_idx := modes.find(GameState.show_troop_labels)
 			var next_mode: String = modes[(cur_idx + 1) % modes.size()]
@@ -291,7 +320,7 @@ func _on_slot_pressed(index: int) -> void:
 			if main and main.has_method("update_troop_labels_mode"):
 				main.update_troop_labels_mode()
 			_update_toggle_visuals()
-		6:
+		5:
 			var main := get_node_or_null("/root/Main")
 			if main and main.has_method("toggle_2d_plan_mode"):
 				main.toggle_2d_plan_mode()
@@ -321,43 +350,48 @@ func _set_button_active(btn: Button, active: bool) -> void:
 			text_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
 
 func _update_toggle_visuals() -> void:
-	if slots.size() < 6:
+	if slots.size() < 5:
 		return
 	_set_button_active(slots[0], GameState.blitzkrieg_mode)
 
 	var main := get_node_or_null("/root/Main")
 	if main and main.map_2d:
-		_set_button_active(slots[1], main.map_2d.show_subdivisions)
-		_set_button_active(slots[4], main.map_2d.show_all_capitals)
+		_set_button_active(slots[3], main.map_2d.show_all_capitals)
 
 	var lbl_mode: String = GameState.show_troop_labels
-	_set_button_active(slots[5], lbl_mode != "none")
-	var label_node := slots[5].get_node_or_null("VBox/Label") as Label
+	_set_button_active(slots[4], lbl_mode != "none")
+	var label_node := slots[4].get_node_or_null("VBox/Label") as Label
 	if label_node:
 		match lbl_mode:
 			"3d": label_node.text = "Labels 3D"
 			"2d": label_node.text = "Labels 2D"
 			_: label_node.text = "Labels Off"
 
-	if slots.size() > 6 and main and main.has_method("is_2d_plan_active"):
+	if slots.size() > 5 and main and main.has_method("is_2d_plan_active"):
 		var in_2d: bool = main.is_2d_plan_active()
-		_set_button_active(slots[6], in_2d)
-		var plan_lbl := slots[6].get_node_or_null("VBox/Label") as Label
+		_set_button_active(slots[5], in_2d)
+		var plan_lbl := slots[5].get_node_or_null("VBox/Label") as Label
 		if plan_lbl:
 			plan_lbl.text = "3D Globe" if in_2d else "2D Plan"
+
+	# Keep the Auto toggle in sync with GameState (e.g. after loading a save)
+	if slots.size() > 5:
+		var auto_toggle := slots[5].get_node_or_null("VBox/IconRow/AutoToggle") as AutoScrollToggle
+		if auto_toggle:
+			auto_toggle.sync_from_state()
 
 	_update_map_button_visual()
 	_update_buildings_button_visual()
 
 func _update_map_button_visual() -> void:
 	var hud := get_parent()
-	if hud and hud.has_method("is_minimap_visible") and slots.size() > 3:
-		_set_button_active(slots[3], hud.is_minimap_visible())
+	if hud and hud.has_method("is_minimap_visible") and slots.size() > 2:
+		_set_button_active(slots[2], hud.is_minimap_visible())
 
 func _update_buildings_button_visual() -> void:
 	var hud := get_parent()
-	if hud and hud.has_method("is_buildings_menu_visible") and slots.size() > 2:
-		_set_button_active(slots[2], hud.is_buildings_menu_visible())
+	if hud and hud.has_method("is_buildings_menu_visible") and slots.size() > 1:
+		_set_button_active(slots[1], hud.is_buildings_menu_visible())
 
 func _update_upgrade_slots(_selected_code: String) -> void:
 	_update_buildings_button_visual()

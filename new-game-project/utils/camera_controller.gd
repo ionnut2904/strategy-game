@@ -43,7 +43,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			var dist_to_surf := maxf(0.02, target_zoom - 1.0)
-			if target_zoom <= min_zoom + 0.025 and _zoom_transition_cooldown <= 0.0:
+			# Auto-switch to the 2D Plan only when the Auto radio is enabled; otherwise just zoom in
+			if GameState.auto_2d_on_scroll and target_zoom <= min_zoom + 0.025 and _zoom_transition_cooldown <= 0.0:
 				_zoom_transition_cooldown = 0.35
 				zoom_in_to_2d_requested.emit()
 			else:

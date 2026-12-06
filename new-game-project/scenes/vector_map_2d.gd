@@ -744,7 +744,7 @@ func _process(delta: float) -> void:
 	var cur_z := lerpf(camera_2d.zoom.x, target_zoom, weight)
 	camera_2d.zoom = Vector2(cur_z, cur_z)
 
-	# Check if show_subdivisions toggle changed
+	# Check if show_subdivisions changed (driven by 2D Plan entry/exit now, no HUD toggle)
 	var cur_show_sub: bool = _map_2d != null and bool(_map_2d.get("show_subdivisions"))
 	if cur_show_sub != _last_show_subdivisions:
 		_last_show_subdivisions = cur_show_sub
@@ -835,7 +835,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom_at_screen_pos(mb.position, target_zoom * ZOOM_FACTOR)
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			if target_zoom <= _entry_handoff_zoom and _exit_scroll_cooldown <= 0.0:
+			# Auto-return to the 3D globe only when the Auto radio is enabled; otherwise just zoom out
+			if GameState.auto_2d_on_scroll and target_zoom <= _entry_handoff_zoom and _exit_scroll_cooldown <= 0.0:
 				exit_to_3d_requested.emit(mercator_to_lon_lat(camera_2d.position))
 			else:
 				_zoom_at_screen_pos(mb.position, target_zoom / ZOOM_FACTOR)
@@ -1348,7 +1349,7 @@ class _VectorPlanTextOverlay extends Control:
 		var show_capitals: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_all_capitals"))
 		var hovered_c: String = str(_owner_map._map_2d.get("hovered_country_id")) if _owner_map._map_2d else _owner_map._last_hover_country
 
-		# 1. Subnational region names when Borders toggle is active and zoomed in enough to read
+		# 1. Subnational region names when subdivision borders are enabled (2D Plan) and zoomed in enough to read
 		var show_sub_names: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2
 		if show_sub_names:
 			var sub_font_size := UITheme.FONT_SMALL

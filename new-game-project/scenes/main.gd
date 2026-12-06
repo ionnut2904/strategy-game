@@ -1283,6 +1283,10 @@ func enter_2d_plan_mode(center_lon_lat: Vector2, target_2d_zoom: float = -1.0, s
 	var start_alpha := vector_map_2d.modulate.a if was_fading else 0.0
 	_kill_plan_transition_tween()
 
+	# Subdivision borders have no HUD toggle anymore: they are enabled exclusively for the 2D Plan
+	if map_2d:
+		map_2d.show_subdivisions = true
+
 	camera_controller.dragging_camera = false
 	camera_controller.set_process_unhandled_input(false)
 	camera_controller.set_process(false)
@@ -1347,6 +1351,8 @@ func exit_2d_plan_mode(override_lon_lat: Vector2 = Vector2(999.0, 999.0), pull_o
 		hud.bottom_hud._update_toggle_visuals()
 
 	if instant or start_alpha <= 0.02:
+		if map_2d:
+			map_2d.show_subdivisions = false
 		vector_map_2d.exit_mode()
 		return
 
@@ -1356,6 +1362,9 @@ func exit_2d_plan_mode(override_lon_lat: Vector2 = Vector2(999.0, 999.0), pull_o
 	_plan_transition_tween.tween_method(vector_map_2d.set_transition_alpha, start_alpha, 0.0, 0.20)
 	_plan_transition_tween.finished.connect(func():
 		_plan_transition_tween = null
+		# Borders are exclusive to the 2D Plan: turn them off once the plan has fully faded out
+		if map_2d:
+			map_2d.show_subdivisions = false
 		if vector_map_2d and vector_map_2d._transitioning_out:
 			vector_map_2d.exit_mode()
 	)

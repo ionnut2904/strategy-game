@@ -59,6 +59,8 @@ var current_phase = "menu"
 var show_troop_labels = "3d" # "3d" | "2d" | "none"
 var difficulty = "normal"   # "easy" | "normal" | "hard"
 var blitzkrieg_mode = false # If true, coordinated attacks strike immediately (Option 3)
+# If true, scroll zoom auto-switches between the 3D globe and the 2D Plan (Auto radio in the 2D Plan button)
+var auto_2d_on_scroll = true
 
 # Full names mapping for country codes
 const COUNTRY_NAMES = {
@@ -547,6 +549,7 @@ func save_game_to_slot(slot_idx: int) -> bool:
 		"metadata": metadata,
 		"difficulty": difficulty,
 		"blitzkrieg_mode": blitzkrieg_mode,
+		"auto_2d_on_scroll": auto_2d_on_scroll,
 		"show_troop_labels": show_troop_labels,
 		"current_phase": current_phase,
 		"growth_timer": game_rules.growth_timer,
@@ -623,6 +626,7 @@ func load_game_from_slot(slot_idx: int) -> bool:
 	# 2. Restore settings
 	difficulty = save_data.get("difficulty", "normal")
 	blitzkrieg_mode = save_data.get("blitzkrieg_mode", false)
+	auto_2d_on_scroll = save_data.get("auto_2d_on_scroll", true)
 	show_troop_labels = save_data.get("show_troop_labels", "3d")
 	current_phase = save_data.get("current_phase", "playing")
 	

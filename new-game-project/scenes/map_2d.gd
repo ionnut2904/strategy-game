@@ -853,7 +853,7 @@ func scale_polygons():
 		)
 
 	_static_meshes_dirty = true
-	# Pre-populate subnational_by_parent index lazily on demand; avoid triangulating 2,515 regions at startup when Borders is off
+	# Pre-populate subnational_by_parent index lazily on demand; avoid triangulating 2,515 regions at startup when subdivision borders are off
 	_subnational_scaled_ready = false
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
