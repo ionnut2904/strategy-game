@@ -1,0 +1,60 @@
+# --- Base Palette (anchors) ---
+const COLOR_OCEAN_BLUE := Color(0.145, 0.537, 0.741, 1.0)          # #2589BD — base anchor — brand / primary accent
+const COLOR_JUNGLE_GREEN := Color(0.051, 0.671, 0.463, 1.0)          # #0DAB76 — base anchor — success / growth
+const COLOR_CHERRY_ROSE := Color(0.624, 0.125, 0.259, 1.0)          # #9F2042 — base anchor — danger / war
+const COLOR_SHADOW_GREY := Color(0.137, 0.145, 0.157, 1.0)          # #232528 — base anchor — neutral dark
+const COLOR_ALICE_BLUE := Color(0.918, 0.965, 1.000, 1.0)          # #EAF6FF — base anchor — light foreground
+const COLOR_GOLD := Color(0.949, 0.780, 0.220, 1.0)          # #F2C738 — command gold anchor — faction / command highlight
+
+# --- Derived Surface Tokens ---
+const COLOR_BG_BACKDROP := Color(0.058, 0.081, 0.100, 0.70)         # #0F151A — fullscreen modal scrim
+const COLOR_BG_DEEP := Color(0.088, 0.154, 0.195, 0.96)         # #172732 — modal / popup / tooltip / input surface
+const COLOR_BG_PANEL := Color(0.148, 0.202, 0.237, 0.90)         # #26343C — panel / glass / top bar surface
+const COLOR_BG_CARD := Color(0.183, 0.249, 0.290, 0.88)         # #2F3F4A — nested card / pill surface
+const COLOR_BG_DANGER := Color(0.185, 0.041, 0.044, 0.92)         # #2F0A0B — danger surface
+const COLOR_ANCHOR_SLATE := Color(0.088, 0.154, 0.195, 0.94)         # #172732 — label outlines on the globe
+
+# --- Border Tokens ---
+const COLOR_BORDER_SUBTLE := Color(0.242, 0.500, 0.637, 0.50)         # #3E80A2 — muted border / separator
+const COLOR_BORDER_ACCENT := Color(0.145, 0.537, 0.741, 0.80)         # #2589BD — accent border
+const COLOR_BORDER_GOLD := Color(0.949, 0.780, 0.220, 0.92)         # #F2C738 — gold border
+const COLOR_BORDER_GOLD_SOFT := Color(0.949, 0.780, 0.220, 0.35)         # #F2C738 — soft gold border
+const COLOR_BORDER_GOLD_HIGHLIGHT := Color(0.932, 0.882, 0.649, 0.95)         # #EEE1A5 — bright gold highlight
+const COLOR_BORDER_DANGER := Color(0.624, 0.125, 0.259, 0.75)         # #9F2042 — danger border
+
+# --- Interactive Control Colors ---
+const COLOR_BTN_NORMAL := Color(0.148, 0.202, 0.237, 0.88)         # #26343C — button rest
+const COLOR_BTN_HOVER := Color(0.183, 0.249, 0.290, 0.95)         # #2F3F4A — button hover
+const COLOR_BTN_PRESSED := Color(0.118, 0.176, 0.213, 0.98)         # #1E2D36 — button pressed
+const COLOR_BTN_DISABLED := Color(0.137, 0.145, 0.157, 0.45)         # #232528 — button disabled
+const COLOR_ACCENT_NORMAL := Color(0.145, 0.537, 0.741, 0.95)         # #2589BD — accent button rest
+const COLOR_ACCENT_HOVER := Color(0.255, 0.647, 0.851, 1.0)          # #41A5D9 — accent button hover
+const COLOR_ACCENT_PRESSED := Color(0.143, 0.427, 0.578, 1.0)          # #246D93 — accent button pressed
+const COLOR_DANGER_NORMAL := Color(0.624, 0.125, 0.259, 0.90)         # #9F2042 — danger button rest
+const COLOR_DANGER_HOVER := Color(0.724, 0.225, 0.359, 0.96)         # #B83A5C — danger button hover
+const COLOR_DANGER_PRESSED := Color(0.502, 0.130, 0.233, 1.0)          # #80213C — danger button pressed
+const COLOR_SLOT_NORMAL := Color(0.148, 0.202, 0.237, 0.65)         # #26343C — slot button rest
+const COLOR_SLOT_HOVER := Color(0.183, 0.249, 0.290, 0.85)         # #2F3F4A — slot button hover
+const COLOR_SLOT_ACTIVE := Color(0.145, 0.537, 0.741, 0.95)         # #2589BD — slot active
+
+# --- Typography Colors ---
+const COLOR_TEXT_PRIMARY := Color(0.918, 0.965, 1.000, 1.0)          # #EAF6FF — primary text
+const COLOR_TEXT_SECONDARY := Color(0.685, 0.784, 0.843, 1.0)          # #AFC8D7 — secondary text
+const COLOR_TEXT_MUTED := Color(0.561, 0.687, 0.760, 1.0)          # #8FAFC2 — muted / placeholder text
+const COLOR_TEXT_DISABLED := Color(0.561, 0.687, 0.760, 0.65)         # #8FAFC2 — disabled text
+const COLOR_TEXT_GOLD := Color(1.000, 0.880, 0.320, 1.0)          # #FFE052 — gold text (command points)
+const COLOR_TEXT_SUCCESS := Color(0.191, 0.811, 0.603, 1.0)          # #31CF9A — success text
+const COLOR_TEXT_DANGER := Color(0.954, 0.455, 0.589, 1.0)          # #F37496 — danger text
+const COLOR_TEXT_ON_DANGER := Color(0.865, 0.814, 0.867, 1.0)          # #DCCFDD — text on DangerButton fill
+
+# --- Floating Combat / Feedback Colors ---
+const COLOR_FEEDBACK_LOSS := Color(0.982, 0.543, 0.552, 1.0)          # #FA8B8D — floating text: damage / losses
+const COLOR_FEEDBACK_GAIN := Color(0.311, 0.759, 0.624, 1.0)          # #4FC29F — floating text: troops / reinforcement
+const COLOR_FEEDBACK_REINFORCE := Color(0.392, 0.674, 0.824, 1.0)          # #64ACD2 — floating text: fortify / defense
+const COLOR_FEEDBACK_TECH := Color(0.263, 0.757, 0.776, 1.0)          # #43C1C6 — floating text: radar / tech
+const COLOR_FEEDBACK_BUILD := Color(0.949, 0.780, 0.220, 1.0)          # #F2C738 — floating text: construction
+const COLOR_FEEDBACK_SUPPLY := Color(0.851, 0.584, 0.231, 1.0)          # #D9953B — floating text: supply / logistics
+const COLOR_FACTION_FALLBACK := Color(0.120, 0.243, 0.312, 1.0)          # #1E3E50 — unknown-faction badge fill
+
+# --- Misc Tokens ---
+const COLOR_SCROLL_TRACK := Color(0.088, 0.154, 0.195, 0.60)         # #172732 — scrollbar track
