@@ -12,15 +12,36 @@ func _initialize() -> void:
 	# without needing the project .tres copied yet.
 	root.theme = UITheme.build_theme()
 
-	# Representative dark "map" backdrop so panel contrast can be judged.
-	var bg := ColorRect.new()
-	bg.color = Color(0.055, 0.09, 0.135)
+	# Simulated map backdrop with variation so frosted translucency is visible.
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(0.05, 0.09, 0.14), Color(0.09, 0.15, 0.21), Color(0.06, 0.11, 0.16)])
+	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.fill = GradientTexture2D.FILL_LINEAR
+	gtex.fill_from = Vector2(0, 0)
+	gtex.fill_to = Vector2(1, 1)
+	var bg := TextureRect.new()
+	bg.texture = gtex
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
 
+	# Soft "landmass" patches to show the scene reading through the glass.
+	var patches := [
+		[Vector2(120, 320), Vector2(420, 300), Color(0.11, 0.21, 0.27, 0.45)],
+		[Vector2(620, 90), Vector2(380, 260), Color(0.09, 0.17, 0.23, 0.40)],
+		[Vector2(760, 430), Vector2(300, 220), Color(0.12, 0.22, 0.28, 0.35)],
+	]
+	for p in patches:
+		var c := ColorRect.new()
+		c.color = p[2]
+		c.position = p[0]
+		c.size = p[1]
+		root.add_child(c)
+
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.add_child(center)
+	root.add_child(center)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24)

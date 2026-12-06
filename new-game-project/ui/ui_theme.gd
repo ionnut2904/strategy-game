@@ -18,20 +18,22 @@ const COLOR_SHADOW_GREY := Color(0.137, 0.145, 0.157, 1.0) # #232528 — neutral
 const COLOR_ALICE_BLUE := Color(0.918, 0.965, 1.000, 1.0) # #EAF6FF — light foreground
 const COLOR_GOLD := Color(0.949, 0.780, 0.220, 1.0) # #F2C738 — command gold (faction / command points)
 
-# --- Elevation (drop shadows lift surfaces off the scene) ---
+# --- Elevation & Glass (drop shadows lift surfaces; sheen fakes the glass edge) ---
 const COLOR_DROP_SHADOW := Color(0.0, 0.015, 0.04, 0.50) # navy-black, panels / modals
 const COLOR_SHADOW_SOFT := Color(0.0, 0.015, 0.04, 0.32) # lighter hover shadow
+const COLOR_GLASS_SHEEN := Color(0.918, 0.965, 1.0, 0.13) # alice top-edge highlight (panels)
+const COLOR_GLASS_SHEEN_STRONG := Color(0.918, 0.965, 1.0, 0.22) # brighter sheen (buttons / CTA)
 
-# --- Derived Surface Tokens (cool navy ladder: backdrop < deep < panel < card) ---
-const COLOR_BG_BACKDROP := Color(0.031, 0.051, 0.075, 0.85) # #080D13 — fullscreen modal scrim
-const COLOR_BG_DEEP := Color(0.078, 0.118, 0.161, 0.97) # #141E29 — inputs / popups / tooltips / toast / capsule
-const COLOR_BG_PANEL := Color(0.122, 0.173, 0.224, 0.94) # #1F2C39 — glass / top bar / modal surface
-const COLOR_BG_CARD := Color(0.161, 0.220, 0.271, 0.92) # #293845 — nested card / pill surface
-const COLOR_BG_DANGER := Color(0.169, 0.039, 0.055, 0.92) # #2B0A0E — danger surface
+# --- Derived Surface Tokens (translucent cool navy: frosted glass over the scene) ---
+const COLOR_BG_BACKDROP := Color(0.031, 0.051, 0.075, 0.72) # #080D13 — fullscreen modal scrim
+const COLOR_BG_DEEP := Color(0.078, 0.118, 0.161, 0.86) # #141E29 — inputs / popups / tooltips / toast / capsule
+const COLOR_BG_PANEL := Color(0.122, 0.173, 0.224, 0.62) # #1F2C39 — frosted glass / top bar / modal
+const COLOR_BG_CARD := Color(0.161, 0.220, 0.271, 0.68) # #293845 — nested card / pill surface
+const COLOR_BG_DANGER := Color(0.169, 0.039, 0.055, 0.86) # #2B0A0E — danger surface
 const COLOR_ANCHOR_SLATE := Color(0.078, 0.118, 0.161, 0.96) # #141E29 — globe label outline
 
-# --- Border Tokens ---
-const COLOR_BORDER_SUBTLE := Color(0.243, 0.333, 0.404, 0.55) # #3E5567 — steel hairline border / separator
+# --- Border Tokens (used only where they communicate structure/affordance) ---
+const COLOR_BORDER_SUBTLE := Color(0.243, 0.333, 0.404, 0.35) # #3E5567 — faint hairline / separator
 const COLOR_BORDER_ACCENT := Color(0.145, 0.537, 0.741, 0.85) # #2589BD — accent border
 const COLOR_BORDER_GOLD := Color(0.949, 0.780, 0.220, 0.92) # #F2C738 — gold border
 const COLOR_BORDER_GOLD_SOFT := Color(0.949, 0.780, 0.220, 0.35) # #F2C738 — soft gold border
@@ -39,9 +41,9 @@ const COLOR_BORDER_GOLD_HIGHLIGHT := Color(0.932, 0.882, 0.649, 0.95) # #EEE1A5 
 const COLOR_BORDER_DANGER := Color(0.624, 0.125, 0.259, 0.80) # #9F2042 — danger border
 
 # --- Interactive Control Colors ---
-const COLOR_BTN_NORMAL := Color(0.122, 0.173, 0.224, 0.92) # #1F2C39 — button rest
-const COLOR_BTN_HOVER := Color(0.161, 0.220, 0.271, 0.95) # #293845 — button hover
-const COLOR_BTN_PRESSED := Color(0.094, 0.141, 0.188, 0.98) # #182430 — button pressed
+const COLOR_BTN_NORMAL := Color(0.122, 0.173, 0.224, 0.55) # #1F2C39 — glass button rest
+const COLOR_BTN_HOVER := Color(0.161, 0.220, 0.271, 0.72) # #293845 — glass button hover
+const COLOR_BTN_PRESSED := Color(0.094, 0.141, 0.188, 0.88) # #182430 — button pressed
 const COLOR_BTN_DISABLED := Color(0.137, 0.145, 0.157, 0.45) # #232528 — button disabled
 
 const COLOR_ACCENT_NORMAL := Color(0.145, 0.537, 0.741, 0.97) # #2589BD — accent rest
@@ -124,33 +126,46 @@ static func make_stylebox(
 	return sb
 
 
+## Fakes a frosted-glass top edge: a 1px light highlight on the top border only.
+## Panels stay borderless on the other sides so they read as glass, not boxes.
+static func sheen_top(sb: StyleBoxFlat, color: Color = COLOR_GLASS_SHEEN) -> StyleBoxFlat:
+	sb.border_width_top = 1
+	sb.border_color = color
+	return sb
+
+
 static func build_theme() -> Theme:
 	var theme := Theme.new()
 	theme.default_font_size = FONT_BODY
 
-	# --- PanelContainer (Base + Variations) — elevation via shadows ---
-	var glass_panel := make_stylebox(COLOR_BG_PANEL, COLOR_BORDER_SUBTLE, 1, RADIUS_MD, 14, 10, 10, Vector2(0, 4))
+	# --- PanelContainer (Base + Variations) — frosted glass: translucency + sheen + shadow, no boxed borders ---
+	var glass_panel := make_stylebox(COLOR_BG_PANEL, COLOR_GLASS_SHEEN, 0, RADIUS_MD, 14, 10, 12, Vector2(0, 4))
+	sheen_top(glass_panel)
 	theme.set_stylebox("panel", "PanelContainer", glass_panel)
 	theme.set_type_variation("GlassPanel", "PanelContainer")
 	theme.set_stylebox("panel", "GlassPanel", glass_panel)
 
-	var modal_panel := make_stylebox(COLOR_BG_PANEL, COLOR_BORDER_ACCENT, 1, RADIUS_LG, 24, 20, 26, Vector2(0, 10))
+	var modal_panel := make_stylebox(COLOR_BG_PANEL, COLOR_GLASS_SHEEN, 0, RADIUS_LG, 24, 20, 26, Vector2(0, 10))
+	sheen_top(modal_panel)
 	theme.set_type_variation("ModalPanel", "PanelContainer")
 	theme.set_stylebox("panel", "ModalPanel", modal_panel)
 
-	var card_panel := make_stylebox(COLOR_BG_CARD, COLOR_BORDER_SUBTLE, 1, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
+	var card_panel := make_stylebox(COLOR_BG_CARD, COLOR_GLASS_SHEEN, 0, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
+	sheen_top(card_panel)
 	theme.set_type_variation("CardPanel", "PanelContainer")
 	theme.set_stylebox("panel", "CardPanel", card_panel)
 
-	var card_gold := make_stylebox(COLOR_BG_CARD, COLOR_BORDER_GOLD_SOFT, 2, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
+	var card_gold := make_stylebox(COLOR_BG_CARD, COLOR_BORDER_GOLD_SOFT, 1, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
 	theme.set_type_variation("GoldCardPanel", "PanelContainer")
 	theme.set_stylebox("panel", "GoldCardPanel", card_gold)
 
-	var danger_panel := make_stylebox(COLOR_BG_DANGER, COLOR_BORDER_DANGER, 2, RADIUS_MD, 12, 10, 12, Vector2(0, 4))
+	var danger_panel := make_stylebox(COLOR_BG_DANGER, COLOR_GLASS_SHEEN, 0, RADIUS_MD, 12, 10, 12, Vector2(0, 4))
+	sheen_top(danger_panel)
 	theme.set_type_variation("DangerPanel", "PanelContainer")
 	theme.set_stylebox("panel", "DangerPanel", danger_panel)
 
-	var capsule_panel := make_stylebox(COLOR_BG_DEEP, COLOR_BORDER_ACCENT, 2, RADIUS_PILL, 20, 6, 10, Vector2(0, 4))
+	var capsule_panel := make_stylebox(COLOR_BG_DEEP, COLOR_GLASS_SHEEN, 0, RADIUS_PILL, 20, 6, 10, Vector2(0, 4))
+	sheen_top(capsule_panel)
 	theme.set_type_variation("CapsulePanel", "PanelContainer")
 	theme.set_stylebox("panel", "CapsulePanel", capsule_panel)
 
@@ -159,12 +174,13 @@ static func build_theme() -> Theme:
 	theme.set_type_variation("TopBarPanel", "PanelContainer")
 	theme.set_stylebox("panel", "TopBarPanel", top_bar_panel)
 
-	var toast_panel := make_stylebox(COLOR_BG_DEEP, COLOR_BORDER_GOLD, 1, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
+	var toast_panel := make_stylebox(COLOR_BG_DEEP, COLOR_BORDER_GOLD, 0, RADIUS_SM, 12, 8, 8, Vector2(0, 3))
 	toast_panel.border_width_left = 3
 	theme.set_type_variation("ToastPanel", "PanelContainer")
 	theme.set_stylebox("panel", "ToastPanel", toast_panel)
 
-	var pill_panel := make_stylebox(COLOR_BG_CARD, COLOR_BORDER_SUBTLE, 1, RADIUS_SM, 10, 4, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
+	var pill_panel := make_stylebox(COLOR_BG_CARD, COLOR_GLASS_SHEEN, 0, RADIUS_SM, 10, 4, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
+	sheen_top(pill_panel)
 	theme.set_type_variation("PillPanel", "PanelContainer")
 	theme.set_stylebox("panel", "PillPanel", pill_panel)
 
@@ -197,10 +213,13 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "DangerLabel", COLOR_TEXT_DANGER)
 
 	# --- Button (Base + Variations) ---
-	var btn_normal := make_stylebox(COLOR_BTN_NORMAL, COLOR_BORDER_SUBTLE, 1, RADIUS_SM, 14, 8)
-	var btn_hover := make_stylebox(COLOR_BTN_HOVER, COLOR_BORDER_ACCENT, 1, RADIUS_SM, 14, 8, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
-	var btn_pressed := make_stylebox(COLOR_BTN_PRESSED, COLOR_BORDER_GOLD, 1, RADIUS_SM, 14, 8)
-	var btn_disabled := make_stylebox(COLOR_BTN_DISABLED, Color(0, 0, 0, 0), 1, RADIUS_SM, 14, 8)
+	var btn_normal := make_stylebox(COLOR_BTN_NORMAL, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8)
+	sheen_top(btn_normal)
+	var btn_hover := make_stylebox(COLOR_BTN_HOVER, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
+	sheen_top(btn_hover)
+	var btn_pressed := make_stylebox(COLOR_BTN_PRESSED, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8)
+	sheen_top(btn_pressed)
+	var btn_disabled := make_stylebox(COLOR_BTN_DISABLED, Color(0, 0, 0, 0), 0, RADIUS_SM, 14, 8)
 	var btn_focus := make_stylebox(Color(0, 0, 0, 0), COLOR_BORDER_ACCENT, 1, RADIUS_SM, 14, 8)
 
 	_apply_button_styles(theme, "Button", btn_normal, btn_hover, btn_pressed, btn_disabled, btn_focus,
@@ -208,21 +227,22 @@ static func build_theme() -> Theme:
 	theme.set_font_size("font_size", "Button", FONT_BODY)
 
 	# AccentButton (Primary CTA) — darker bottom edge fakes depth
-	var acc_norm := make_stylebox(COLOR_ACCENT_NORMAL, COLOR_BORDER_ACCENT, 1, RADIUS_SM, 16, 9, 8, Vector2(0, 3))
+	var acc_norm := make_stylebox(COLOR_ACCENT_NORMAL, COLOR_ACCENT_PRESSED, 0, RADIUS_SM, 16, 9, 8, Vector2(0, 3))
 	acc_norm.border_width_bottom = 3
-	acc_norm.border_color = COLOR_ACCENT_PRESSED
-	var acc_hov := make_stylebox(COLOR_ACCENT_HOVER, COLOR_BORDER_ACCENT, 1, RADIUS_SM, 16, 9, 10, Vector2(0, 4))
+	var acc_hov := make_stylebox(COLOR_ACCENT_HOVER, COLOR_ACCENT_PRESSED, 0, RADIUS_SM, 16, 9, 10, Vector2(0, 4))
 	acc_hov.border_width_bottom = 3
-	acc_hov.border_color = COLOR_ACCENT_PRESSED
-	var acc_pres := make_stylebox(COLOR_ACCENT_PRESSED, COLOR_ACCENT_PRESSED, 1, RADIUS_SM, 16, 9)
+	var acc_pres := make_stylebox(COLOR_ACCENT_PRESSED, COLOR_ACCENT_PRESSED, 0, RADIUS_SM, 16, 9)
 	theme.set_type_variation("AccentButton", "Button")
 	_apply_button_styles(theme, "AccentButton", acc_norm, acc_hov, acc_pres, btn_disabled, btn_focus,
 		COLOR_TEXT_PRIMARY, COLOR_TEXT_PRIMARY, COLOR_TEXT_GOLD, COLOR_TEXT_DISABLED)
 
 	# DangerButton
-	var dng_norm := make_stylebox(COLOR_DANGER_NORMAL, COLOR_BORDER_DANGER, 1, RADIUS_SM, 14, 8)
-	var dng_hov := make_stylebox(COLOR_DANGER_HOVER, COLOR_BORDER_DANGER, 1, RADIUS_SM, 14, 8, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
-	var dng_pres := make_stylebox(COLOR_DANGER_PRESSED, COLOR_BORDER_DANGER, 1, RADIUS_SM, 14, 8)
+	var dng_norm := make_stylebox(COLOR_DANGER_NORMAL, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8)
+	sheen_top(dng_norm)
+	var dng_hov := make_stylebox(COLOR_DANGER_HOVER, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8, 6, Vector2(0, 2), COLOR_SHADOW_SOFT)
+	sheen_top(dng_hov)
+	var dng_pres := make_stylebox(COLOR_DANGER_PRESSED, COLOR_GLASS_SHEEN_STRONG, 0, RADIUS_SM, 14, 8)
+	sheen_top(dng_pres)
 	theme.set_type_variation("DangerButton", "Button")
 	_apply_button_styles(theme, "DangerButton", dng_norm, dng_hov, dng_pres, btn_disabled, btn_focus,
 		COLOR_TEXT_ON_DANGER, COLOR_TEXT_PRIMARY, COLOR_TEXT_PRIMARY, COLOR_TEXT_DISABLED)
