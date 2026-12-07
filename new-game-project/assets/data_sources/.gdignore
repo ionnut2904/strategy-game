@@ -1,0 +1,2 @@
+# Godot: do not scan/import the B1 raw data snapshots.
+# They are read on disk by generate_world_stats.py, never loaded by the game.
