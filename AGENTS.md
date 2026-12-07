@@ -15,6 +15,9 @@ AI factions compete. Goal: conquer all **201** countries.
   `--path new-game-project`. This is the single most common mistake.
 - **Do not touch:** `new-game-project-v1.0-backup\` is a committed v1.0 snapshot (32 tracked files).
   It is a restore point, not a second working copy.
+- **Forward plan:** `ROADMAP.md` at repo root is the authoritative roadmap (locked design
+  decisions D1–D14, milestones). Read it before planning any feature work; it supersedes
+  `game_plan.md` / `game_plan_v2.md`.
 
 ### Layout
 
@@ -170,6 +173,6 @@ Hot spots to re-check: `globe_vector_map.gd` triangle emission and subdivision,
 |---|---|
 | Map, coords, globe, borders | `new-game-project/docs/world_gen.md` (+ §6 pitfalls) |
 | Combat, economy, AI, cooldowns | `new-game-project/docs/rules_pipeline.md` |
-| Design direction / roadmap | `game_plan.md` (current), `game_plan_v2.md` (future vision) |
+| Design direction / roadmap | **`ROADMAP.md` (authoritative — locked decisions D1–D14, milestones A1–A3 / B1–B6)**; `game_plan.md` / `game_plan_v2.md` are historical context only |
 | What changed recently | `CHANGELOG.md` (newest first) |
 | Open tasks | `.devtool/features/*.md` (gitignored kanban cards) |
