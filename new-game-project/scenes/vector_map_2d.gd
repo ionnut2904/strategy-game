@@ -88,6 +88,12 @@ var _capital_merc_cache: Dictionary = {}
 
 # Edge wrap offsets used for seamless horizontal scrolling across +-180°
 var _country_wrap_offsets: Dictionary = {}
+## Per-country cached 2D geometry (fills, border ribbons, pick arrays). A conquest
+## changes two countries, so the rebuild only recomputes those entries instead of all
+## 201 (2026-12-07 live-test report: 2D conquest hitch ~360 ms). Entry: {pid, polys
+## (deep copy for change detection), merc/closed/bounds/total/center/wrap pick arrays,
+## fill_* and border_* packed arrays with wrap copies baked in}.
+var _country_geo_cache: Dictionary = {}
 var _sub_wrap_offsets: Dictionary = {}
 
 # Lazy geometry & dirty state tracking
@@ -360,96 +366,49 @@ func build_vector_geometry() -> void:
 
 	var next_palette_id: int = 0
 
-	# 1. Build batched GPU country fill mesh & batched country border mesh
+	# 1. Build batched GPU country fill mesh & batched country border mesh.
+	#    Per-country chunks are cached: unchanged countries reuse their geometry and
+	#    pick arrays; only the countries a conquest touched are recomputed.
 	for code: String in GameState.countries.keys():
-		var c_data: Dictionary = GameState.countries[code]
 		var palette_id: int = mini(next_palette_id, PALETTE_SIZE - 1)
 		next_palette_id += 1
 		_country_palette_ids[code] = palette_id
-		var uv_pt := Vector2((float(palette_id) + 0.5) / float(PALETTE_SIZE), 0.5)
+		var entry: Dictionary = _ensure_country_geo_2d(code, palette_id)
 
-		var merc_polys: Array = []
-		var closed_polys: Array = []
-		var bounds_list: Array = []
-		var c_verts := PackedVector2Array()
-		var c_indices := PackedInt32Array()
+		# Pick / hover data (shared cached arrays — unchanged countries keep their objects).
+		country_merc_polys[code] = entry["merc_polys"]
+		country_merc_closed[code] = entry["closed_polys"]
+		country_merc_bounds[code] = entry["bounds_list"]
+		_country_total_bounds[code] = entry["total_bounds"]
+		country_merc_center[code] = entry["center_merc"]
+		_country_wrap_offsets[code] = entry["wrap_offsets"]
 
-		var min_lon := 999.0
-		var max_lon := -999.0
-		var total_bounds := Rect2()
-		var has_total := false
+		# Assemble fills into the unified CountryFillsMesh (rebase local indices).
+		var fv: PackedVector2Array = entry["fill_verts"]
+		var fuv: PackedVector2Array = entry["fill_uvs"]
+		var fi: PackedInt32Array = entry["fill_indices"]
+		var fill_base := fill_verts.size()
+		fill_verts.append_array(fv)
+		fill_uvs.append_array(fuv)
+		for idx: int in fi:
+			fill_indices.append(fill_base + idx)
 
-		for raw_poly: PackedVector2Array in c_data["polygons"]:
-			var split_list := _split_at_meridian(raw_poly, code)
-			for sub_poly: PackedVector2Array in split_list:
-				if sub_poly.size() < 3:
-					continue
-				var conv := _convert_poly_to_mercator(sub_poly)
-				var poly_min_lon: float = conv["min_lon"]
-				var poly_max_lon: float = conv["max_lon"]
-				if poly_min_lon < min_lon: min_lon = poly_min_lon
-				if poly_max_lon > max_lon: max_lon = poly_max_lon
-				var merc: PackedVector2Array = conv["merc"]
-				if merc.size() < 3:
-					continue
-				var b: Rect2 = conv["bounds"]
-				if b.size.x < 0.01 or b.size.y < 0.01:
-					continue
+		# Assemble outer borders + wraps into the unified CountryBordersMesh.
+		var bv: PackedVector2Array = entry["border_verts"]
+		var buv: PackedVector2Array = entry["border_uvs"]
+		var bc: PackedColorArray = entry["border_cols"]
+		var bi: PackedInt32Array = entry["border_indices"]
+		var border_base := border_verts.size()
+		border_verts.append_array(bv)
+		border_uvs.append_array(buv)
+		border_cols.append_array(bc)
+		for idx: int in bi:
+			border_indices.append(border_base + idx)
 
-				if not has_total:
-					total_bounds = b
-					has_total = true
-				else:
-					total_bounds = total_bounds.merge(b)
-
-				merc_polys.append(merc)
-				var closed := PackedVector2Array(merc)
-				closed.append(merc[0])
-				closed_polys.append(closed)
-				bounds_list.append(b)
-
-				var tris := Geometry2D.triangulate_polygon(merc)
-				if tris.is_empty():
-					var offset_polys := Geometry2D.offset_polygon(merc, 0.25)
-					for op: PackedVector2Array in offset_polys:
-						var o_tris := Geometry2D.triangulate_polygon(op)
-						if not o_tris.is_empty():
-							_append_triangulated(c_verts, c_indices, op, o_tris)
-				else:
-					_append_triangulated(c_verts, c_indices, merc, tris)
-
-		country_merc_polys[code] = merc_polys
-		country_merc_closed[code] = closed_polys
-		country_merc_bounds[code] = bounds_list
-		_country_total_bounds[code] = total_bounds
-		var center_ll: Vector2 = c_data["center_2d"]
-		country_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
-
-		var wrap_offsets: Array = [0.0]
-		if min_lon < -WRAP_BAND_LON:
-			wrap_offsets.append(WORLD_WIDTH)
-		if max_lon > WRAP_BAND_LON:
-			wrap_offsets.append(-WORLD_WIDTH)
-		_country_wrap_offsets[code] = wrap_offsets
-
-		# Bake fills + wraps into unified CountryFillsMesh
-		if c_verts.size() >= 3 and c_indices.size() >= 3:
-			for offset_x: float in wrap_offsets:
-				var base_v := fill_verts.size()
-				if is_zero_approx(offset_x):
-					fill_verts.append_array(c_verts)
-				else:
-					for v: Vector2 in c_verts:
-						fill_verts.append(Vector2(v.x + offset_x, v.y))
-				for _i in range(c_verts.size()):
-					fill_uvs.append(uv_pt)
-				for idx: int in c_indices:
-					fill_indices.append(base_v + idx)
-
-		# Bake outer borders + wraps into unified CountryBordersMesh
-		for offset_x: float in wrap_offsets:
-			for cp: PackedVector2Array in closed_polys:
-				_append_ribbon_polyline(cp, offset_x, border_verts, border_uvs, border_cols, border_indices)
+	# Drop cached chunks for countries that no longer exist (merge-back removes children).
+	for code in _country_geo_cache.keys():
+		if not GameState.countries.has(code):
+			_country_geo_cache.erase(code)
 
 	if fill_verts.size() >= 3 and fill_indices.size() >= 3:
 		var fill_mesh := ArrayMesh.new()
@@ -485,6 +444,136 @@ func build_vector_geometry() -> void:
 	_colors_dirty = true
 	_grid_dirty = true
 	_highlights_dirty = true
+
+## Returns the cached per-country 2D geometry entry, rebuilding it only when its
+## palette id (baked into the fill UVs) or polygon content changed. The compute part
+## (meridian split, Mercator conversion, triangulation, ribbon generation) is the
+## expensive one — a conquest now pays it for two countries instead of all 201.
+func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
+	var c_data: Dictionary = GameState.countries[code]
+	var entry: Dictionary = _country_geo_cache.get(code, {})
+	if not entry.is_empty() \
+		and int(entry.get("pid", -1)) == palette_id \
+		and _polys_content_match(entry.get("polys", []), c_data.get("polygons", [])):
+		return entry
+
+	var uv_pt := Vector2((float(palette_id) + 0.5) / float(PALETTE_SIZE), 0.5)
+	var merc_polys: Array = []
+	var closed_polys: Array = []
+	var bounds_list: Array = []
+	var c_verts := PackedVector2Array()
+	var c_indices := PackedInt32Array()
+
+	var min_lon := 999.0
+	var max_lon := -999.0
+	var total_bounds := Rect2()
+	var has_total := false
+
+	for raw_poly: PackedVector2Array in c_data["polygons"]:
+		var split_list := _split_at_meridian(raw_poly, code)
+		for sub_poly: PackedVector2Array in split_list:
+			if sub_poly.size() < 3:
+				continue
+			var conv := _convert_poly_to_mercator(sub_poly)
+			var poly_min_lon: float = conv["min_lon"]
+			var poly_max_lon: float = conv["max_lon"]
+			if poly_min_lon < min_lon: min_lon = poly_min_lon
+			if poly_max_lon > max_lon: max_lon = poly_max_lon
+			var merc: PackedVector2Array = conv["merc"]
+			if merc.size() < 3:
+				continue
+			var b: Rect2 = conv["bounds"]
+			if b.size.x < 0.01 or b.size.y < 0.01:
+				continue
+
+			if not has_total:
+				total_bounds = b
+				has_total = true
+			else:
+				total_bounds = total_bounds.merge(b)
+
+			merc_polys.append(merc)
+			var closed := PackedVector2Array(merc)
+			closed.append(merc[0])
+			closed_polys.append(closed)
+			bounds_list.append(b)
+
+			var tris := Geometry2D.triangulate_polygon(merc)
+			if tris.is_empty():
+				var offset_polys := Geometry2D.offset_polygon(merc, 0.25)
+				for op: PackedVector2Array in offset_polys:
+					var o_tris := Geometry2D.triangulate_polygon(op)
+					if not o_tris.is_empty():
+						_append_triangulated(c_verts, c_indices, op, o_tris)
+			else:
+				_append_triangulated(c_verts, c_indices, merc, tris)
+
+	var center_ll: Vector2 = c_data["center_2d"]
+	var wrap_offsets: Array = [0.0]
+	if min_lon < -WRAP_BAND_LON:
+		wrap_offsets.append(WORLD_WIDTH)
+	if max_lon > WRAP_BAND_LON:
+		wrap_offsets.append(-WORLD_WIDTH)
+
+	# Bake this country's fills and border ribbons (wrap copies included) into local
+	# packed arrays, ready for a pure append_array assembly.
+	var fill_verts := PackedVector2Array()
+	var fill_uvs := PackedVector2Array()
+	var fill_indices := PackedInt32Array()
+	if c_verts.size() >= 3 and c_indices.size() >= 3:
+		for offset_x: float in wrap_offsets:
+			var base_v := fill_verts.size()
+			if is_zero_approx(offset_x):
+				fill_verts.append_array(c_verts)
+			else:
+				for v: Vector2 in c_verts:
+					fill_verts.append(Vector2(v.x + offset_x, v.y))
+			for _i in range(c_verts.size()):
+				fill_uvs.append(uv_pt)
+			for idx: int in c_indices:
+				fill_indices.append(base_v + idx)
+
+	var border_verts := PackedVector2Array()
+	var border_uvs := PackedVector2Array()
+	var border_cols := PackedColorArray()
+	var border_indices := PackedInt32Array()
+	for offset_x: float in wrap_offsets:
+		for cp: PackedVector2Array in closed_polys:
+			_append_ribbon_polyline(cp, offset_x, border_verts, border_uvs, border_cols, border_indices)
+
+	# Deep copy of the source polygons for exact change detection on future rebuilds.
+	var polys_copy: Array = []
+	for p: PackedVector2Array in c_data["polygons"]:
+		polys_copy.append(p.duplicate())
+
+	entry = {
+		"pid": palette_id,
+		"polys": polys_copy,
+		"merc_polys": merc_polys,
+		"closed_polys": closed_polys,
+		"bounds_list": bounds_list,
+		"total_bounds": total_bounds,
+		"center_merc": lon_lat_to_mercator(center_ll.x, center_ll.y),
+		"wrap_offsets": wrap_offsets,
+		"fill_verts": fill_verts,
+		"fill_uvs": fill_uvs,
+		"fill_indices": fill_indices,
+		"border_verts": border_verts,
+		"border_uvs": border_uvs,
+		"border_cols": border_cols,
+		"border_indices": border_indices,
+	}
+	_country_geo_cache[code] = entry
+	return entry
+
+## Exact content comparison of stored vs. current polygons (packed arrays compare by value).
+func _polys_content_match(stored: Array, current: Array) -> bool:
+	if stored.size() != current.size():
+		return false
+	for i in range(stored.size()):
+		if stored[i] != current[i]:
+			return false
+	return true
 
 func _ensure_subnational_built() -> void:
 	if _subnational_built or _sub_building:

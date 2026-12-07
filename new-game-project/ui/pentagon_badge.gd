@@ -95,13 +95,20 @@ func _draw() -> void:
 		# Draw solid color shield
 		draw_polygon(points, [faction_color])
 
-		# Draw the ISO3 code in the center of the badge
+		# Draw the ISO3 code in the center of the badge. Split countries have codes like
+		# "BLR_player" — show only the country part (the tooltip carries the full name),
+		# and shrink to fit so a long code cannot spill outside the pentagon
+		# (2026-12-07 live-test report: raw "BLR_player" overlapped the icon).
 		if country_code != "":
+			var display_code: String = country_code.get_slice("_", 0)
 			var font := get_theme_font("font")
 			var font_size := int(16 * current_scale)
-			var text_size := font.get_string_size(country_code, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+			var text_size := font.get_string_size(display_code, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+			while font_size > 8 and text_size.x > radius * 1.3:
+				font_size -= 1
+				text_size = font.get_string_size(display_code, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
 			var text_pos := center + Vector2(-text_size.x / 2.0, font.get_ascent(font_size) - text_size.y / 2.0)
-			draw_string(font, text_pos, country_code, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, UITheme.COLOR_TEXT_PRIMARY)
+			draw_string(font, text_pos, display_code, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, UITheme.COLOR_TEXT_PRIMARY)
 
 	# 2. Draw outer 3D golden border outline
 	var border_points := points.duplicate()

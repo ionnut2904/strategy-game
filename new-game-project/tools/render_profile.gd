@@ -490,12 +490,22 @@ func _b_globe_geometry() -> void:
 	var total := 0
 	for i in RUNS_HEAVY:
 		gvm.set("_geometry_dirty", true)
+		gvm.set("_build_restart", true) # force a fresh streamed rebuild
 		var t0 := Time.get_ticks_usec()
-		gvm.call("rebuild_if_needed")
-		var dt := Time.get_ticks_usec() - t0
-		best = mini(best, dt)
-		total += dt
-	_report("U15", "3D: full globe geometry rebuild", RUNS_HEAVY, best, total)
+		var steps := 0
+		var worst_step := 0
+		while steps == 0 or bool(gvm.get("_building")):
+			var s0 := Time.get_ticks_usec()
+			gvm.call("rebuild_if_needed")
+			worst_step = maxi(worst_step, Time.get_ticks_usec() - s0)
+			steps += 1
+			if steps > 1000:
+				break
+		var elapsed := Time.get_ticks_usec() - t0
+		best = mini(best, elapsed)
+		total += elapsed
+		print("PROFILE_NOTE U15 streamed_steps=", steps, " worst_step_us=", worst_step, " total_us=", elapsed)
+	_report("U15", "3D: globe rebuild streamed (see NOTE worst step)", RUNS_HEAVY, best, total)
 
 func _b_split_cleanup() -> void:
 	var m2d: Node = _main.get("map_2d")
@@ -674,15 +684,23 @@ func _b_enter_2d() -> void:
 
 func _b_2d_geometry() -> void:
 	var vm: Node = _main.get("vector_map_2d")
-	var best := 1e18
-	var total := 0
+	var warm_best := 1e18
+	var cold_best := 1e18
 	for i in RUNS_HEAVY:
+		# Conquest path: per-country cache warm, nothing changed (assembly only).
 		var t0 := Time.get_ticks_usec()
 		vm.call("build_vector_geometry")
-		var dt := Time.get_ticks_usec() - t0
-		best = mini(best, dt)
-		total += dt
-	_report("U19", "USER: 2D vector geometry rebuild", RUNS_HEAVY, best, total)
+		warm_best = mini(warm_best, Time.get_ticks_usec() - t0)
+		# Reference: cold rebuild (cache cleared -> all 201 countries recomputed).
+		var saved: Dictionary = (vm.get("_country_geo_cache") as Dictionary).duplicate()
+		vm.set("_country_geo_cache", {})
+		var t1 := Time.get_ticks_usec()
+		vm.call("build_vector_geometry")
+		cold_best = mini(cold_best, Time.get_ticks_usec() - t1)
+		vm.set("_country_geo_cache", saved)
+	print("PROFILE_NOTE U19 warm_us=", warm_best, " cold_us=", cold_best,
+		" speedup=", snappedf(float(cold_best) / maxf(1.0, float(warm_best)), 0.1))
+	_report("U19", "USER: 2D geometry rebuild (warm per-country cache)", RUNS_HEAVY, warm_best, warm_best * RUNS_HEAVY)
 
 func _b_2d_pick_ocean() -> void:
 	var vm: Node = _main.get("vector_map_2d")

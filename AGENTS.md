@@ -105,6 +105,9 @@ prefer them for editor/scene work; the CLI commands above are the fallback and a
 | `diag_globe_capture.gd` | renders the real globe to PNG (`CAP_TARGETS`, `CAP_OUT` env) |
 | `diag_game_capture.gd` | captures the **live game** camera to PNG (temporary autoload — remove after) |
 | `diag_diff.gd` | pixel-diffs two PNGs → red-marked image (`DIFF_OUT` env) |
+| `diag_geo_assembly.gd` | breakdown of the cached-globe rebuild (appends, index rebase, mesh upload, palette) — the pieces the streamed rebuild slices |
+| `diag_split_seam.gd` | split → merge-back seam check: merged polygon count, area conservation, interior-seam count, selection-outline rebuild |
+| `diag_vector2d_cache_verify.gd` | 2D per-country geometry cache: warm == cold byte-identical, one-country change == cold, prune, cold-vs-conquest timing |
 | `diag_pixels.gd` | prints RGB at coordinates: `-- A.png B.png x,y` — **use absolute paths** |
 | `preview.gd` | renders a menu screen with the live theme (`PREVIEW_OUT` env) |
 

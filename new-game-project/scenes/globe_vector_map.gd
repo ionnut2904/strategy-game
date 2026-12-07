@@ -56,6 +56,31 @@ var _sub_border_meshes: Dictionary = {}
 ## detection, "pid": palette id the chunk was baked with, "land"/"border": local-index arrays}.
 var _geo_cache: Dictionary = {}
 
+## Streamed rebuild state (profiling pass 2026-12-07). The cached rebuild still costs
+## ~100 ms because the single batched mesh must be re-assembled for all 201 countries
+## (index rebasing + array appends + mesh upload). Doing that in one frame froze the
+## game for ~140 ms on every conquest — including AI-vs-AI conquests, which is the
+## "random FPS drop" symptom. The rebuild now streams within this per-frame budget.
+const BUILD_BUDGET_US: int = 10_000
+var _building: bool = false
+var _build_restart: bool = false
+var _build_codes: Array = []          # GameState.countries.keys() snapshot (insertion order)
+var _build_idx: int = 0
+var _build_pid: int = 0
+var _build_palette_ids: Dictionary = {}
+var _build_land_verts := PackedVector3Array()
+var _build_land_normals := PackedVector3Array()
+var _build_land_uvs := PackedVector2Array()
+var _build_land_uv2s := PackedVector2Array()
+var _build_land_indices := PackedInt32Array()
+var _build_border_verts := PackedVector3Array()
+var _build_border_normals := PackedVector3Array()
+var _build_border_cols := PackedColorArray()
+var _build_border_uvs := PackedVector2Array()
+var _build_border_indices := PackedInt32Array()
+var _build_land_base: int = 0
+var _build_border_base: int = 0
+
 var _geometry_dirty: bool = true
 var _sub_built: bool = false
 var _colors_dirty: bool = true
@@ -266,6 +291,10 @@ func mark_geometry_dirty() -> void:
 	_geometry_dirty = true
 	_colors_dirty = true
 	_highlights_dirty = true
+	# A second change while a rebuild is streaming: discard the partial assembly
+	# and restart from the new country set on the next frame.
+	if _building:
+		_build_restart = true
 
 func mark_colors_dirty() -> void:
 	_colors_dirty = true
@@ -276,8 +305,23 @@ func mark_highlights_dirty() -> void:
 
 func rebuild_if_needed() -> void:
 	if _geometry_dirty:
-		_build_all_country_geometry()
-		_geometry_dirty = false
+		if _building and _build_restart:
+			_start_build()
+		elif not _building:
+			_start_build()
+			# First-ever build (boot): drain immediately. It is a one-time startup
+			# cost with no gameplay running; streaming it would pop the globe in
+			# progressively behind the main menu. In-play rebuilds stream instead.
+			if _geo_cache.is_empty():
+				var guard := 0
+				while _building and guard < 10000:
+					_build_step(0)
+					guard += 1
+		if _building:
+			_build_step(BUILD_BUDGET_US)
+		# Still streaming: defer palette/highlight work until the geometry lands.
+		if _geometry_dirty:
+			return
 	if _colors_dirty:
 		_refresh_palette()
 		_colors_dirty = false
@@ -322,86 +366,127 @@ func _process(_delta: float) -> void:
 	if _geometry_dirty or _colors_dirty or _flash_only_dirty or _highlights_dirty:
 		rebuild_if_needed()
 
+## Synchronous full rebuild (tools, and the first boot build). In-play rebuilds go
+## through the streamed path in rebuild_if_needed(); this drains that same state
+## machine immediately so callers still see a finished mesh when it returns.
 func _build_all_country_geometry() -> void:
-	_country_palette_ids.clear()
-	_country_border_meshes.clear()
-	_sub_border_meshes.clear()
-	_sub_built = false
-	_sub_borders_mi.mesh = null
-	_sub_borders_mi.visible = false
+	_start_build()
+	var guard := 0
+	while _building and guard < 10000:
+		_build_step(0)
+		guard += 1
 
+func _start_build() -> void:
+	_building = true
+	_build_restart = false
+	_build_codes = GameState.countries.keys()
+	_build_idx = 0
+	_build_pid = 0
+	_build_palette_ids = {}
+	_build_land_verts = PackedVector3Array()
+	_build_land_normals = PackedVector3Array()
+	_build_land_uvs = PackedVector2Array()
+	_build_land_uv2s = PackedVector2Array()
+	_build_land_indices = PackedInt32Array()
+	_build_border_verts = PackedVector3Array()
+	_build_border_normals = PackedVector3Array()
+	_build_border_cols = PackedColorArray()
+	_build_border_uvs = PackedVector2Array()
+	_build_border_indices = PackedInt32Array()
+	_build_land_base = 0
+	_build_border_base = 0
+	_geometry_dirty = true
+
+## Processes whole countries until the frame budget is exhausted. Chunk builds for
+## changed countries are inside the budget too (they are the expensive ones on a
+## split), so one country may overshoot slightly — never more than one chunk.
+func _build_step(budget_us: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	while _build_idx < _build_codes.size():
+		var code: String = _build_codes[_build_idx]
+		if not GameState.countries.has(code):
+			# Country vanished mid-stream (merge-back): restart with the new set.
+			_start_build()
+			return
+		_build_country(code)
+		_build_idx += 1
+		if Time.get_ticks_usec() - t0 >= budget_us:
+			break
+	if _build_idx >= _build_codes.size():
+		_finish_build()
+
+func _build_country(code: String) -> void:
+	var c_data: Dictionary = GameState.countries[code]
+	var pid: int = mini(_build_pid, PALETTE_SIZE - 1)
+	_build_pid += 1
+	_build_palette_ids[code] = pid
+	var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
+
+	# Reuse the cached chunk when the palette id (baked into the UVs) and the polygon
+	# content are unchanged; otherwise recompute just this country's chunk.
+	var entry: Dictionary = _geo_cache.get(code, {})
+	var reusable := not entry.is_empty() \
+		and int(entry.get("pid", -1)) == pid \
+		and _polys_match(entry.get("polys", []), c_data.get("polygons", []))
+	if not reusable:
+		entry = _build_country_chunk(c_data, code, pal_u)
+		entry["pid"] = pid
+		_geo_cache[code] = entry
+
+	var land: Dictionary = entry["land"]
+	_build_land_verts.append_array(land["verts"])
+	_build_land_normals.append_array(land["normals"])
+	_build_land_uvs.append_array(land["uvs"])
+	_build_land_uv2s.append_array(land["uv2s"])
+	for idx in land["indices"]:
+		_build_land_indices.append(idx + _build_land_base)
+	_build_land_base += (land["verts"] as PackedVector3Array).size()
+
+	var border: Dictionary = entry["border"]
+	_build_border_verts.append_array(border["verts"])
+	_build_border_normals.append_array(border["normals"])
+	_build_border_cols.append_array(border["cols"])
+	_build_border_uvs.append_array(border["uvs"])
+	for idx in border["indices"]:
+		_build_border_indices.append(idx + _build_border_base)
+	_build_border_base += (border["verts"] as PackedVector3Array).size()
+
+func _finish_build() -> void:
 	# Drop cache entries for countries that no longer exist (merge-back / new-game restore).
 	for code in _geo_cache.keys():
 		if not GameState.countries.has(code):
 			_geo_cache.erase(code)
 
-	var land_verts := PackedVector3Array()
-	var land_normals := PackedVector3Array()
-	var land_uvs := PackedVector2Array()
-	var land_uv2s := PackedVector2Array()
-	var land_indices := PackedInt32Array()
-
-	var b_verts := PackedVector3Array()
-	var b_normals := PackedVector3Array()
-	var b_cols := PackedColorArray()
-	var b_uvs := PackedVector2Array()
-	var b_indices := PackedInt32Array()
-
-	var next_pid: int = 0
-	for code: String in GameState.countries.keys():
-		var c_data: Dictionary = GameState.countries[code]
-		var pid: int = mini(next_pid, PALETTE_SIZE - 1)
-		next_pid += 1
-		_country_palette_ids[code] = pid
-		var pal_u := (float(pid) + 0.5) / float(PALETTE_SIZE)
-
-		# Reuse the cached chunk when the palette id (baked into the UVs) and the polygon
-		# content are unchanged; otherwise recompute just this country's chunk.
-		var entry: Dictionary = _geo_cache.get(code, {})
-		var reusable := not entry.is_empty() \
-			and int(entry.get("pid", -1)) == pid \
-			and _polys_match(entry.get("polys", []), c_data.get("polygons", []))
-		if not reusable:
-			entry = _build_country_chunk(c_data, code, pal_u)
-			entry["pid"] = pid
-			_geo_cache[code] = entry
-
-		# Assemble this country's chunk into the global arrays; chunk indices are local.
-		var land: Dictionary = entry["land"]
-		var land_base := land_verts.size()
-		land_verts.append_array(land["verts"])
-		land_normals.append_array(land["normals"])
-		land_uvs.append_array(land["uvs"])
-		land_uv2s.append_array(land["uv2s"])
-		for idx in land["indices"]:
-			land_indices.append(idx + land_base)
-
-		var border: Dictionary = entry["border"]
-		var border_base := b_verts.size()
-		b_verts.append_array(border["verts"])
-		b_normals.append_array(border["normals"])
-		b_cols.append_array(border["cols"])
-		b_uvs.append_array(border["uvs"])
-		for idx in border["indices"]:
-			b_indices.append(idx + border_base)
-
 	var land_mesh := ArrayMesh.new()
-	if not land_indices.is_empty():
+	if not _build_land_indices.is_empty():
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = land_verts
-		arrays[Mesh.ARRAY_NORMAL] = land_normals
-		arrays[Mesh.ARRAY_TEX_UV] = land_uvs
-		arrays[Mesh.ARRAY_TEX_UV2] = land_uv2s
-		arrays[Mesh.ARRAY_INDEX] = land_indices
+		arrays[Mesh.ARRAY_VERTEX] = _build_land_verts
+		arrays[Mesh.ARRAY_NORMAL] = _build_land_normals
+		arrays[Mesh.ARRAY_TEX_UV] = _build_land_uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = _build_land_uv2s
+		arrays[Mesh.ARRAY_INDEX] = _build_land_indices
 		land_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_land_mi.mesh = land_mesh
 
-	_country_borders_mi.mesh = _pack_border_mesh(b_verts, b_normals, b_cols, b_uvs, b_indices)
+	_country_borders_mi.mesh = _pack_border_mesh(
+		_build_border_verts, _build_border_normals, _build_border_cols, _build_border_uvs, _build_border_indices)
 
+	_country_palette_ids = _build_palette_ids
+	_country_border_meshes.clear()
+	_sub_border_meshes.clear()
+	_sub_built = false
+	_sub_borders_mi.mesh = null
+	_sub_borders_mi.visible = false
 	if _map_2d and bool(_map_2d.get("show_subdivisions")):
 		_ensure_subnational_built()
 		_sub_borders_mi.visible = true
+
+	_building = false
+	_build_restart = false
+	_geometry_dirty = false
+	_colors_dirty = true
+	_highlights_dirty = true
 
 ## Computes one country's land + border geometry chunks (local indices) — the unit cached in
 ## _geo_cache. Same math as the old monolithic per-country loop, so a fresh chunk is
@@ -490,16 +575,20 @@ func _ensure_subnational_built() -> void:
 
 	_sub_borders_mi.mesh = _pack_border_mesh(s_verts, s_normals, s_cols, s_uvs, s_indices)
 
-func _pack_border_mesh(verts: PackedVector3Array, normals: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
+## Builds a border ArrayMesh. The globe path passes already-expanded (non-indexed)
+## vertices and no indices; the subnational path still passes its own index list.
+func _pack_border_mesh(verts: PackedVector3Array, normals: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, indices: PackedInt32Array = PackedInt32Array()) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	if not indices.is_empty():
+	var has_geometry := not verts.is_empty()
+	if has_geometry:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = cols
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		arrays[Mesh.ARRAY_INDEX] = indices
+		if not indices.is_empty():
+			arrays[Mesh.ARRAY_INDEX] = indices
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 

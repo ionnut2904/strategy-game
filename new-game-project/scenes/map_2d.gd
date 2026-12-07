@@ -1989,6 +1989,60 @@ func _build_scaled_cache_for_country(code: String):
 				scaled_polys.append(scaled_poly)
 	_finalize_scaled_cache_for_country(code, scaled_polys)
 
+## Unions polygons that touch/overlap into combined outlines, so internal cut lines
+## (repeated partial captures into the same split country, merge-back after a full
+## conquest) never render as borders. Godot's boolean union is robust to the vertex
+## subdivision differences that defeat the globe's exact edge-key seam scan
+## (2026-12-07 live-test report: an interior border line stayed drawn after conquest).
+func _union_adjacent_polygons(polys: Array) -> Array:
+	var out: Array = []
+	for p in polys:
+		var poly: PackedVector2Array = p
+		if poly.size() < 3:
+			continue
+		var merged := false
+		for i in range(out.size()):
+			if not _can_union_polys(out[i], poly):
+				continue
+			var res := Geometry2D.merge_polygons(out[i], poly)
+			if res.size() == 1:
+				out[i] = res[0]
+				merged = true
+				break
+		if not merged:
+			out.append(poly)
+	# A result may now touch an earlier entry; repeat until stable (lists are small).
+	var changed := true
+	while changed:
+		changed = false
+		for i in range(out.size()):
+			for j in range(i + 1, out.size()):
+				if not _can_union_polys(out[i], out[j]):
+					continue
+				var res2 := Geometry2D.merge_polygons(out[i], out[j])
+				if res2.size() == 1:
+					out[i] = res2[0]
+					out.remove_at(j)
+					changed = true
+					break
+			if changed:
+				break
+	return out
+
+## Boolean ops treat lon/lat as plain 2D: a polygon that wraps the antimeridian spans
+## the whole map, so unioning it would produce garbage. Such pairs stay separate (the
+## pre-existing behaviour — no union, but no corruption either).
+func _can_union_polys(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	return _lon_span(a) <= 180.0 and _lon_span(b) <= 180.0
+
+func _lon_span(poly: PackedVector2Array) -> float:
+	var min_lon := 999.0
+	var max_lon := -999.0
+	for pt in poly:
+		if pt.x < min_lon: min_lon = pt.x
+		if pt.x > max_lon: max_lon = pt.x
+	return max_lon - min_lon
+
 func split_country_state(target_code: String, source_code: String, ratio: float, attacker_faction: String):
 	if not GameState.countries.has(target_code) or not GameState.countries.has(source_code):
 		return
@@ -2085,11 +2139,12 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		var existing_geos = new_country["polygons"]
 		for gp in attacker_geo_polys:
 			existing_geos.append(gp)
-		new_country["polygons"] = existing_geos
-		new_country["center_2d"] = GameState.calculate_centroid(existing_geos)
+		var merged_geos: Array = _union_adjacent_polygons(existing_geos)
+		new_country["polygons"] = merged_geos
+		new_country["center_2d"] = GameState.calculate_centroid(merged_geos)
 		
 		var new_bounds = []
-		for poly in existing_geos:
+		for poly in merged_geos:
 			var min_pt = poly[0]
 			var max_pt = poly[0]
 			for pt in poly:
@@ -2101,8 +2156,9 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		new_country["bounds"] = new_bounds
 	else:
 		is_new = true
+		var merged_attack: Array = _union_adjacent_polygons(attacker_geo_polys)
 		var new_bounds = []
-		for poly in attacker_geo_polys:
+		for poly in merged_attack:
 			var min_pt = poly[0]
 			var max_pt = poly[0]
 			for pt in poly:
@@ -2117,9 +2173,9 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 			"name": adjective + " " + target_country["name"],
 			"owner": attacker_faction,
 			"army_strength": 1,
-			"polygons": attacker_geo_polys,
+			"polygons": merged_attack,
 			"bounds": new_bounds,
-			"center_2d": GameState.calculate_centroid(attacker_geo_polys)
+			"center_2d": GameState.calculate_centroid(merged_attack)
 		}
 		GameState.countries[new_code] = new_country
 		# Update precomputed local position for the new/split country
@@ -2178,6 +2234,12 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 				to_delete.append(code)
 				
 	if not to_delete.is_empty():
+		# Dissolve the split cut lines: appending the child polygons leaves interior seams
+		# whose vertex subdivision differs on each side (T-junctions), which the globe's
+		# exact edge-key seam scan cannot match — the old border line stayed drawn after a
+		# full conquest (2026-12-07 live-test report). The native boolean union merges the
+		# adjacent halves into one outline and removes the seam geometry entirely.
+		parent_country["polygons"] = _union_adjacent_polygons(parent_country["polygons"])
 		var parent_bounds = []
 		for poly in parent_country["polygons"]:
 			var min_pt = poly[0]

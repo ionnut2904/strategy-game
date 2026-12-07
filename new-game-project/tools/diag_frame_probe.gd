@@ -26,6 +26,7 @@ const STAGES := [
 	["hover_2d", 1.5],
 	["exit_2d_plan", 2.0],
 	["split_conquest", 14.0],
+	["conquest_in_2d", 20.0],
 	["full_conquest", 12.0],
 	["play_cpu", 6.0],
 ]
@@ -42,7 +43,10 @@ var _dragging_2d := false
 var _post_split := false
 var _post_t := 0.0
 var _post_full := false
+var _post_2d := false
+var _2d_entry_pending := false
 var _records: Array = []  # [stage_name, delta_ms, proc_ms]
+var _busy: Array = []     # [stage_name, building, geometry_dirty] per frame
 
 func _process(delta: float) -> void:
 	# Inert in headless mode (-s tool scripts must not be disturbed by this probe)
@@ -75,6 +79,9 @@ func _process(delta: float) -> void:
 	var st_name: String = str(st[0])
 	var st_dur: float = float(st[1])
 	_records.append([st_name, delta * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS)])
+	var gvm_ref = _main.get("globe_vector_map")
+	if gvm_ref:
+		_busy.append([st_name, bool(gvm_ref.get("_building")), bool(gvm_ref.get("_geometry_dirty"))])
 	_stage_t += delta
 	_tick += delta
 
@@ -140,6 +147,19 @@ func _process(delta: float) -> void:
 					print("FRAMEPROBE full-conquest op resolved; recording 2.5s post-conquest")
 			else:
 				_post_t += delta
+		"conquest_in_2d":
+			if _2d_entry_pending:
+				_2d_entry_pending = false
+				_launch_2d_conquest()
+			elif not _post_2d:
+				var ops4: Array = _gr.get("active_operations")
+				if ops4.is_empty():
+					_post_2d = true
+					_post_t = 0.0
+					print("FRAMEPROBE 2D conquest resolved; frame_ms=", snappedf(delta * 1000.0, 0.1),
+						"; recording 2.5s post-conquest")
+			else:
+				_post_t += delta
 
 	# Stage exit
 	var early := false
@@ -147,7 +167,13 @@ func _process(delta: float) -> void:
 		early = true
 	if st_name == "full_conquest" and _post_full and _post_t >= 2.5:
 		early = true
+	if st_name == "conquest_in_2d" and _post_2d and _post_t >= 2.5:
+		early = true
 	if _stage_t >= st_dur or early:
+		if st_name == "conquest_in_2d":
+			var vm4: Node = _main.get("vector_map_2d")
+			if vm4 and bool(vm4.get("is_active")):
+				_main.call("toggle_2d_plan_mode")
 		_stage_t = 0.0
 		_tick = 0.0
 		_stage += 1
@@ -208,6 +234,14 @@ func _on_stage_enter(idx: int) -> void:
 			_main.call("start_operation", [_src_code], tgt)
 			_post_split = false
 			print("FRAMEPROBE split op launched: src=", _src_code, "(30 troops) tgt=", tgt, "(40 troops)")
+		"conquest_in_2d":
+			# Force a partial conquest while the 2D Plan is open — the per-country cache
+			# path (2026-12-07 live-test report: 2D conquest FPS drop). Enter on this
+			# frame (2D entry build), launch the op on the next one so the entry cost
+			# is not mixed into the conquest-resolution frame.
+			_post_2d = false
+			_2d_entry_pending = true
+			_main.call("toggle_2d_plan_mode")
 		"full_conquest":
 			# Force a FULL conquest: force (150) > effective defense -> owner change + merge path.
 			_gr.get("cooldowns").clear()
@@ -227,6 +261,26 @@ func _on_stage_enter(idx: int) -> void:
 			_main.call("start_operation", [_src_code], tgt2)
 			_post_full = false
 			print("FRAMEPROBE full-conquest op launched: tgt=", tgt2)
+
+func _launch_2d_conquest() -> void:
+	_gr.get("cooldowns").clear()
+	var src4: Dictionary = _gs.get("countries")[_src_code]
+	src4["army_strength"] = 30
+	var nbrs4: Array = _gr.call("get_neighbors", _src_code)
+	var tgt4 := ""
+	var best4 := 999999.0
+	for n in nbrs4:
+		var c4: Dictionary = _gs.get("countries")[str(n)]
+		if str(c4["owner"]) == "player":
+			continue
+		if float(c4["army_strength"]) < best4:
+			best4 = float(c4["army_strength"])
+			tgt4 = str(n)
+	if tgt4 == "" and not nbrs4.is_empty():
+		tgt4 = str(nbrs4[0])
+	_gs.get("countries")[tgt4]["army_strength"] = 40
+	_main.call("start_operation", [_src_code], tgt4)
+	print("FRAMEPROBE 2D conquest op launched: tgt=", tgt4)
 
 func _inject_motion(pos: Vector2, relative: Vector2 = Vector2.ZERO) -> void:
 	var ev := InputEventMouseMotion.new()
@@ -282,6 +336,21 @@ func _write_results() -> void:
 			+ "|max_ms=" + str(snappedf(float(deltas[deltas.size() - 1]), 0.1))
 			+ "|p95_ms=" + str(snappedf(float(p95), 0.1))
 			+ "|over33ms=" + str(over33) + "|over100ms=" + str(over100))
+		# Streamed globe rebuild occupancy for this stage.
+		var busy_n := 0
+		var dirty_n := 0
+		var busy_frames := 0
+		for b in _busy:
+			if str(b[0]) != name:
+				continue
+			busy_frames += 1
+			if bool(b[1]):
+				busy_n += 1
+			if bool(b[2]):
+				dirty_n += 1
+		if busy_frames > 0:
+			lines.append("BUSY|" + name + "|frames=" + str(busy_frames)
+				+ "|building=" + str(busy_n) + "|geometry_dirty=" + str(dirty_n))
 	# Worst 15 frames overall
 	var indexed: Array = []
 	for i in range(_records.size()):

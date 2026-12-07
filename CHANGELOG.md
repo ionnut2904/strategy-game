@@ -2,6 +2,29 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.39] - 2026-12-07
+
+### Fixed
+- **3D conquest border seam and stale highlight** ([map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/map_2d.gd), live-test report): capturing a slice and then merging it back left the interior cut line drawn, and the old outline highlight could linger. Root cause: split pieces were appended as separate polygons, and the cut line's vertex subdivision differs on each side (T-junctions), which the globe's exact edge-key seam scan cannot match — its scan found 3 of 4 interior edges. Fix: `_union_adjacent_polygons()` dissolves split pieces with the native boolean union (`Geometry2D.merge_polygons`) both when a split child grows and when children merge back, so interior seam geometry never exists; polygons that wrap the antimeridian are excluded from unioning (2D boolean ops would corrupt them). Verified with [diag_split_seam.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_split_seam.gd): merged parent is a single polygon, area conserved exactly (ratio 1.0000), `_collect_interior_border_edges` reports 0 seams, and the selection outline rebuilds from the merged shape (956 == 956 outline verts; outline cache cleared on rebuild).
+- **Player badge showed raw split codes** ([pentagon_badge.gd](file:///E:/Projects/idk-demo/new-game-project/ui/pentagon_badge.gd)): split countries have codes like `BLR_player`, which the badge drew raw and overflowing the pentagon. It now draws the country part only (`BLR`) and shrinks the font until it fits; the tooltip still shows the full country name.
+
+### Performance
+- **2D Plan conquest no longer rebuilds all 201 countries** ([vector_map_2d.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/vector_map_2d.gd)): new per-country geometry cache (`_country_geo_cache`) keyed by palette id + polygon content, holding each country's Mercator/closed/bounds pick arrays plus pre-baked fill and border-ribbon vertex/index arrays (wrap copies included). A conquest recomputes only the two touched countries and re-assembles the rest with C-level appends; hover/pick dictionaries keep pointing at the cached arrays.
+  - Measured: conquest-path rebuild **406 ms → 52 ms** (7.8×; `tools/diag_vector2d_cache_verify.gd`, plus render-profile U19 `warm_us=52 484 / cold_us=408 134`). **Live 2D conquest resolution frame: 57.5 ms** (was a full ~360–410 ms rebuild in that frame).
+  - Correctness proven: warm rebuild is byte-identical to a cold rebuild; after a one-country change the incremental rebuild is byte-identical to a cold rebuild of the same state; cache prunes removed countries.
+  - The **first 2D entry per session** still pays the one-time cold build (~406 ms, unchanged) — the cache cannot help the initial build; subsequent entries and conquests are warm.
+- Verified: smoke exit 0, `test_game_core` PASS, `diag_diplomacy` 106/106 PASS, `diag_globe_cache_verify` PASS, `diag_vector2d_cache_verify` PASS, `diag_split_seam` clean, `diag_mesh_coverage` unchanged.
+
+## [2.0.0-alpha.38] - 2026-12-07
+
+### Performance
+- **In-play conquest freeze removed — globe rebuild now streams across frames** ([globe_vector_map.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/globe_vector_map.gd), profiling pass 2026-12-07):
+  - Root cause measured with a new breakdown probe ([diag_geo_assembly.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_geo_assembly.gd)): after the alpha.34 chunk cache, the remaining ~102–117 ms cached rebuild was **assembly**, not geometry — index rebasing in GDScript (~60 ms for 497k land + 554k border indices), border/land mesh upload (~31 ms), array appends (~11 ms). It ran synchronously on every split/merge, **including AI-vs-AI conquests** — the "random FPS drop" symptom.
+  - `_build_all_country_geometry()` is now a synchronous wrapper over a resumable state machine (`_start_build` → `_build_country` per country → `_build_step` → `_finish_build`), driven by `rebuild_if_needed()` with a **10 ms per-frame budget** (`BUILD_BUDGET_US`). Changes arriving mid-stream (another conquest) restart the build. The **first boot build still drains synchronously** so the globe doesn't pop in behind the menu. The ~31 ms final mesh-upload step is the floor for the last frame.
+  - **Measured (live windowed probe, real GPU, 60 FPS stages):** worst conquest frame **141.1 ms → 50.0 ms** (one frame > 33 ms, none > 100 ms; p95 18.1 ms), the first-conquest zoom-stage spike **144.1 ms → 39.6 ms**, and **no frame > 100 ms anywhere** (was 2). Stream runs ~7–9 frames per rebuild; stage averages stay 16.9–17.2 ms.
+  - **Verified:** `diag_globe_cache_verify` PASS (incremental == full, 12.3× speedup), `diag_mesh_coverage` unchanged (200/201 at 0.000 %; ATA 98.967 % is the pre-existing polar artifact), smoke exit 0, `test_game_core` PASS, `diag_diplomacy` 106/106 PASS. `render_profile` U15 now drives the stream to completion and reports `streamed_steps` / `worst_step_us`.
+- **Known remaining hitch (documented, not changed):** 2D Plan entry/rebuild still costs ~0.36 s in `build_vector_geometry` on first entry and after a conquest while the 2D Plan is open (harness U18/U19 ~363/361 ms). It could take the same per-country cache treatment as the globe.
+
 ## [2.0.0-alpha.37] - 2026-12-07
 
 ### Fixed
