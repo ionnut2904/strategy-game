@@ -37,6 +37,7 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
 | D13 | **Every country acts, with sparse reasoning** | Each country is its own actor; consideration set = neighbors + interest partners (edges from endowment scarcity, trade, threats). Reasoning is linear in interaction density, never O(n²). Kenya ignores Bulgaria unless an edge exists. |
 | D14 | **Day/night clock = flavor + stagger, not a perf lever** | Local time derived from longitude (free — we have real coordinates). Night = slower economy, armies stay ready. Hooks: visible local time + economic pulse. Performance budget stays activity-based LOD. |
 | D15 | **V11 merge criteria adopted (2026-12-07)** | Keep a region if: largest in country (K1) OR holds a capital point (K2) OR true area ≥ 5 deg² (K3) OR borders ≥ 4 same-country regions (K5) OR sole land contact with a neighbour (K6) → **854 regions** today (−9% vs 938), zero collapses. Dataset regeneration waits for the D7/D8 hook re-run (`region_populations.json` / `region_features.json`); expect ~750–900. Analysis: `docs/b1-region-merge-analysis.md`. **Implemented alpha.41:** the hook re-run refined H1 to **H1c** (region population ≥250k AND a real urban centre ≥250k, Natural Earth); literal area-share H1 nearly cancelled V11 (938→928), while H1c lands at **893 regions** with zero collapses and SYR 3→3. `assets/world_regions_subnational.json` regenerated; `region_id_map.json` handles old saves. |
+| D16 | **Region source upgrade: Natural Earth admin-1 (2026-12-07)** | The subnational dataset switches from the consolidated third-party SVG (`world_subdivisions.svg`, undocumented license) to **Natural Earth admin-1** (~2,700 real, *named* administrative boundaries, public domain). Min-size policy (what stays independent vs merges into a neighbor): **population/urban-centre based** — a region stays if it has a real urban centre or population above threshold, else it merges; empty slivers absorb. D6/D15 merge criteria still apply on top of the new source. Motivation: alpha.41 proved the merge machinery works, but the source was never accurate — "how small is too small" was a rendering convenience, not a decision. Done as a **B1 amendment before B2** (units anchor to regions). |
 
 ---
 
@@ -138,6 +139,20 @@ a strict file boundary (pipeline script + raw snapshots + crosswalk + coverage r
 leg becomes the bottleneck.
 
 **Exit:** economy simulates unequal factions correctly in headless runs; region report reviewed.
+
+**B1 amendment — region source upgrade (D16), required before B2:**
+- Replace the subnational source: parse **Natural Earth admin-1** (public domain, ~2,700 named
+  regions) into the project's lon/lat polygon format; regenerate adjacency from the new geometry.
+- Apply the **population/urban-centre min-size policy**: a region stays independent if it holds a
+  real urban centre or exceeds a population threshold (generalize the H1c hook; tune the
+  threshold against the new region sizes); empty slivers merge into touching neighbours. D6/D15
+  merge criteria still apply on top.
+- Region population for the new set: area-share of country totals (documented upgrade path in
+  `docs/b1-data-sourcing.md` §4B) until WorldPop zonal stats are worth the GIS work.
+- Remap saves via the existing `region_id_map.json` machinery; re-run `analyze_region_merge.gd`
+  and the economy/diplomacy/buildings/split probes; keep the 120 ms streaming invariant.
+- **Exit:** ~2,700-source dataset settled at a reviewed count with named regions, zero save
+  breakage, all probes green. Then B2 starts.
 
 ### Milestone B2 — Units on the map (2.2.x)
 
