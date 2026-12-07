@@ -164,6 +164,61 @@ func server_request_action(sources: Array, target_code: String):
 	broadcast_operation_started(op["sources"], target_code, op)
 	broadcast_game_state()
 
+# --- Diplomacy RPCs (Milestone A1) ---
+# Server-authoritative: clients request actions, the server validates them for
+# the requesting peer's faction and syncs the result back.
+
+@rpc("any_peer", "call_local", "reliable")
+func server_request_diplomacy_action(kind: String, faction: String, amount: float, payload: Dictionary = {}):
+	if not is_server:
+		return
+	var peer_id = multiplayer.get_remote_sender_id()
+	if peer_id == 0:
+		peer_id = multiplayer.get_unique_id()
+	if not players.has(peer_id):
+		return
+		
+	var actor_faction = players[peer_id]["faction"]
+	var err := ""
+	match kind:
+		"declare_war":
+			err = GameRules.declare_war(faction, actor_faction)
+		"send_money":
+			err = GameRules.send_money(faction, amount, actor_faction)
+		"propose_nap":
+			err = GameRules.propose_nap(faction, actor_faction)
+		"propose_alliance":
+			err = GameRules.propose_alliance(faction, actor_faction)
+		"propose_trade":
+			err = GameRules.propose_trade(faction, actor_faction)
+		"impose_sanctions":
+			err = GameRules.impose_sanctions(faction, actor_faction)
+		"lift_sanctions":
+			err = GameRules.lift_sanctions(faction, actor_faction)
+		"respond_proposal":
+			err = GameRules.respond_to_proposal(int(payload.get("id", 0)), bool(payload.get("accept", false)), actor_faction)
+	if err != "":
+		# Tell the requesting peer why the action failed.
+		rpc_id(peer_id, "client_diplomacy_error", err)
+	broadcast_game_state()
+
+@rpc("authority", "call_local", "reliable")
+func client_diplomacy_error(message: String):
+	var main = get_node_or_null("/root/Main")
+	if main and main.hud:
+		main.hud.set_status_text(message)
+
+# Single chokepoint for proposal delivery: local UI first (server's own HUD),
+# then peers whose faction the proposal is addressed to.
+func broadcast_diplomacy_proposal(proposal: Dictionary):
+	GameRules.diplomacy_proposal_received.emit(proposal)
+	if is_multiplayer_active and is_server:
+		rpc("client_receive_diplomacy_proposal", proposal)
+
+@rpc("authority", "call_local", "reliable")
+func client_receive_diplomacy_proposal(proposal: Dictionary):
+	GameRules.diplomacy_proposal_received.emit(proposal)
+
 # --- RPC Server Broadcasts ---
 
 @rpc("authority", "call_local", "reliable")
@@ -231,6 +286,28 @@ func client_receive_sync(data: Dictionary):
 	GameRules.entrenched_countries = data["entrenched"]
 	GameRules.active_operations = data["operations"]
 	GameState.current_phase = data["current_phase"]
+	# Apply synchronized diplomacy state (Milestone A1) before incomes are
+	# recomputed so trade-deal/sanction modifiers take effect immediately.
+	if data.has("diplomacy"):
+		var diplo: Dictionary = data["diplomacy"]
+		if diplo.has("opinions"):
+			GameState.diplomacy_opinions = diplo["opinions"]
+		if diplo.has("statuses"):
+			GameState.diplomacy_statuses = diplo["statuses"]
+		if diplo.has("aggression"):
+			GameState.diplomacy_aggression = diplo["aggression"]
+		if diplo.has("trade_deals"):
+			GameState.diplomacy_trade_deals = diplo["trade_deals"]
+		if diplo.has("sanctions"):
+			GameState.diplomacy_sanctions = diplo["sanctions"]
+		if diplo.has("pending_proposals"):
+			GameState.diplomacy_pending_proposals = diplo["pending_proposals"]
+		if diplo.has("event_log"):
+			GameState.diplomacy_event_log = diplo["event_log"]
+		if diplo.has("coalitions"):
+			GameState.diplomacy_coalitions = diplo["coalitions"]
+		if diplo.has("locked_pairs"):
+			GameState.diplomacy_locked_pairs = diplo["locked_pairs"]
 	GameState.update_faction_incomes()
 	GameRules.invalidate_vision_cache()
 
@@ -379,7 +456,18 @@ func broadcast_game_state():
 		"entrenched": GameRules.entrenched_countries,
 		"operations": GameRules.active_operations,
 		"current_phase": GameState.current_phase,
-		"faction_names": faction_names
+		"faction_names": faction_names,
+		"diplomacy": {
+			"opinions": GameState.diplomacy_opinions,
+			"statuses": GameState.diplomacy_statuses,
+			"aggression": GameState.diplomacy_aggression,
+			"trade_deals": GameState.diplomacy_trade_deals,
+			"sanctions": GameState.diplomacy_sanctions,
+			"pending_proposals": GameState.diplomacy_pending_proposals,
+			"event_log": GameState.diplomacy_event_log,
+			"coalitions": GameState.diplomacy_coalitions,
+			"locked_pairs": GameState.diplomacy_locked_pairs
+		}
 	}
 	
 	rpc("client_receive_sync", sync_data)

@@ -25,6 +25,13 @@ var minimap_visible := false
 var minimap_tween: Tween = null
 var minimap_toggle_btn: Button = null
 
+# Diplomacy UI (Milestone A1)
+var diplomacy_toggle_btn: Button = null
+var _diplomacy_status_icons: Dictionary = {} # faction -> Label (top-bar relation icons)
+var proposal_popup: Control = null
+var _proposal_body_lbl: Label = null
+var _active_proposal: Dictionary = {}
+
 # Sidebars & Panels
 var left_sidebar: VBoxContainer
 var leaderboard_panel: PanelContainer
@@ -79,6 +86,7 @@ const MINIMAP_BOTTOM_CLEARANCE := 112.0
 const BUILDINGS_BOTTOM_CLEARANCE := 156.0
 
 signal speed_changed(new_speed: float)
+signal diplomacy_opened # Milestone A1 — main.gd toggles the Diplomacy panel
 
 func _ready() -> void:
 	_setup_speed_control_ui()
@@ -89,6 +97,7 @@ func _ready() -> void:
 	_setup_minimap_ui()
 	_setup_top_right_controls()
 	_setup_buildings_panel_ui()
+	_setup_proposal_popup()
 
 	# FPS counter uses the palette success color (no hardcoded green in the scene)
 	if fps_label:
@@ -256,8 +265,158 @@ func _setup_top_right_controls() -> void:
 	minimap_toggle_btn.pressed.connect(toggle_minimap)
 	top_right_controls.add_child(minimap_toggle_btn)
 
+	# Diplomacy toggle + per-faction relation icons (Milestone A1)
+	diplomacy_toggle_btn = Button.new()
+	diplomacy_toggle_btn.name = "DiplomacyToggleBtn"
+	diplomacy_toggle_btn.theme_type_variation = &"IconButton"
+	diplomacy_toggle_btn.text = "🕊️"
+	diplomacy_toggle_btn.custom_minimum_size = Vector2(34, 30)
+	diplomacy_toggle_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	diplomacy_toggle_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	diplomacy_toggle_btn.add_theme_font_size_override("font_size", 15)
+	diplomacy_toggle_btn.tooltip_text = "Diplomacy Panel"
+	diplomacy_toggle_btn.pressed.connect(func(): diplomacy_opened.emit())
+	top_right_controls.add_child(diplomacy_toggle_btn)
+
+	var status_box := HBoxContainer.new()
+	status_box.name = "DiplomacyStatusBox"
+	status_box.add_theme_constant_override("separation", 4)
+	status_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for f in GameState.DIPLOMACY_FACTIONS:
+		if f == MultiplayerManager.local_faction:
+			continue
+		var icon_lbl := Label.new()
+		icon_lbl.name = "DiploIcon_" + f
+		icon_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SUBHEADING)
+		icon_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		status_box.add_child(icon_lbl)
+		_diplomacy_status_icons[f] = icon_lbl
+	top_right_controls.add_child(status_box)
+	GameRules.diplomacy_status_changed.connect(func(_a, _b, _c): update_diplomacy_status_icons())
+	update_diplomacy_status_icons()
+
 	top_right_controls.visible = false
 	_update_top_speed_button_styles()
+
+func update_diplomacy_status_icons() -> void:
+	# Top-bar relation icons from the local faction's perspective:
+	# ⚔ at war, 🤝 allied, 📜 NAP, 😠 hostile, nothing when neutral.
+	if _diplomacy_status_icons.is_empty():
+		return
+	var local: String = MultiplayerManager.local_faction
+	for f in _diplomacy_status_icons:
+		var lbl: Label = _diplomacy_status_icons[f]
+		var st: String = GameState.get_display_status(local, f)
+		var icon := ""
+		match st:
+			"war":
+				icon = "⚔"
+			"allied":
+				icon = "🤝"
+			"nap":
+				icon = "📜"
+			"hostile":
+				icon = "😠"
+		lbl.text = icon
+		lbl.visible = icon != ""
+		lbl.tooltip_text = GameState.FACTIONS[f]["name"] + " — " + st.capitalize() + " (opinion " + str(int(GameState.get_diplomacy_opinion(local, f))) + ")"
+
+# ─── Diplomacy proposal popup (Milestone A1) ─────────────────────────────────
+# Fullscreen scrim + centered modal, shown when an AI faction proposes a pact
+# to a human faction. Accept/Decline route through GameRules (or the server
+# RPC in multiplayer). Only one popup at a time — the newest proposal wins.
+
+func _setup_proposal_popup() -> void:
+	proposal_popup = Control.new()
+	proposal_popup.name = "DiplomacyProposalPopup"
+	proposal_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
+	proposal_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	proposal_popup.z_index = 60
+	proposal_popup.visible = false
+	add_child(proposal_popup)
+
+	var scrim := ColorRect.new()
+	scrim.color = UITheme.COLOR_BG_BACKDROP
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	proposal_popup.add_child(scrim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	proposal_popup.add_child(center)
+
+	var modal := PanelContainer.new()
+	modal.theme_type_variation = &"ModalPanel"
+	modal.custom_minimum_size = Vector2(360, 0)
+	center.add_child(modal)
+
+	var mvbox := VBoxContainer.new()
+	mvbox.add_theme_constant_override("separation", 12)
+	modal.add_child(mvbox)
+
+	var title := Label.new()
+	title.text = "Diplomatic Proposal"
+	title.theme_type_variation = &"HeadingLabel"
+	mvbox.add_child(title)
+
+	_proposal_body_lbl = Label.new()
+	_proposal_body_lbl.theme_type_variation = &"MutedLabel"
+	_proposal_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_proposal_body_lbl.custom_minimum_size = Vector2(320, 0)
+	mvbox.add_child(_proposal_body_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mvbox.add_child(btn_row)
+
+	var accept_btn := Button.new()
+	accept_btn.text = "Accept"
+	accept_btn.theme_type_variation = &"AccentButton"
+	accept_btn.pressed.connect(_on_proposal_accept)
+	btn_row.add_child(accept_btn)
+
+	var decline_btn := Button.new()
+	decline_btn.text = "Decline"
+	decline_btn.theme_type_variation = &"DangerButton"
+	decline_btn.pressed.connect(_on_proposal_decline)
+	btn_row.add_child(decline_btn)
+
+	GameRules.diplomacy_proposal_received.connect(_on_diplomacy_proposal_received)
+
+func _on_diplomacy_proposal_received(proposal: Dictionary) -> void:
+	if proposal.get("to", "") != MultiplayerManager.local_faction:
+		return
+	_active_proposal = proposal
+	var from_name: String = GameState.FACTIONS[proposal["from"]]["name"]
+	var body := ""
+	match proposal["type"]:
+		"nap":
+			body = from_name + " proposes a Non-Aggression Pact with you. They will not attack you while it holds."
+		"alliance":
+			body = from_name + " proposes a full Alliance. Attacking either member declares war on both."
+		"trade":
+			body = from_name + " proposes a Trade Deal. Both sides gain +money income until war or sanctions."
+	_proposal_body_lbl.text = body
+	SoundManager.play_synth_beep(440.0, 0.08, 0.0, "sine")
+	proposal_popup.show()
+
+func _on_proposal_accept() -> void:
+	_respond_to_active_proposal(true)
+
+func _on_proposal_decline() -> void:
+	_respond_to_active_proposal(false)
+
+func _respond_to_active_proposal(accept: bool) -> void:
+	var proposal_id := int(_active_proposal.get("id", 0))
+	proposal_popup.hide()
+	_active_proposal = {}
+	if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
+		MultiplayerManager.rpc_id(1, "server_request_diplomacy_action", "respond_proposal", "", 0.0, {"id": proposal_id, "accept": accept})
+		return
+	var err := GameRules.respond_to_proposal(proposal_id, accept)
+	if err != "":
+		set_status_text(err)
 
 func _set_game_speed(speed_val: float) -> void:
 	game_speed = speed_val

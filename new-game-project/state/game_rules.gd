@@ -36,6 +36,50 @@ const DIFFICULTY_CONFIG = {
 	}
 }
 
+# ─── Diplomacy v1 tuning (Milestone A1) ─────────────────────────────────────
+# All diplomacy numbers live here (AGENTS.md §6 — no magic numbers at call
+# sites). Structural values (the -100..+100 opinion range, the faction list,
+# the event-log cap) live in GameState; this dict is pure tuning.
+const DIPLOMACY_CONFIG = {
+	"opinion_drift_rate": 0.4,               # opinion/s every pair drifts toward 0
+	"hostile_threshold": -50.0,              # derived "Hostile" display status below this
+	"war_declaration_opinion": -60.0,        # AI declares war at/below this opinion
+	"war_declaration_opinion_hit": -10.0,    # victim's opinion shift on a plain declaration
+	"unprovoked_attack_opinion_hit": -20.0,  # victim -> attacker on a surprise attack
+	"third_party_attack_opinion_hit": -5.0,  # every bystander -> attacker
+	"ally_attack_opinion_hit": -40.0,        # attacking a NAP/allied partner (base)
+	"nap_break_extra_hit": -15.0,            # extra on top for a broken NAP
+	"allied_break_extra_hit": -20.0,         # extra on top for a broken alliance
+	"pact_break_opinion_hit": -40.0,         # base hit when war is declared on a partner
+	"aggression_per_unprovoked_attack": 15.0,
+	"aggression_per_nap_break": 25.0,
+	"aggression_per_allied_break": 40.0,
+	"aggression_decay_rate": 1.0,            # meter/s back toward 0
+	"coalition_aggression_threshold": 50.0,
+	"coalition_opinion_bound": -20.0,        # factions below this opinion join a coalition
+	"threat_scale": 400.0,                   # troop gap per threat point
+	"threat_pressure_rate": 0.1,             # opinion/s per threat point
+	"threat_cap": 10.0,
+	"shared_enemy_drift_rate": 0.15,         # opinion/s toward a common foe
+	"shared_enemy_cap": 20.0,
+	"donation_opinion_per_money": 0.05,      # +1 opinion per $20 sent
+	"donation_opinion_cap": 15.0,
+	"trade_income_bonus": 0.10,              # gross money income per active deal
+	"trade_sign_opinion": 15.0,
+	"nap_sign_opinion": 10.0,
+	"alliance_sign_opinion": 20.0,
+	"sanctions_income_penalty": 0.25,        # gross money income cut while sanctioned
+	"sanctions_opinion_hit": -20.0,
+	"ai_accept_nap_opinion": 20.0,
+	"ai_accept_alliance_opinion": 40.0,
+	"ai_accept_trade_opinion": 10.0,
+	"ai_proposal_interval": 8.0,             # seconds between AI proposal waves
+	"ai_proposal_chance": 0.15,              # per eligible AI pair per wave
+	"ai_player_proposal_chance": 0.10,       # per eligible AI-vs-human pair per wave
+	"ai_war_declaration_cooldown": 30.0,     # seconds between AI declarations
+	"player_proposal_cooldown": 10.0         # spam guard per player->AI pair
+}
+
 func get_difficulty_setting(key: String, default_value):
 	var diff = "normal"
 	if GameState and "difficulty" in GameState:
@@ -74,11 +118,17 @@ signal cooldown_expired(country_code)
 signal cooldown_started(country_code, duration)
 signal defense_multiplier_changed(country_code, new_multiplier)
 
+# Diplomacy signals (Milestone A1)
+signal diplomacy_status_changed(faction_a: String, faction_b: String, new_status: String)
+signal diplomacy_proposal_received(proposal: Dictionary)
+signal diplomacy_event(kind: String, text: String)
+
 # The Rules Pipeline instance
 var pipeline: RulesPipeline
 
 const EconomyRuleScript = preload("res://state/rules/economy_rule.gd")
 const AIDecisionRuleScript = preload("res://state/rules/ai_decision_rule.gd")
+const DiplomacyRuleScript = preload("res://state/rules/diplomacy_rule.gd")
 
 var growth_timer: float:
 	get:
@@ -164,6 +214,9 @@ func clear_rules_state():
 		var ai = pipeline.get_rule(AIDecisionRuleScript)
 		if ai:
 			ai.ai_decision_timer = 0.0
+		var diplo = pipeline.get_rule(DiplomacyRuleScript)
+		if diplo:
+			diplo.reset_runtime_state()
 
 func are_neighbors(code1: String, code2: String) -> bool:
 	return code2 in get_neighbors(code1)
@@ -351,6 +404,12 @@ func validate_attack(source_code: String, target_code: String) -> String:
 	if not are_neighbors(source_code, target_code):
 		return "Regions are not neighbors."
 		
+	# Hybrid war rules (Milestone A1): faction-vs-faction attacks require a
+	# declared war. Neutral countries remain free targets.
+	if target["owner"] != source["owner"] and target["owner"] != "neutral":
+		if not is_at_war(source["owner"], target["owner"]):
+			return "Not at war with " + GameState.FACTIONS[target["owner"]]["name"] + " — declare war first."
+		
 	if source["army_strength"] <= 1:
 		return "Not enough troops to attack."
 		
@@ -407,6 +466,11 @@ func validate_multi_attack(source_codes: Array, target_code: String) -> String:
 			if path.is_empty():
 				return "No connected friendly path found from " + GameState.countries[src_code]["name"] + " to target."
 	else:
+		# Hybrid war rules (Milestone A1): faction-vs-faction attacks require a
+		# declared war. Neutral countries remain free targets.
+		var target_owner: String = target["owner"]
+		if target_owner != "neutral" and not is_at_war(attacker_faction, target_owner):
+			return "Not at war with " + GameState.FACTIONS[target_owner]["name"] + " — declare war first."
 		var direct_sources = []
 		var indirect_sources = []
 		for src_code in source_codes:
@@ -441,6 +505,11 @@ func start_multi_operation(source_codes: Array, target_code: String) -> Dictiona
 	var target = GameState.countries[target_code]
 	var first_source_owner = GameState.countries[source_codes[0]]["owner"]
 	var is_reinforcement = (target["owner"] == first_source_owner)
+	
+	# Milestone A1: diplomacy reacts to every launched attack (defense pacts,
+	# coalition scoring, aggression). Reinforcements carry no diplomatic weight.
+	if not is_reinforcement:
+		notify_attack_launched(first_source_owner, target["owner"], target_code)
 	
 	if is_reinforcement:
 		var total_force = 0
@@ -693,6 +762,223 @@ func resolve_operation(op: Dictionary) -> Dictionary:
 		context.active_dependencies = op_rule.get_dependencies()
 		return op_rule.resolve_operation(op, context)
 	return {}
+
+# ─── Diplomacy v1 action APIs (Milestone A1) ─────────────────────────────────
+# Each API returns "" on success (the outcome is announced via the GameState
+# event log / diplomacy_event signal) or a human-readable rejection message.
+# `actor` defaults to the local faction; multiplayer passes the requesting
+# peer's faction instead (server-side authority). Event log texts use faction
+# names (not "you") so they stay correct for every synced client.
+
+func get_diplomacy_rule():
+	if pipeline:
+		return pipeline.get_rule(DiplomacyRuleScript)
+	return null
+
+func is_at_war(faction_a: String, faction_b: String) -> bool:
+	return GameState.get_diplomacy_status(faction_a, faction_b) == "war"
+
+func get_military_leader() -> String:
+	# Faction with the largest total army — the diplomacy AI refuses to ally it
+	# (self-preservation, ROADMAP A1).
+	var best_faction := ""
+	var best_troops := -1
+	for f in GameState.DIPLOMACY_FACTIONS:
+		var troops := int(GameState.faction_troop_counts.get(f, 0))
+		if troops > best_troops:
+			best_troops = troops
+			best_faction = f
+	return best_faction
+
+func pact_label(pact_type: String) -> String:
+	match pact_type:
+		"nap":
+			return "Non-Aggression Pact"
+		"alliance":
+			return "Alliance"
+		"trade":
+			return "Trade Deal"
+	return pact_type
+
+func has_trade_deal_between(faction_a: String, faction_b: String) -> bool:
+	for deal in GameState.diplomacy_trade_deals:
+		if (deal["from"] == faction_a and deal["to"] == faction_b) or (deal["from"] == faction_b and deal["to"] == faction_a):
+			return true
+	return false
+
+func cancel_pending_proposals_between(faction_a: String, faction_b: String) -> void:
+	var keep := []
+	for p in GameState.diplomacy_pending_proposals:
+		if (p["from"] == faction_a and p["to"] == faction_b) or (p["from"] == faction_b and p["to"] == faction_a):
+			continue
+		keep.append(p)
+	GameState.diplomacy_pending_proposals = keep
+
+func notify_attack_launched(attacker_faction: String, victim_faction: String, target_code: String) -> void:
+	var rule = get_diplomacy_rule()
+	if rule:
+		rule.notify_attack_launched(attacker_faction, victim_faction, target_code)
+
+func send_money(target_faction: String, amount: float, actor: String = "") -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	if GameState.current_phase != "playing":
+		return "Game is not in progress."
+	if not GameState.FACTIONS.has(target_faction) or target_faction == "neutral":
+		return "Invalid faction."
+	if target_faction == actor_faction:
+		return "You cannot send money to yourself."
+	if amount <= 0.0:
+		return "Invalid amount."
+	if GameState.faction_is_eliminated(actor_faction) or GameState.faction_is_eliminated(target_faction):
+		return "That faction no longer exists."
+	var stockpile: Dictionary = GameState.faction_stockpiles[actor_faction]
+	if stockpile["money"] < amount:
+		return "Not enough money."
+	var context := RuleDataContext.new(
+		GameState.countries, GameState.faction_stockpiles, GameState.faction_incomes,
+		cooldowns, entrenched_countries, active_operations)
+	context.active_dependencies = ["stockpiles"]
+	context.modify_stockpile(actor_faction, "money", -amount)
+	context.modify_stockpile(target_faction, "money", amount)
+	var cfg: Dictionary = DIPLOMACY_CONFIG
+	var opinion_gain: float = clampf(amount * cfg["donation_opinion_per_money"], 0.0, cfg["donation_opinion_cap"])
+	GameState.adjust_diplomacy_opinion(target_faction, actor_faction, opinion_gain)
+	GameState.log_diplomacy_event("donation", GameState.FACTIONS[actor_faction]["name"] + " sent $" + str(int(amount)) + " to " + GameState.FACTIONS[target_faction]["name"] + " (opinion +" + str(int(opinion_gain)) + ").")
+	return ""
+
+func propose_nap(target_faction: String, actor: String = "") -> String:
+	return _propose_pact(target_faction, "nap", actor)
+
+func propose_alliance(target_faction: String, actor: String = "") -> String:
+	return _propose_pact(target_faction, "alliance", actor)
+
+func propose_trade(target_faction: String, actor: String = "") -> String:
+	return _propose_pact(target_faction, "trade", actor)
+
+func _propose_pact(target_faction: String, pact_type: String, actor: String) -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	if GameState.current_phase != "playing" and GameState.current_phase != "waiting_for_first_move":
+		return "Game is not in progress."
+	if not GameState.FACTIONS.has(target_faction) or target_faction == "neutral":
+		return "Invalid faction."
+	if target_faction == actor_faction:
+		return "You cannot propose this to yourself."
+	if GameState.faction_is_eliminated(actor_faction) or GameState.faction_is_eliminated(target_faction):
+		return "That faction no longer exists."
+	var current_status: String = GameState.get_diplomacy_status(actor_faction, target_faction)
+	if current_status == "war":
+		return "You are at war with " + GameState.FACTIONS[target_faction]["name"] + "."
+	if current_status == "nap" or current_status == "allied":
+		return "You already have a pact with " + GameState.FACTIONS[target_faction]["name"] + "."
+	if pact_type == "trade" and has_trade_deal_between(actor_faction, target_faction):
+		return "You already have a trade deal with " + GameState.FACTIONS[target_faction]["name"] + "."
+	var rule = get_diplomacy_rule()
+	if rule == null:
+		return "Diplomacy engine unavailable."
+	# Spam guard: a declined proposal needs time before the same pair retries.
+	var pair_key: String = actor_faction + "|" + target_faction
+	if rule.proposal_cooldowns.has(pair_key):
+		return "They need time to think — try again shortly."
+	if not rule.evaluate_ai_acceptance(target_faction, actor_faction, pact_type):
+		rule.proposal_cooldowns[pair_key] = DIPLOMACY_CONFIG["player_proposal_cooldown"]
+		GameState.log_diplomacy_event("proposal_declined", GameState.FACTIONS[target_faction]["name"] + " declined " + GameState.FACTIONS[actor_faction]["name"] + "'s " + pact_label(pact_type) + ".")
+		return ""
+	rule.proposal_cooldowns[pair_key] = DIPLOMACY_CONFIG["player_proposal_cooldown"]
+	rule.apply_signed_pact(actor_faction, target_faction, pact_type)
+	return ""
+
+func declare_war(target_faction: String, actor: String = "") -> String:
+	return declare_war_between(actor if actor != "" else MultiplayerManager.local_faction, target_faction)
+
+func declare_war_between(declarer: String, target_faction: String) -> String:
+	if GameState.current_phase != "playing" and GameState.current_phase != "waiting_for_first_move":
+		return "Game is not in progress."
+	if not GameState.FACTIONS.has(target_faction) or target_faction == "neutral":
+		return "Invalid faction."
+	if declarer == target_faction:
+		return "Invalid faction."
+	if GameState.faction_is_eliminated(declarer) or GameState.faction_is_eliminated(target_faction):
+		return "That faction no longer exists."
+	if is_at_war(declarer, target_faction):
+		return "You are already at war with " + GameState.FACTIONS[target_faction]["name"] + "."
+	var cfg: Dictionary = DIPLOMACY_CONFIG
+	var declarer_name: String = GameState.FACTIONS[declarer]["name"]
+	var target_name: String = GameState.FACTIONS[target_faction]["name"]
+	var prior_status: String = GameState.get_diplomacy_status(declarer, target_faction)
+	if prior_status == "nap" or prior_status == "allied":
+		# Formal pact break: large opinion hit + aggression spike (ROADMAP A1).
+		var hit: float = cfg["pact_break_opinion_hit"]
+		hit += cfg["nap_break_extra_hit"] if prior_status == "nap" else cfg["allied_break_extra_hit"]
+		GameState.adjust_diplomacy_opinion(target_faction, declarer, hit)
+		var aggression_add: float = cfg["aggression_per_nap_break"] if prior_status == "nap" else cfg["aggression_per_allied_break"]
+		GameState.diplomacy_aggression[declarer] = float(GameState.diplomacy_aggression.get(declarer, 0.0)) + aggression_add
+		GameState.log_diplomacy_event("pact_broken", declarer_name + " broke its " + pact_label(prior_status) + " and declared war on " + target_name + "!")
+	else:
+		GameState.adjust_diplomacy_opinion(target_faction, declarer, cfg["war_declaration_opinion_hit"])
+		GameState.log_diplomacy_event("war_declared", declarer_name + " declared war on " + target_name + "!")
+	# War kills any trade deal between the pair — deals are permanent
+	# relationship markers, not timers (ROADMAP A1).
+	GameState.cancel_trade_deals_between(declarer, target_faction)
+	GameState.set_diplomacy_status(declarer, target_faction, "war")
+	GameState.set_diplomacy_status(target_faction, declarer, "war")
+	cancel_pending_proposals_between(declarer, target_faction)
+	return ""
+
+func impose_sanctions(target_faction: String, actor: String = "") -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	if GameState.current_phase != "playing":
+		return "Game is not in progress."
+	if not GameState.FACTIONS.has(target_faction) or target_faction == "neutral":
+		return "Invalid faction."
+	if target_faction == actor_faction:
+		return "You cannot sanction yourself."
+	if GameState.faction_is_eliminated(target_faction):
+		return "That faction no longer exists."
+	var pair_key: String = actor_faction + "|" + target_faction
+	if GameState.diplomacy_sanctions.has(pair_key):
+		return "Sanctions are already in place."
+	GameState.diplomacy_sanctions[pair_key] = true
+	GameState.adjust_diplomacy_opinion(target_faction, actor_faction, DIPLOMACY_CONFIG["sanctions_opinion_hit"])
+	# Sanctions are relationship breakdown: any trade deal between the pair dies.
+	GameState.cancel_trade_deals_between(actor_faction, target_faction)
+	GameState.update_faction_incomes()
+	GameState.log_diplomacy_event("sanctions", GameState.FACTIONS[actor_faction]["name"] + " imposed sanctions on " + GameState.FACTIONS[target_faction]["name"] + " (income -" + str(int(DIPLOMACY_CONFIG["sanctions_income_penalty"] * 100.0)) + "%).")
+	return ""
+
+func lift_sanctions(target_faction: String, actor: String = "") -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	var pair_key: String = actor_faction + "|" + target_faction
+	if not GameState.diplomacy_sanctions.has(pair_key):
+		return "No sanctions are in place."
+	GameState.diplomacy_sanctions.erase(pair_key)
+	GameState.update_faction_incomes()
+	GameState.log_diplomacy_event("sanctions_lifted", GameState.FACTIONS[actor_faction]["name"] + " lifted sanctions on " + GameState.FACTIONS[target_faction]["name"] + ".")
+	return ""
+
+func respond_to_proposal(proposal_id: int, accept: bool, actor: String = "") -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	if GameState.current_phase != "playing" and GameState.current_phase != "waiting_for_first_move":
+		return "Game is not in progress."
+	var proposal: Dictionary = {}
+	var found := false
+	for p in GameState.diplomacy_pending_proposals:
+		if int(p["id"]) == proposal_id:
+			proposal = p
+			found = true
+			break
+	if not found:
+		return "That proposal is no longer available."
+	if proposal["to"] != actor_faction:
+		return "That proposal is not addressed to you."
+	GameState.diplomacy_pending_proposals.erase(proposal)
+	if not accept:
+		GameState.log_diplomacy_event("proposal_declined", GameState.FACTIONS[actor_faction]["name"] + " declined " + GameState.FACTIONS[proposal["from"]]["name"] + "'s proposal.")
+		return ""
+	var rule = get_diplomacy_rule()
+	if rule == null:
+		return "Diplomacy engine unavailable."
+	rule.apply_signed_pact(proposal["from"], proposal["to"], proposal["type"])
+	return ""
 
 # Performs the periodic game tick (delegated to pipeline)
 func process_game_tick(delta: float) -> Dictionary:

@@ -24,6 +24,31 @@ func is_interior_province(code: String, faction_owner: String, context: RuleData
 			return false
 	return true
 
+# Milestone A1 — opinion-driven attack targeting: prefer foes the faction
+# dislikes, favour coalition targets against an aggressor, and coordinate with
+# pact partners that are already at war with the target's owner.
+func _diplomacy_score_bonus(attacker_faction: String, target_owner: String) -> float:
+	if target_owner == "neutral":
+		return 0.0
+	var bonus: float = 0.0
+	# Disliking the target adds up to +10; liking it subtracts up to -10.
+	var opinion: float = GameState.get_diplomacy_opinion(attacker_faction, target_owner)
+	bonus += -opinion * 0.2
+	# Coalition members get a priority bonus against their aggressor.
+	if GameState.diplomacy_coalitions.has(target_owner):
+		if GameState.diplomacy_coalitions[target_owner].has(attacker_faction):
+			bonus += 15.0
+	# Alliance/NAP coordination: a partner already at war with the target's owner.
+	for partner in GameState.DIPLOMACY_FACTIONS:
+		if partner == attacker_faction:
+			continue
+		var partner_status: String = GameState.get_diplomacy_status(attacker_faction, partner)
+		if partner_status == "nap" or partner_status == "allied":
+			if GameRules.is_at_war(partner, target_owner):
+				bonus += 8.0
+				break
+	return bonus
+
 func _compute_faction_graph_dist_map(faction_owner: String, context: RuleDataContext) -> Dictionary:
 	var countries = context.get_countries()
 	var dist_map = {}
@@ -349,6 +374,11 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 				var target = countries[target_code]
 				if target["owner"] == attacker_faction or GameRules.is_on_cooldown(target_code):
 					continue
+				# Hybrid war rules (Milestone A1): the AI only attacks factions it
+				# is actually at war with; neutral countries stay free targets.
+				var target_owner: String = target["owner"]
+				if target_owner != "neutral" and not GameRules.is_at_war(attacker_faction, target_owner):
+					continue
 					
 				var eval_key = target_code + "_" + attacker_faction
 				if evaluated_targets.has(eval_key):
@@ -380,6 +410,7 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 					if src_country["army_strength"] > eff_strength + local_advantage:
 						var attack_force = int(src_country["army_strength"] * GameRules.AI_ATTACK_FORCE_RATIO)
 						var score = (attack_force - eff_strength) * 0.5
+						score += _diplomacy_score_bonus(attacker_faction, target["owner"])
 						
 						var other_enemy_threat = 0.0
 						var src_neighbors = GameRules.get_neighbors(src_code)
@@ -430,6 +461,7 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 					if combined_force > eff_strength + local_advantage:
 						var score = (combined_force - eff_strength) * 0.5
 						score += 18.0
+						score += _diplomacy_score_bonus(attacker_faction, target["owner"])
 						
 						var same_faction_neighbors = 0
 						var neighbors_tgt = GameRules.get_neighbors(target_code)
@@ -508,6 +540,12 @@ func _run_single_ai_decision(context: RuleDataContext) -> Dictionary:
 		"canceled": false
 	}
 	context.add_operation(op)
+	
+	# Milestone A1: diplomacy reacts to this attack (defense pacts drag allies
+	# in, coalitions score the aggressor). Reinforcements carry no diplomatic
+	# weight.
+	if not is_reinf:
+		GameRules.notify_attack_launched(op_attacker_faction, tgt_country["owner"], target_code)
 	
 	if GameRules:
 		GameRules.defense_multiplier_changed.emit(target_code, GameRules.get_defense_multiplier(target_code))

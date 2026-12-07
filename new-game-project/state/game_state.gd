@@ -65,6 +65,29 @@ var faction_incomes = {
 var faction_province_counts: Dictionary = {}
 var faction_troop_counts: Dictionary = {}
 
+# --- Diplomacy v1 state (Milestone A1) ---
+# Data only: every mutation goes through the GameRules action APIs or the
+# DiplomacyRule in the pipeline (AGENTS.md §6 — no rules executed here).
+# Opinions are ordered faction pairs in -100..+100 and drift toward 0 each tick.
+var diplomacy_opinions = {}           # faction -> { faction -> float }
+var diplomacy_statuses = {}           # faction -> { faction -> "neutral"|"war"|"nap"|"allied" }
+var diplomacy_aggression = {}         # faction -> float meter (0..100)
+var diplomacy_trade_deals = []        # [{ "from": faction, "to": faction }] — permanent until war/sanctions
+var diplomacy_sanctions = {}          # "imposer|sanctioned" -> true (income penalty on the sanctioned side)
+var diplomacy_pending_proposals = []  # [{ "id": int, "type": String, "from": String, "to": String }]
+var diplomacy_event_log = []          # [{ "kind": String, "text": String }] — capped, newest last
+var diplomacy_coalitions = {}         # aggressor faction -> [member factions]
+var diplomacy_locked_pairs = {}       # "a|b" -> true — coalition opinion locks (no upward drift)
+
+# The four factions that participate in diplomacy. Neutral countries are never
+# diplomatic actors in A1 (ROADMAP Milestone A1).
+const DIPLOMACY_FACTIONS: Array[String] = ["player", "ai_red", "ai_green", "ai_yellow"]
+# Structural opinion bounds (ROADMAP: -100..+100); tuning values live in
+# GameRules.DIPLOMACY_CONFIG.
+const DIPLOMACY_OPINION_MIN := -100.0
+const DIPLOMACY_OPINION_MAX := 100.0
+const DIPLOMACY_EVENT_LOG_CAP := 50
+
 # Game phase: "menu", "starting_selection", "playing", "game_over"
 var current_phase = "menu"
 
@@ -120,6 +143,7 @@ func _ready():
 	load_regions()
 	load_subnational_regions()
 	load_capital_cities()
+	reset_diplomacy()
 	load_achievements()
 
 func load_capital_cities():
@@ -379,6 +403,104 @@ func resolve_build_target(country_code: String, sub_code: String = "") -> String
 			best = rc
 	return best
 
+# --- Diplomacy v1 API (data accessors/mutators; policy lives in the rules) ---
+
+func reset_diplomacy() -> void:
+	# Fresh engine: every pair Neutral at 0 opinion, no meters, no ties.
+	diplomacy_opinions.clear()
+	diplomacy_statuses.clear()
+	diplomacy_aggression.clear()
+	diplomacy_trade_deals.clear()
+	diplomacy_sanctions.clear()
+	diplomacy_pending_proposals.clear()
+	diplomacy_event_log.clear()
+	diplomacy_coalitions.clear()
+	diplomacy_locked_pairs.clear()
+	for a in DIPLOMACY_FACTIONS:
+		diplomacy_opinions[a] = {}
+		diplomacy_statuses[a] = {}
+		diplomacy_aggression[a] = 0.0
+		for b in DIPLOMACY_FACTIONS:
+			diplomacy_opinions[a][b] = 0.0
+			diplomacy_statuses[a][b] = "neutral"
+
+func get_diplomacy_opinion(faction_a: String, faction_b: String) -> float:
+	if diplomacy_opinions.has(faction_a) and diplomacy_opinions[faction_a].has(faction_b):
+		return float(diplomacy_opinions[faction_a][faction_b])
+	return 0.0
+
+func set_diplomacy_opinion(faction_a: String, faction_b: String, value: float) -> void:
+	if not diplomacy_opinions.has(faction_a):
+		diplomacy_opinions[faction_a] = {}
+	diplomacy_opinions[faction_a][faction_b] = clampf(value, DIPLOMACY_OPINION_MIN, DIPLOMACY_OPINION_MAX)
+
+func adjust_diplomacy_opinion(faction_a: String, faction_b: String, delta_amount: float) -> void:
+	set_diplomacy_opinion(faction_a, faction_b, get_diplomacy_opinion(faction_a, faction_b) + delta_amount)
+
+func get_diplomacy_status(faction_a: String, faction_b: String) -> String:
+	if diplomacy_statuses.has(faction_a) and diplomacy_statuses[faction_a].has(faction_b):
+		return String(diplomacy_statuses[faction_a][faction_b])
+	return "neutral"
+
+func set_diplomacy_status(faction_a: String, faction_b: String, new_status: String) -> void:
+	if not diplomacy_statuses.has(faction_a):
+		diplomacy_statuses[faction_a] = {}
+	if String(diplomacy_statuses[faction_a].get(faction_b, "neutral")) == new_status:
+		return
+	diplomacy_statuses[faction_a][faction_b] = new_status
+	var gr = get_node_or_null("/root/GameRules")
+	if gr:
+		gr.diplomacy_status_changed.emit(faction_a, faction_b, new_status)
+
+func get_display_status(faction_a: String, faction_b: String) -> String:
+	# Visible status: treaty states win; "Hostile" is derived from opinion alone.
+	var st: String = get_diplomacy_status(faction_a, faction_b)
+	if st == "neutral":
+		var gr = get_node_or_null("/root/GameRules")
+		if gr and get_diplomacy_opinion(faction_a, faction_b) < float(gr.DIPLOMACY_CONFIG["hostile_threshold"]):
+			return "hostile"
+	return st
+
+func is_diplomacy_pair_locked(faction_a: String, faction_b: String) -> bool:
+	return diplomacy_locked_pairs.has(faction_a + "|" + faction_b)
+
+func lock_diplomacy_opinion(faction_a: String, faction_b: String) -> void:
+	diplomacy_locked_pairs[faction_a + "|" + faction_b] = true
+
+func unlock_diplomacy_opinion(faction_a: String, faction_b: String) -> void:
+	diplomacy_locked_pairs.erase(faction_a + "|" + faction_b)
+
+func log_diplomacy_event(kind: String, text_val: String) -> void:
+	diplomacy_event_log.append({"kind": kind, "text": text_val})
+	while diplomacy_event_log.size() > DIPLOMACY_EVENT_LOG_CAP:
+		diplomacy_event_log.pop_front()
+	var gr = get_node_or_null("/root/GameRules")
+	if gr:
+		gr.diplomacy_event.emit(kind, text_val)
+
+func faction_is_eliminated(faction: String) -> bool:
+	# A faction with no owned countries is out of the game; the DiplomacyRule
+	# cleans up its diplomatic ties on the next tick.
+	for code in countries.keys():
+		if countries[code]["owner"] == faction:
+			return false
+	return true
+
+func cancel_trade_deals_between(faction_a: String, faction_b: String) -> bool:
+	# War/sanctions/elimination kill trade deals between the pair (they are
+	# permanent relationship markers, not timers). Returns true if any died.
+	var removed := false
+	var keep := []
+	for deal in diplomacy_trade_deals:
+		if (deal["from"] == faction_a and deal["to"] == faction_b) or (deal["from"] == faction_b and deal["to"] == faction_a):
+			removed = true
+			continue
+		keep.append(deal)
+	if removed:
+		diplomacy_trade_deals = keep
+		update_faction_incomes()
+	return removed
+
 func update_faction_incomes():
 	for f in faction_incomes.keys():
 		for res in faction_incomes[f].keys():
@@ -421,6 +543,26 @@ func update_faction_incomes():
 					coal_bonus = 0.5
 					
 			var money_earned = base_income * coal_bonus
+			
+			# Diplomacy modifiers (Milestone A1): active trade deals boost gross
+			# money income (+10% each); sanctions cut it (-25%). Constants live in
+			# GameRules.DIPLOMACY_CONFIG; skip cleanly when GameRules isn't loaded.
+			var gr_diplo = get_node_or_null("/root/GameRules")
+			if gr_diplo:
+				var dcfg: Dictionary = gr_diplo.DIPLOMACY_CONFIG
+				var deal_count = 0
+				for deal in diplomacy_trade_deals:
+					if deal["from"] == f or deal["to"] == f:
+						deal_count += 1
+				if deal_count > 0:
+					money_earned *= 1.0 + float(dcfg["trade_income_bonus"]) * float(deal_count)
+				var sanctioned = false
+				for san_key in diplomacy_sanctions:
+					if String(san_key).get_slice("|", 1) == f:
+						sanctioned = true
+						break
+				if sanctioned:
+					money_earned *= 1.0 - float(dcfg["sanctions_income_penalty"])
 			
 			# Troop and state maintenance rates
 			var total_troops = faction_troops.get(f, 0)
@@ -465,6 +607,7 @@ func restore_base_countries() -> bool:
 
 func clear_game_state():
 	restore_base_countries()
+	reset_diplomacy()
 	# 1. Reset stockpiles to initial starting levels
 	faction_stockpiles = {
 		"player": {"money": 0.0, "coal": 100.0, "iron": 100.0, "oil": 50.0},
@@ -665,6 +808,17 @@ func save_game_to_slot(slot_idx: int) -> bool:
 		"ai_decision_timer": game_rules.ai_decision_timer,
 		"money_tick_timer": game_rules.money_tick_timer,
 		"faction_stockpiles": faction_stockpiles,
+		"diplomacy": {
+			"opinions": diplomacy_opinions,
+			"statuses": diplomacy_statuses,
+			"aggression": diplomacy_aggression,
+			"trade_deals": diplomacy_trade_deals,
+			"sanctions": diplomacy_sanctions,
+			"pending_proposals": diplomacy_pending_proposals,
+			"event_log": diplomacy_event_log,
+			"coalitions": diplomacy_coalitions,
+			"locked_pairs": diplomacy_locked_pairs
+		},
 		"countries": {},
 		"subnational_buildings": {},
 		"active_operations": game_rules.active_operations
@@ -825,6 +979,43 @@ func load_game_from_slot(slot_idx: int) -> bool:
 
 	# 4.5 Restore faction stockpiles
 	faction_stockpiles = save_data.get("faction_stockpiles", faction_stockpiles)
+				
+	# 4.6 Restore diplomacy state (Milestone A1). Legacy saves without the
+	# block fall back to a fresh engine — every pair Neutral at 0 opinion.
+	reset_diplomacy()
+	var diplo_data: Dictionary = save_data.get("diplomacy", {})
+	if not diplo_data.is_empty():
+		if diplo_data.has("opinions"):
+			diplomacy_opinions = diplo_data["opinions"]
+		if diplo_data.has("statuses"):
+			diplomacy_statuses = diplo_data["statuses"]
+		if diplo_data.has("aggression"):
+			diplomacy_aggression = diplo_data["aggression"]
+		if diplo_data.has("trade_deals"):
+			diplomacy_trade_deals = diplo_data["trade_deals"]
+		if diplo_data.has("sanctions"):
+			diplomacy_sanctions = diplo_data["sanctions"]
+		if diplo_data.has("pending_proposals"):
+			diplomacy_pending_proposals = diplo_data["pending_proposals"]
+		if diplo_data.has("event_log"):
+			diplomacy_event_log = diplo_data["event_log"]
+		if diplo_data.has("coalitions"):
+			diplomacy_coalitions = diplo_data["coalitions"]
+		if diplo_data.has("locked_pairs"):
+			diplomacy_locked_pairs = diplo_data["locked_pairs"]
+		# Ensure every faction pair exists even if the save predates a row.
+		for a in DIPLOMACY_FACTIONS:
+			if not diplomacy_opinions.has(a):
+				diplomacy_opinions[a] = {}
+			if not diplomacy_statuses.has(a):
+				diplomacy_statuses[a] = {}
+			if not diplomacy_aggression.has(a):
+				diplomacy_aggression[a] = 0.0
+			for b in DIPLOMACY_FACTIONS:
+				if not diplomacy_opinions[a].has(b):
+					diplomacy_opinions[a][b] = 0.0
+				if not diplomacy_statuses[a].has(b):
+					diplomacy_statuses[a][b] = "neutral"
 	update_faction_incomes()
 				
 	# 5. Restore active operations & invalidate vision cache for restored radar/owners

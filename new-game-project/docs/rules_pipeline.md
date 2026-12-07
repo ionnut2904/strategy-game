@@ -33,7 +33,8 @@ graph TD
 * **Operations (Marches)**: Attacks and reinforcements do not happen instantly. Instead, they run over time. 
 * **Action Types**: 
   - **Colonise**: Launched when the target is a `"neutral"` country.
-  - **Declare War**: Launched when the target is owned by a rival AI faction.
+  - **Attack**: Launched when the target is owned by a rival faction **and a war is declared** (hybrid war rules — see §6).
+  - **Declare War**: A diplomatic act (no troops move) shown when the target is owned by a rival faction **without** a declared war. Pressing it sets the war status; the player then attacks normally.
   - **Reinforce**: Launched when the target is owned by the player's own faction.
 * **Marches Pipeline**:
   1. When an operation starts, the attack forces are instantly deducted from the source countries, and they receive a **3.0-second cooldown**.
@@ -71,6 +72,7 @@ An attack action request is validated using `GameRules.validate_multi_attack(sou
 4. Any source country is on **cooldown**.
 5. Any source country is **not adjacent to the target** (borders/vertices are further than $1.5^\circ$ apart).
 6. Any source country has $\le 1$ troop (each source must retain at least 1 troop).
+7. **(Hybrid war rules, Milestone A1)** The target is owned by a faction the attacker is **not at war with** — `"Not at war with X — declare war first."` Neutral countries remain free targets and skip this check.
 
 ### 3. Cooldown Systems
 To prevent spam clicks and slow down rapid conquest chains:
@@ -101,6 +103,30 @@ AI factions (`ai_red`, `ai_green`, `ai_yellow`) evaluate decisions sequentially 
   $$\text{AI Troops} > \text{Target Troops} + 5$$
 * **Force Size**: AI attacks with **60% of its current troop count**.
 * **Cooldown Application**: A successful AI conquest places both the attacking AI country and the conquered country on the 3.0s cooldown.
+* **Hybrid war filter (Milestone A1)**: The AI only attacks faction-owned targets it is **at war with**; neutral countries stay free targets (see §6).
+* **Diplomatic scoring (Milestone A1)**: Attack scores get a `_diplomacy_score_bonus` tweak — disliking the target's owner adds up to +10, coalition members get +15 against their aggressor, and pact partners already at war with the target's owner add +8 (coordination).
+
+### 6. Diplomacy v1 (Milestone A1)
+Diplomacy runs as a `BaseRule` subclass — `state/rules/diplomacy_rule.gd` — registered in `pipeline.gd` between the economy and AI-decision rules. Data lives in `GameState.diplomacy_*`; all tuning constants live in `GameRules.DIPLOMACY_CONFIG`.
+
+* **Actors**: Only the four factions (`player`, `ai_red`, `ai_green`, `ai_yellow`) are diplomatic actors. Neutral countries are never diplomatic actors — they stay free targets.
+* **Opinion engine**: Hidden opinion per **ordered** faction pair in −100…+100 (asymmetric). Every tick, unlocked pairs drift toward 0 (`opinion_drift_rate`/s). Continuous modifiers:
+  * **Military threat**: the weaker faction's opinion of the stronger sours proportional to the troop gap (`threat_scale`, capped).
+  * **Shared enemies**: factions at war with a common foe drift toward each other, capped (`shared_enemy_cap`) so it cannot manufacture friendships.
+* **Visible statuses**: `Neutral` / `Hostile` (derived: opinion < `hostile_threshold` while Neutral) / `At War` / `NAP` / `Allied`. Stored treaties win; "Hostile" is display-only.
+* **Attacks & pacts** (via `notify_attack_launched`, fired when an operation launches — player or AI):
+  * Attack on a **NAP partner** → pact broken: war both ways, −55 opinion, +25 aggression, bystanders −5, trade deals cancelled.
+  * Attack on an **allied partner** → alliance broken: war both ways, −60 opinion, +40 aggression, and the victim's other allies are **dragged into the war** ("attacking a member declares war on both").
+  * Attack while **already at war** → no penalty, but the victim's allies are still dragged in.
+  * Attack with **no pact** (safety net — validation normally blocks it) → −20 opinion, +15 aggression, bystanders −5.
+* **Aggression meter & coalitions**: Unprovoked attacks and pact breaks raise the aggressor's aggression meter (decays at `aggression_decay_rate`/s). At `coalition_aggression_threshold`, factions whose opinion of the aggressor is below `coalition_opinion_bound` form a **defensive coalition**: opinion **lock** (no upward drift) + AI attack-priority bonus. Coalition is banding only — no automatic war declarations. It dissolves when aggression decays below the threshold.
+* **War declarations**: `GameRules.declare_war` / `declare_war_between` (also used by the AI). Declaring war on a NAP/allied partner is a formal pact break (large hit + aggression spike). War cancels trade deals and pending proposals between the pair. Wars end only when one faction is eliminated (no peace treaties in v1).
+* **Player actions** (`GameRules` APIs, all returning `""` on success or a rejection message): `send_money` (donation, capped opinion gain), `propose_nap` / `propose_alliance` / `propose_trade` (player→AI resolves instantly with the acceptance model + spam cooldown), `declare_war`, `impose_sanctions` / `lift_sanctions` (income penalty + opinion hit; kills trade deals between the pair), `respond_to_proposal` (AI→player pending proposals via the HUD popup).
+* **Trade deals**: permanent relationship markers — each active deal adds `trade_income_bonus` (+10%) to the pair's gross money income (applied in `GameState.update_faction_incomes`). Cancelled by war, sanctions, or elimination — they never expire on their own.
+* **AI diplomacy**: proposal waves every `ai_proposal_interval` seconds. AI→AI proposals resolve instantly (world texture, low frequency); AI→human proposals become pending proposals with an Accept/Decline popup. Acceptance model: opinion thresholds per pact type + **self-preservation — the AI never allies the military leader**. AI war declarations fire at opinion ≤ `war_declaration_opinion` on a per-faction cooldown, and AI respects its own pacts.
+* **Elimination**: a faction owning no countries is eliminated once — its deals, sanctions, proposals, coalitions, and opinion locks are cleaned up and its rows reset.
+* **Multiplayer (minimal)**: server-authoritative — clients request actions via `server_request_diplomacy_action`, the server validates for the requesting peer's faction and syncs; diplomacy state rides along in `broadcast_game_state`; proposals broadcast via `broadcast_diplomacy_proposal`. Full MP diplomacy playtesting is deferred to A3.
+* **Deferred by design**: peace treaties/surrender, military access (B2), resource trade (B1), diplomacy depth (B4), AI-initiated sanctions.
 
 ---
 

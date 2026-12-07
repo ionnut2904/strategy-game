@@ -16,6 +16,8 @@ var last_hovered_country = ""
 var selected_countries: Array[String] = []
 var can_select_yet = false
 var pending_target_code = ""
+var pending_action_kind := "" # Milestone A1: "colonise" | "reinforce" | "attack" | "declare_war"
+var diplomacy_panel: PanelContainer = null
 
 var save_load_dialog: PanelContainer
 var save_load_vbox: VBoxContainer
@@ -128,6 +130,16 @@ func _ready():
 	hud.speed_changed.connect(func(new_speed):
 		game_speed = new_speed
 	)
+	
+	# Diplomacy panel (Milestone A1) — instantiated in code like the lobby UI
+	diplomacy_panel = PanelContainer.new()
+	diplomacy_panel.set_script(load("res://ui/diplomacy_panel.gd"))
+	diplomacy_panel.name = "DiplomacyPanel"
+	$UI.add_child(diplomacy_panel)
+	diplomacy_panel.hide()
+	diplomacy_panel.notice.connect(func(text): hud.set_status_text(text))
+	hud.diplomacy_opened.connect(toggle_diplomacy_panel)
+	GameRules.diplomacy_event.connect(_on_diplomacy_event_toast)
 	
 	# Connect to GameRules signals
 	GameRules.cooldown_expired.connect(func(code):
@@ -1124,6 +1136,13 @@ func select_country(code: String, sub_code: String = ""):
 			# Validate multi-attack
 			var error = GameRules.validate_multi_attack(selected_countries, code)
 			if error != "":
+				if error.contains("declare war first"):
+					# Hybrid war rules (Milestone A1): enemy faction not at war —
+					# the action button becomes a war declaration instead.
+					pending_target_code = code
+					pending_action_kind = "declare_war"
+					hud.show_action_button("Declare War")
+					return
 				if error.contains("cooldown"):
 					if GameRules.is_on_cooldown(code) and GameState.countries[code]["owner"] != GameState.countries[selected_countries[0]]["owner"]:
 						hud.set_status_text("Target region %s is on cooldown!" % GameState.countries[code]["name"])
@@ -1145,12 +1164,17 @@ func select_country(code: String, sub_code: String = ""):
 			pending_target_code = code
 			var target_country = GameState.countries[code]
 			var action_text = ""
+			pending_action_kind = "attack"
 			if target_country["owner"] == "neutral":
 				action_text = "Colonise"
+				pending_action_kind = "colonise"
 			elif target_country["owner"] == MultiplayerManager.local_faction:
 				action_text = "Reinforce"
+				pending_action_kind = "reinforce"
 			else:
-				action_text = "Declare War"
+				# Only reachable at war — validate_multi_attack intercepts
+				# undeclared faction targets above (hybrid war rules, A1).
+				action_text = "Attack"
 			hud.show_action_button(action_text)
 				
 		else:
@@ -1158,6 +1182,7 @@ func select_country(code: String, sub_code: String = ""):
 			selected_countries.clear()
 			map_2d.set_selected_countries([])
 			pending_target_code = ""
+			pending_action_kind = ""
 			hud.hide_action_button()
 			
 	update_hud()
@@ -1247,6 +1272,8 @@ func check_win_conditions():
 		hud.show_action_button("Play Again")
 		SoundManager.play_victory_sound()
 		hud.set_speed_controls_visible(false)
+		if diplomacy_panel:
+			diplomacy_panel.hide()
 		
 		GameState.unlock_achievement("world_conqueror")
 	elif counts[local_f] == 0:
@@ -1255,6 +1282,8 @@ func check_win_conditions():
 		hud.show_action_button("Try Again")
 		SoundManager.play_defeat_sound()
 		hud.set_speed_controls_visible(false)
+		if diplomacy_panel:
+			diplomacy_panel.hide()
 
 # UI Control functions
 func show_menu():
@@ -1265,6 +1294,8 @@ func show_menu():
 	hud.hide()
 	if multiplayer_lobby:
 		multiplayer_lobby.hide()
+	if diplomacy_panel:
+		diplomacy_panel.hide()
 	selected_countries.clear()
 	map_2d.set_selected_countries([])
 	map_2d.set_hovered_country("")
@@ -1280,6 +1311,8 @@ func start_selection_phase():
 	SoundManager.play_click_sound()
 	GameRules.clear_rules_state()
 	GameState.clear_game_state()
+	if diplomacy_panel:
+		diplomacy_panel.hide()
 	
 	# Reset all countries to neutral
 	for code in GameState.countries.keys():
@@ -1541,11 +1574,22 @@ func _on_action_button_pressed():
 	if GameState.current_phase == "game_over":
 		show_menu()
 	elif (GameState.current_phase == "waiting_for_first_move" or GameState.current_phase == "playing") and pending_target_code != "":
-		# Start overtime operation
-		if MultiplayerManager.is_multiplayer_active:
-			MultiplayerManager.rpc_id(1, "server_request_action", selected_countries.duplicate(), pending_target_code)
+		if pending_action_kind == "declare_war":
+			# Hybrid war rules (Milestone A1): diplomatic act only — no troops
+			# move until the player launches the attack afterwards.
+			var war_target_owner: String = GameState.countries[pending_target_code]["owner"]
+			if MultiplayerManager.is_multiplayer_active and not MultiplayerManager.is_server:
+				MultiplayerManager.rpc_id(1, "server_request_diplomacy_action", "declare_war", war_target_owner, 0.0, {})
+			else:
+				var err: String = GameRules.declare_war(war_target_owner)
+				if err != "":
+					hud.set_status_text(err)
 		else:
-			start_operation(selected_countries.duplicate(), pending_target_code)
+			# Start overtime operation
+			if MultiplayerManager.is_multiplayer_active:
+				MultiplayerManager.rpc_id(1, "server_request_action", selected_countries.duplicate(), pending_target_code)
+			else:
+				start_operation(selected_countries.duplicate(), pending_target_code)
 		
 		# Move from first-move selection to playing phase
 		if GameState.current_phase == "waiting_for_first_move":
@@ -1555,7 +1599,23 @@ func _on_action_button_pressed():
 		selected_countries.clear()
 		map_2d.set_selected_countries([])
 		pending_target_code = ""
+		pending_action_kind = ""
 		hud.hide_action_button()
+
+func toggle_diplomacy_panel():
+	# Milestone A1 — opened from the HUD top bar (🕊️ button).
+	SoundManager.play_click_sound()
+	if diplomacy_panel.visible:
+		diplomacy_panel.hide()
+	else:
+		diplomacy_panel.refresh()
+		diplomacy_panel.show()
+
+func _on_diplomacy_event_toast(kind: String, text_val: String):
+	# War-level events get a toast; everything else lives in the panel log.
+	if kind in ["war_declared", "pact_broken", "coalition", "coalition_end", "eliminated", "unprovoked"]:
+		hud.set_status_text(text_val)
+		SoundManager.play_synth_beep(180.0, 0.12, 0.0, "sawtooth")
 
 func start_operation(sources: Array, target_code: String):
 	var op = GameRules.start_multi_operation(sources, target_code)

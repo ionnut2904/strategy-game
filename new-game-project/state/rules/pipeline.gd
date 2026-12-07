@@ -10,6 +10,7 @@ func _init():
 		preload("res://state/rules/entrenchment_rule.gd").new(),
 		preload("res://state/rules/operations_rule.gd").new(),
 		preload("res://state/rules/economy_rule.gd").new(),
+		preload("res://state/rules/diplomacy_rule.gd").new(),
 		preload("res://state/rules/ai_decision_rule.gd").new()
 	]
 
