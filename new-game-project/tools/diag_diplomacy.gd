@@ -17,8 +17,10 @@ extends SceneTree
 ##   12. AI war declarations — opinion <= -60 triggers a declaration on cooldown.
 ##   13. AI->AI proposals — pact forms through the proposal waves.
 ##   14. AI->player proposals — pending proposal + Accept via respond_to_proposal.
-##   15. Elimination — a faction with no countries is cleaned up once.
-##   16. Performance — 1000 diplomacy-only ticks, ms/tick report.
+##   15. White peace — player-proposed (accept when losing, refuse when winning)
+##       and AI-sued peace via the proposal popup; status quo, back to Neutral.
+##   16. Elimination — a faction with no countries is cleaned up once.
+##   17. Performance — 1000 diplomacy-only ticks, ms/tick report.
 ##
 ## Determinism notes: the pipeline is isolated to the DiplomacyRule (no economy/AI
 ## noise); randomized proposal waves are retried in bounded loops; save/load and
@@ -156,6 +158,7 @@ func _run_all() -> void:
 	_test_ai_war_declaration()
 	_test_ai_to_ai_proposal()
 	_test_ai_to_player_proposal()
+	_test_white_peace()
 	_test_elimination()
 	_test_performance()
 
@@ -213,10 +216,10 @@ func _test_donation() -> void:
 	_check("sender money deducted", abs(float(_gs.get("faction_stockpiles")["player"]["money"]) - (p_money_before - 200.0)) < EPS)
 	_check("receiver money credited", abs(float(_gs.get("faction_stockpiles")["ai_red"]["money"]) - (r_money_before + 200.0)) < EPS)
 	_check("opinion gain = 200 * 0.05 = 10", abs(_op("ai_red", "player") - 10.0) < EPS)
-	# Cap: 400 * 0.05 = 20 would overflow the 15 cap (player can afford it)
-	var err2 := String(_gr.call("send_money", "ai_red", 400.0))
+	# Cap: 600 * 0.05 = 30 would overflow the 25 cap (player can afford it)
+	var err2 := String(_gr.call("send_money", "ai_red", 600.0))
 	_check("second donation succeeds", err2 == "")
-	_check("opinion gain is capped at 15 (total 25)", abs(_op("ai_red", "player") - 25.0) < EPS)
+	_check("opinion gain is capped at 25 (total 35)", abs(_op("ai_red", "player") - 35.0) < EPS)
 	var err3 := String(_gr.call("send_money", "ai_red", 99999.0))
 	_check("overdraft is rejected", err3 == "Not enough money.")
 	var err4 := String(_gr.call("send_money", "player", 100.0))
@@ -327,6 +330,12 @@ func _test_ai_acceptance() -> void:
 	_gs.call("set_diplomacy_opinion", "ai_yellow", "player", 50.0)
 	err = String(_gr.call("propose_alliance", "ai_yellow"))
 	_check("alliance with the military leader refused", err == "" and _st("player", "ai_yellow") == "neutral")
+	# ...and the refusal says why (leader rule), not a generic "declined"
+	var leader_log := ""
+	for e in _gs.get("diplomacy_event_log"):
+		if String(e["kind"]) == "proposal_declined":
+			leader_log = String(e["text"])
+	_check("leader refusal explains itself", leader_log.contains("strongest military power"))
 	# Trade accepted at opinion >= 10
 	_reset_world()
 	_gs.call("set_diplomacy_opinion", "ai_green", "player", 15.0)
@@ -404,6 +413,8 @@ func _test_war_gating() -> void:
 	var err_war := String(_gr.call("declare_war", "ai_red"))
 	_check("declare_war succeeds", err_war == "")
 	_check("war status set both ways", _st("player", "ai_red") == "war" and _st("ai_red", "player") == "war")
+	_check("declaration hits target opinion -45", abs(_op("ai_red", "player") - (-45.0)) < EPS)
+	_check("declaration adds +15 aggression to the declarer", abs(float(_gs.get("diplomacy_aggression")["player"]) - 15.0) < EPS)
 	err_multi = String(_gr.call("validate_multi_attack", [_src], _tgt_red))
 	_check("attack validates after declaration", err_multi == "")
 	_check("declaration event logged", _event_kinds().has("war_declared"))
@@ -422,7 +433,8 @@ func _test_ai_war_declaration() -> void:
 	_gs.call("set_diplomacy_opinion", "ai_green", "player", -70.0)
 	_diplo_rule.call("_check_ai_war_declarations", 31.0) # past the declaration cooldown
 	_check("deeply disliked faction gets declared on", _st("ai_green", "player") == "war" and _st("player", "ai_green") == "war")
-	_check("victim opinion takes the declaration hit -10", abs(_op("player", "ai_green") - (-10.0)) < EPS)
+	_check("victim opinion takes the declaration hit -45", abs(_op("player", "ai_green") - (-45.0)) < EPS)
+	_check("AI declarer gains +15 aggression", abs(float(_gs.get("diplomacy_aggression")["ai_green"]) - 15.0) < EPS)
 	# Pacts are respected: ai_red will not declare on an NAP partner
 	_reset_world()
 	_gs.call("set_diplomacy_status", "ai_red", "ai_green", "nap")
@@ -487,9 +499,65 @@ func _test_ai_to_player_proposal() -> void:
 		_check("declining the proposal keeps relations neutral", err == "" and _st("player", "ai_green") == "neutral")
 		_check("decline event logged", _event_kinds().has("proposal_declined"))
 
-# --- 15. Elimination cleanup ---
+# --- 15. White peace ---
+func _test_white_peace() -> void:
+	print("--- 15. White peace ---")
+	# A. Player proposes peace; an AI at a military disadvantage accepts.
+	_reset_world()
+	_gr.call("declare_war", "ai_red")
+	_check("war is on", _st("player", "ai_red") == "war")
+	_set_troops(_tgt_red, 5) # ai_red now clearly losing
+	var err := String(_gr.call("propose_white_peace", "ai_red"))
+	_check("losing AI accepts white peace", err == "")
+	_check("war ends, status Neutral both ways", _st("player", "ai_red") == "neutral" and _st("ai_red", "player") == "neutral")
+	# ai_red -> player: -45 declaration hit + 5 recovery = -40; player -> ai_red: 0 + 5 = 5
+	_check("opinion recovery +5 both ways", abs(_op("ai_red", "player") - (-40.0)) < EPS and abs(_op("player", "ai_red") - 5.0) < EPS)
+	_check("peace event logged", _event_kinds().has("peace_signed"))
+	# B. A winning, hostile AI refuses — and the retry hits the spam cooldown.
+	_reset_world()
+	_gr.call("declare_war", "ai_red")
+	_set_troops(_tgt_red, 500) # ai_red now clearly winning
+	_gs.call("set_diplomacy_opinion", "ai_red", "player", -30.0)
+	err = String(_gr.call("propose_white_peace", "ai_red"))
+	_check("winning hostile AI refuses white peace", err == "" and _st("player", "ai_red") == "war")
+	_check("refusal event logged", _event_kinds().has("proposal_declined"))
+	err = String(_gr.call("propose_white_peace", "ai_red"))
+	_check("immediate retry hits the spam cooldown", err.contains("try again shortly"))
+	# C. Peace requires an actual war.
+	_reset_world()
+	err = String(_gr.call("propose_white_peace", "ai_red"))
+	_check("peace proposal outside war is rejected", err.contains("not at war"))
+	# D. A losing AI sues for peace with the player (popup path).
+	_reset_world()
+	_gr.call("declare_war", "ai_red")
+	_set_troops(_tgt_red, 5)
+	var found := false
+	var proposal_id := 0
+	for i in range(400):
+		_diplo_rule.call("_run_ai_proposals")
+		for p in _gs.get("diplomacy_pending_proposals"):
+			if String(p["to"]) == "player" and String(p["type"]) == "peace":
+				found = true
+				proposal_id = int(p["id"])
+				break
+		if found:
+			break
+	_check("losing AI proposes white peace to the player", found)
+	if found:
+		var err2 := String(_gr.call("respond_to_proposal", proposal_id, true))
+		_check("accepting the AI's peace ends the war", err2 == "" and _st("player", "ai_red") == "neutral")
+		_check("peace event logged (AI-sued)", _event_kinds().has("peace_signed"))
+
+# Troop edits must go through update_faction_incomes so the cached
+# faction_troop_counts (read by the peace/leader logic) stays truthful.
+func _set_troops(code: String, value: int) -> void:
+	var countries: Dictionary = _gs.get("countries")
+	countries[code]["army_strength"] = value
+	_gs.call("update_faction_incomes")
+
+# --- 16. Elimination cleanup ---
 func _test_elimination() -> void:
-	print("--- 15. Faction elimination cleanup ---")
+	print("--- 16. Faction elimination cleanup ---")
 	_reset_world()
 	_gs.get("diplomacy_trade_deals").append({"from": "player", "to": "ai_yellow"})
 	_gs.call("set_diplomacy_opinion", "player", "ai_yellow", -40.0)
@@ -504,9 +572,9 @@ func _test_elimination() -> void:
 	_check("opinions toward eliminated faction reset", _op("player", "ai_yellow") == 0.0)
 	_check("statuses toward eliminated faction reset", _st("player", "ai_yellow") == "neutral")
 
-# --- 16. Performance ---
+# --- 17. Performance ---
 func _test_performance() -> void:
-	print("--- 16. Performance (1000 diplomacy-only ticks) ---")
+	print("--- 17. Performance (1000 diplomacy-only ticks) ---")
 	_reset_world()
 	var t0 := Time.get_ticks_msec()
 	for i in range(1000):

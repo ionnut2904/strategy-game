@@ -3,7 +3,8 @@ extends BaseRule
 # ─── Milestone A1 — Diplomacy v1 engine ─────────────────────────────────────
 # Owns everything diplomacy does over time: opinion drift, the continuous
 # modifiers (military threat, shared enemies), the aggression meter, defensive
-# coalitions, AI war declarations, and AI proposal logic.
+# coalitions, AI war declarations, AI proposal logic, and white peace (ending
+# a war at the status quo instead of total-or-death).
 #
 # Immediate reactions (attacks, donations, signings, sanctions) arrive through
 # the GameRules action APIs and notify_attack_launched(), which call the
@@ -15,6 +16,7 @@ extends BaseRule
 
 var proposal_timer: float = 0.0
 var proposal_cooldowns: Dictionary = {}   # "a|b" -> remaining seconds (player->AI spam guard)
+var _peace_cooldowns: Dictionary = {}     # "peace|a|b" -> remaining seconds (AI peace-ask spam guard)
 var _declaration_timers: Dictionary = {}  # faction -> seconds since last AI declaration attempt
 var _eliminated_factions: Dictionary = {} # faction -> true (elimination event fired once)
 var _proposal_id_counter: int = 0
@@ -26,6 +28,7 @@ func get_dependencies() -> Array[String]:
 func reset_runtime_state() -> void:
 	proposal_timer = 0.0
 	proposal_cooldowns.clear()
+	_peace_cooldowns.clear()
 	_declaration_timers.clear()
 	_eliminated_factions.clear()
 	_proposal_id_counter = 0
@@ -195,6 +198,12 @@ func _tick_cooldowns(delta: float) -> void:
 			proposal_cooldowns.erase(key)
 		else:
 			proposal_cooldowns[key] = remaining
+	for key in _peace_cooldowns.keys():
+		var remaining: float = float(_peace_cooldowns[key]) - delta
+		if remaining <= 0.0:
+			_peace_cooldowns.erase(key)
+		else:
+			_peace_cooldowns[key] = remaining
 	for f in _declaration_timers.keys():
 		_declaration_timers[f] = float(_declaration_timers[f]) + delta
 
@@ -281,28 +290,72 @@ func _apply_third_party_reaction(attacker: String, victim: String) -> void:
 # Acceptance model (ROADMAP A1): opinion thresholds + threat assessment +
 # self-preservation — the AI never allies the military leader.
 func evaluate_ai_acceptance(responder: String, proposer: String, pact_type: String) -> bool:
+	if pact_type == "peace":
+		return white_peace_refusal_reason(responder, proposer) == ""
+	return acceptance_refusal_reason(responder, proposer, pact_type) == ""
+
+# Same decisions as evaluate_ai_acceptance, but returns the human-readable
+# refusal reason ("" = would accept) so declines can explain themselves in the
+# event log (2026-12-07: generic "declined" left players guessing).
+func acceptance_refusal_reason(responder: String, proposer: String, pact_type: String) -> String:
 	var cfg: Dictionary = GameRules.DIPLOMACY_CONFIG
 	if _eliminated_factions.has(responder) or _eliminated_factions.has(proposer):
-		return false
+		return "they no longer exist"
 	if responder == proposer:
-		return false
+		return "that is you"
 	if GameRules.is_at_war(responder, proposer):
-		return false
+		return "you are at war with each other"
 	var st: String = GameState.get_diplomacy_status(responder, proposer)
 	if st == "nap" or st == "allied":
-		return false
+		return "you already have a pact"
 	var opinion_rp: float = GameState.get_diplomacy_opinion(responder, proposer)
 	match pact_type:
 		"nap":
-			return opinion_rp >= cfg["ai_accept_nap_opinion"]
+			if opinion_rp < cfg["ai_accept_nap_opinion"]:
+				return "they don't trust you enough yet (opinion %d, need %d)" % [int(opinion_rp), int(cfg["ai_accept_nap_opinion"])]
 		"alliance":
 			# Self-preservation: never ally the military leader.
 			if proposer == GameRules.get_military_leader():
-				return false
-			return opinion_rp >= cfg["ai_accept_alliance_opinion"]
+				return "they refuse to ally the strongest military power"
+			if opinion_rp < cfg["ai_accept_alliance_opinion"]:
+				return "they don't trust you enough yet (opinion %d, need %d)" % [int(opinion_rp), int(cfg["ai_accept_alliance_opinion"])]
 		"trade":
-			return opinion_rp >= cfg["ai_accept_trade_opinion"]
-	return false
+			if opinion_rp < cfg["ai_accept_trade_opinion"]:
+				return "they don't see enough benefit yet (opinion %d, need %d)" % [int(opinion_rp), int(cfg["ai_accept_trade_opinion"])]
+	return ""
+
+# ─── White peace (2026-12-07) ────────────────────────────────────────────────
+# Wars no longer have to be total-or-death: either side can end one at the
+# status quo — no territory changes, both sides back to Neutral, small opinion
+# recovery. The AI accepts when it is at a military disadvantage (self-
+# preservation) or simply doesn't hate the proposer; otherwise it keeps
+# fighting ("they believe they are winning").
+
+func white_peace_refusal_reason(responder: String, proposer: String) -> String:
+	var cfg: Dictionary = GameRules.DIPLOMACY_CONFIG
+	if _eliminated_factions.has(responder) or _eliminated_factions.has(proposer):
+		return "they no longer exist"
+	if not GameRules.is_at_war(responder, proposer):
+		return "you are not at war"
+	# Self-preservation: a faction at a disadvantage wants out of the war.
+	var troops_r: int = int(GameState.faction_troop_counts.get(responder, 0))
+	var troops_p: int = int(GameState.faction_troop_counts.get(proposer, 0))
+	if troops_r <= troops_p:
+		return ""
+	# Otherwise they only stop fighting if they don't hate the proposer.
+	if GameState.get_diplomacy_opinion(responder, proposer) >= cfg["ai_accept_peace_opinion"]:
+		return ""
+	return "they believe they are winning"
+
+# Ends one war pair. Called for signed pacts (player accepted, AI accepted,
+# AI->AI instant resolve) and for the player's propose_white_peace.
+func apply_white_peace(faction_a: String, faction_b: String) -> void:
+	var cfg: Dictionary = GameRules.DIPLOMACY_CONFIG
+	GameState.set_diplomacy_status(faction_a, faction_b, "neutral")
+	GameState.set_diplomacy_status(faction_b, faction_a, "neutral")
+	GameState.adjust_diplomacy_opinion(faction_a, faction_b, cfg["white_peace_opinion_recovery"])
+	GameState.adjust_diplomacy_opinion(faction_b, faction_a, cfg["white_peace_opinion_recovery"])
+	GameState.log_diplomacy_event("peace_signed", GameState.FACTIONS[faction_a]["name"] + " and " + GameState.FACTIONS[faction_b]["name"] + " signed a White Peace — the war is over, borders unchanged.")
 
 # Strongest proposal type the proposer's opinion supports (the responder's
 # acceptance — including the leader rule — is checked separately).
@@ -347,6 +400,33 @@ func _run_ai_proposals() -> void:
 			if _has_pending_proposal_between(a, human):
 				continue
 			_create_pending_proposal(a, human, pact_type_h)
+	# Losing AIs sue for white peace (2026-12-07): only the side at a military
+	# disadvantage asks. AI->human becomes an Accept/Decline popup; AI->AI
+	# resolves instantly with the same acceptance model. Per-pair cooldown
+	# keeps the popups from spamming the player.
+	for a in GameState.DIPLOMACY_FACTIONS:
+		if _eliminated_factions.has(a) or MultiplayerManager.is_faction_human(a):
+			continue
+		for b in GameState.DIPLOMACY_FACTIONS:
+			if a == b or _eliminated_factions.has(b):
+				continue
+			if not GameRules.is_at_war(a, b):
+				continue
+			if int(GameState.faction_troop_counts.get(a, 0)) > int(GameState.faction_troop_counts.get(b, 0)):
+				continue # only the losing side asks for peace
+			var peace_key: String = "peace|" + a + "|" + b
+			if _peace_cooldowns.has(peace_key):
+				continue
+			if randf() > cfg["ai_peace_proposal_chance"]:
+				continue
+			if MultiplayerManager.is_faction_human(b):
+				if _has_pending_proposal_between(a, b):
+					continue
+				_peace_cooldowns[peace_key] = cfg["ai_peace_proposal_cooldown"]
+				_create_pending_proposal(a, b, "peace")
+			elif white_peace_refusal_reason(b, a) == "":
+				_peace_cooldowns[peace_key] = cfg["ai_peace_proposal_cooldown"]
+				apply_white_peace(a, b)
 
 func _has_pending_proposal_between(faction_a: String, faction_b: String) -> bool:
 	for p in GameState.diplomacy_pending_proposals:
@@ -393,6 +473,9 @@ func apply_signed_pact(proposer: String, target: String, pact_type: String) -> v
 			GameState.adjust_diplomacy_opinion(target, proposer, cfg["trade_sign_opinion"])
 			GameState.update_faction_incomes()
 			GameState.log_diplomacy_event("trade_signed", proposer_name + " and " + target_name + " signed a Trade Deal (+income).")
+		"peace":
+			# Pending-proposal path (AI sues for peace, player accepts via popup).
+			apply_white_peace(proposer, target)
 
 # ─── AI war declarations ─────────────────────────────────────────────────────
 

@@ -1272,8 +1272,7 @@ func check_win_conditions():
 		hud.show_action_button("Play Again")
 		SoundManager.play_victory_sound()
 		hud.set_speed_controls_visible(false)
-		if diplomacy_panel:
-			diplomacy_panel.hide()
+		set_diplomacy_panel_visible(false)
 		
 		GameState.unlock_achievement("world_conqueror")
 	elif counts[local_f] == 0:
@@ -1282,8 +1281,7 @@ func check_win_conditions():
 		hud.show_action_button("Try Again")
 		SoundManager.play_defeat_sound()
 		hud.set_speed_controls_visible(false)
-		if diplomacy_panel:
-			diplomacy_panel.hide()
+		set_diplomacy_panel_visible(false)
 
 # UI Control functions
 func show_menu():
@@ -1294,8 +1292,7 @@ func show_menu():
 	hud.hide()
 	if multiplayer_lobby:
 		multiplayer_lobby.hide()
-	if diplomacy_panel:
-		diplomacy_panel.hide()
+	set_diplomacy_panel_visible(false)
 	selected_countries.clear()
 	map_2d.set_selected_countries([])
 	map_2d.set_hovered_country("")
@@ -1311,8 +1308,7 @@ func start_selection_phase():
 	SoundManager.play_click_sound()
 	GameRules.clear_rules_state()
 	GameState.clear_game_state()
-	if diplomacy_panel:
-		diplomacy_panel.hide()
+	set_diplomacy_panel_visible(false)
 	
 	# Reset all countries to neutral
 	for code in GameState.countries.keys():
@@ -1602,20 +1598,34 @@ func _on_action_button_pressed():
 		pending_action_kind = ""
 		hud.hide_action_button()
 
-func toggle_diplomacy_panel():
-	# Milestone A1 — opened from the HUD top bar (🕊️ button).
-	SoundManager.play_click_sound()
-	if diplomacy_panel.visible:
-		diplomacy_panel.hide()
-	else:
+func set_diplomacy_panel_visible(show_panel: bool) -> void:
+	# Milestone A1 — single chokepoint for the panel's visibility. The
+	# leaderboard shares the right side of the screen with it, so every
+	# open/close (toggle, game over, menu, selection) must keep them in sync.
+	if diplomacy_panel == null:
+		return
+	if show_panel:
 		diplomacy_panel.refresh()
+		hud.set_leaderboard_obscured(true)
 		diplomacy_panel.show()
+	else:
+		diplomacy_panel.hide()
+		hud.set_leaderboard_obscured(false)
+
+func toggle_diplomacy_panel():
+	# Opened from the HUD top bar (🕊️ button).
+	SoundManager.play_click_sound()
+	set_diplomacy_panel_visible(not diplomacy_panel.visible)
 
 func _on_diplomacy_event_toast(kind: String, text_val: String):
 	# War-level events get a toast; everything else lives in the panel log.
 	if kind in ["war_declared", "pact_broken", "coalition", "coalition_end", "eliminated", "unprovoked"]:
 		hud.set_status_text(text_val)
 		SoundManager.play_synth_beep(180.0, 0.12, 0.0, "sawtooth")
+	elif kind == "peace_signed":
+		# Peace is war-level too — same toast channel, softer tone.
+		hud.set_status_text(text_val)
+		SoundManager.play_synth_beep(440.0, 0.12, 0.0, "sine")
 
 func start_operation(sources: Array, target_code: String):
 	var op = GameRules.start_multi_operation(sources, target_code)

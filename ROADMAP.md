@@ -1,6 +1,6 @@
 # Roadmap — Strategic World Conquest
 
-Last updated: 2026-12-07 · Current version: **2.0.0-alpha.34**
+Last updated: 2026-12-07 · Current version: **2.0.0-alpha.37**
 
 > **New session? Read this file first.** It is the authoritative plan and supersedes
 > `game_plan.md` / `game_plan_v2.md` (historical context). The locked decisions (D1–D14)
@@ -54,7 +54,11 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   - **Alliances = defense pact + AI coordination**: attacking a member declares war on both;
     AI coordinate attacks via the existing joint-attack logic.
   - Player actions: send money, money-only trade deals (income boost both sides), propose NAP,
-    propose alliance, declare war, sanctions (income penalty).
+    propose alliance, declare war, sanctions (income penalty), propose white peace.
+  - **White peace** (added 2026-12-07 after A1 playtest — wars must not be total-or-death):
+    either side ends a war at the status quo (no territory changes, back to Neutral, small
+    opinion recovery). The AI accepts when at a disadvantage or not hostile; losing AIs also
+    sue for peace via the proposal popup. Conditional peace/surrender stays deferred (B4).
   - Consequences: unprovoked aggression tanks opinion and, at a threshold, triggers defensive
     coalitions against the aggressor; breaking a NAP = large opinion hit + aggression spike.
   - AI: proposal acceptance from opinion + threat assessment + self-preservation (won't ally

@@ -18,6 +18,10 @@ var _money_popup: PanelContainer
 var _money_popup_target: String = ""
 var _money_popup_lbl: Label
 var _refresh_timer: float = 0.0
+# Two-step confirm on the peace button (misclick protection): the faction
+# currently armed, and how long it has been armed (auto-disarms after 3 s).
+var _peace_confirm_faction: String = ""
+var _peace_confirm_age: float = 0.0
 
 # Bipolar opinion bar (-range..+range around a centre tick) or a unipolar
 # meter (0..range) when bipolar == false. Drawn from theme tokens only.
@@ -82,6 +86,14 @@ func _process(delta: float) -> void:
 	# refreshes happen through the GameRules signals.
 	if not visible:
 		return
+	# The peace confirmation disarms itself after 3 s so a stray first click
+	# can never end a war much later.
+	if _peace_confirm_faction != "":
+		_peace_confirm_age += delta
+		if _peace_confirm_age >= 3.0:
+			_peace_confirm_faction = ""
+			_peace_confirm_age = 0.0
+			refresh()
 	_refresh_timer += delta
 	if _refresh_timer >= 0.5:
 		_refresh_timer = 0.0
@@ -140,7 +152,19 @@ func _build_ui() -> void:
 	agg_val.theme_type_variation = &"MutedLabel"
 	agg_val.name = "AggressionValue"
 	agg_row.add_child(agg_val)
-	
+
+	# Direction hint: every player action moves the AI's opinion of YOU (that
+	# is the direction the acceptance model reads), so that is what the bars
+	# show — 2026-12-07 playtest feedback: the old player->AI direction made
+	# every action look like it changed nothing.
+	var hint_lbl := Label.new()
+	hint_lbl.text = "Bars show each faction's opinion of you — it drives their decisions."
+	hint_lbl.theme_type_variation = &"MutedLabel"
+	hint_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(hint_lbl)
+
 	# Faction rows
 	for f in GameState.DIPLOMACY_FACTIONS:
 		if f == MultiplayerManager.local_faction:
@@ -193,6 +217,7 @@ func _build_faction_row(faction: String, parent: VBoxContainer) -> Dictionary:
 	opinion_bar.bipolar = true
 	opinion_bar.custom_minimum_size = Vector2(110, 10)
 	opinion_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	opinion_bar.tooltip_text = "Their opinion of you (−100…+100) — donations, pacts, and your actions move it"
 	top.add_child(opinion_bar)
 	var opinion_lbl := Label.new()
 	opinion_lbl.theme_type_variation = &"MutedLabel"
@@ -233,7 +258,7 @@ func _build_faction_row(faction: String, parent: VBoxContainer) -> Dictionary:
 	var war_btn := _make_row_button("Declare War")
 	war_btn.theme_type_variation = &"DangerButton"
 	war_btn.tooltip_text = "Declare war — required before attacking this faction"
-	war_btn.pressed.connect(func(): _do_action("declare_war", faction))
+	war_btn.pressed.connect(_on_war_button_pressed.bind(faction))
 	btn_row.add_child(war_btn)
 	
 	var sanction_btn := _make_row_button("Sanctions")
@@ -247,6 +272,7 @@ func _build_faction_row(faction: String, parent: VBoxContainer) -> Dictionary:
 	btn_row.add_child(sanction_btn)
 	
 	return {
+		"name_lbl": name_lbl,
 		"status_lbl": status_lbl,
 		"detail_lbl": detail_lbl,
 		"opinion_bar": opinion_bar,
@@ -323,6 +349,23 @@ func _open_money_popup(faction: String) -> void:
 func _send_money(faction: String, amount: float) -> void:
 	_do_action("send_money", faction, amount)
 
+# The war button doubles as the peace button: "Declare War" when the pair is
+# neutral, "Propose Peace" when at war — with a two-step confirm so ending a
+# war can't happen on a stray click.
+func _on_war_button_pressed(faction: String) -> void:
+	if GameRules.is_at_war(MultiplayerManager.local_faction, faction):
+		if _peace_confirm_faction != faction:
+			SoundManager.play_click_sound()
+			_peace_confirm_faction = faction
+			_peace_confirm_age = 0.0
+			refresh()
+			return
+		_peace_confirm_faction = ""
+		_peace_confirm_age = 0.0
+		_do_action("propose_white_peace", faction)
+	else:
+		_do_action("declare_war", faction)
+
 # ─── Actions (routed through GameRules; MP goes via the server RPC) ─────────
 
 func _do_action(kind: String, faction: String, amount: float = 0.0) -> void:
@@ -334,6 +377,8 @@ func _do_action(kind: String, faction: String, amount: float = 0.0) -> void:
 	match kind:
 		"declare_war":
 			err = GameRules.declare_war(faction)
+		"propose_white_peace":
+			err = GameRules.propose_white_peace(faction)
 		"send_money":
 			err = GameRules.send_money(faction, amount)
 		"propose_nap":
@@ -363,9 +408,17 @@ func refresh() -> void:
 	
 	for faction in _faction_rows:
 		var row: Dictionary = _faction_rows[faction]
+		# Card title tracks the faction's CURRENT country/leader name — factions
+		# are renamed to their starting country at claim time (e.g. "Croatia",
+		# "KOS"), but the rows are built before the claim, so the label must be
+		# refreshed here (matches the Event Log, which reads the live names).
+		var name_lbl: Label = row["name_lbl"]
+		name_lbl.text = String(GameState.FACTIONS[faction]["name"])
+		name_lbl.add_theme_color_override("font_color", GameState.FACTIONS[faction]["color"])
 		var eliminated: bool = GameState.faction_is_eliminated(faction)
 		var status: String = GameState.get_display_status(local, faction)
-		var opinion: float = GameState.get_diplomacy_opinion(local, faction)
+		# Their opinion of YOU — the direction the AI acceptance model reads.
+		var opinion: float = GameState.get_diplomacy_opinion(faction, local)
 		var at_war: bool = GameRules.is_at_war(local, faction)
 		var pact_status: String = GameState.get_diplomacy_status(local, faction)
 		var sanctioned: bool = GameState.diplomacy_sanctions.has(local + "|" + faction)
@@ -404,11 +457,18 @@ func refresh() -> void:
 		var war_btn: Button = row["war_btn"]
 		var sanction_btn: Button = row["sanction_btn"]
 		if at_war:
-			war_btn.text = "At War"
-			war_btn.disabled = true
+			# Wars end by white peace (or elimination) — the button offers it.
+			if _peace_confirm_faction == faction:
+				war_btn.text = "Confirm Peace?"
+				war_btn.tooltip_text = "Click again to end the war — status quo, borders unchanged"
+			else:
+				war_btn.text = "Propose Peace"
+				war_btn.tooltip_text = "Propose a White Peace — ends the war, borders unchanged"
+			war_btn.disabled = eliminated
 		else:
 			war_btn.text = "Declare War"
 			war_btn.disabled = eliminated
+			war_btn.tooltip_text = "Declare war — required before attacking this faction"
 		if sanctioned:
 			sanction_btn.text = "Lift Sanctions"
 		else:
@@ -436,6 +496,6 @@ func _event_color(kind: String) -> Color:
 	match kind:
 		"war_declared", "pact_broken", "coalition", "coalition_end", "unprovoked", "eliminated", "sanctions", "proposal_declined":
 			return UITheme.COLOR_TEXT_DANGER
-		"nap_signed", "alliance_signed", "trade_signed", "sanctions_lifted":
+		"nap_signed", "alliance_signed", "trade_signed", "sanctions_lifted", "peace_signed":
 			return UITheme.COLOR_TEXT_SUCCESS
 	return UITheme.COLOR_TEXT_SECONDARY

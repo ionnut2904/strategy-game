@@ -37,6 +37,7 @@ var left_sidebar: VBoxContainer
 var leaderboard_panel: PanelContainer
 var leaderboard_vbox: VBoxContainer
 var _leaderboard_rows: Dictionary = {} # faction_key -> { hbox, name_lbl, stats_lbl }
+var _leaderboard_restore_visible: bool = true # visibility to restore after the diplomacy panel closes
 
 # Country Info Panel
 var country_panel: PanelContainer
@@ -319,7 +320,7 @@ func update_diplomacy_status_icons() -> void:
 				icon = "😠"
 		lbl.text = icon
 		lbl.visible = icon != ""
-		lbl.tooltip_text = GameState.FACTIONS[f]["name"] + " — " + st.capitalize() + " (opinion " + str(int(GameState.get_diplomacy_opinion(local, f))) + ")"
+		lbl.tooltip_text = GameState.FACTIONS[f]["name"] + " — " + st.capitalize() + " (their view of you: " + str(int(GameState.get_diplomacy_opinion(f, local))) + ")"
 
 # ─── Diplomacy proposal popup (Milestone A1) ─────────────────────────────────
 # Fullscreen scrim + centered modal, shown when an AI faction proposes a pact
@@ -397,6 +398,8 @@ func _on_diplomacy_proposal_received(proposal: Dictionary) -> void:
 			body = from_name + " proposes a full Alliance. Attacking either member declares war on both."
 		"trade":
 			body = from_name + " proposes a Trade Deal. Both sides gain +money income until war or sanctions."
+		"peace":
+			body = from_name + " proposes a White Peace. The war ends immediately — no territory changes, and relations return to Neutral."
 	_proposal_body_lbl.text = body
 	SoundManager.play_synth_beep(440.0, 0.08, 0.0, "sine")
 	proposal_popup.show()
@@ -517,10 +520,21 @@ func _setup_leaderboard_ui() -> void:
 
 	update_leaderboard()
 
+# The diplomacy panel occupies the same right-side space as the leaderboard;
+# hide the leaderboard while it is open so the two texts do not bleed through,
+# and restore whatever its previous visibility was when it closes.
+func set_leaderboard_obscured(obscured: bool) -> void:
+	if leaderboard_panel == null:
+		return
+	if obscured:
+		_leaderboard_restore_visible = leaderboard_panel.visible
+		leaderboard_panel.visible = false
+	else:
+		leaderboard_panel.visible = _leaderboard_restore_visible
+
 func update_leaderboard() -> void:
 	if not leaderboard_vbox:
 		return
-
 	var stats := {}
 	for f_key in GameState.FACTIONS.keys():
 		stats[f_key] = {

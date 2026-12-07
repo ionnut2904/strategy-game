@@ -2,6 +2,34 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.37] - 2026-12-07
+
+### Fixed
+- **Diplomacy card titles now show the faction's current country/leader name** ([diplomacy_panel.gd](file:///E:/Projects/idk-demo/new-game-project/ui/diplomacy_panel.gd)): rows are built in `_ready()` *before* the player claims a country, so titles kept the generic defaults ("Red Alliance", "Green Republic"). Factions are renamed to their starting country at claim time (`claim_starting_country` → `FACTIONS[f]["name"] = country["name"]`, e.g. "Croatia", or the code "KOS" when the country has no name entry) — the title is now refreshed from the live name on every panel refresh, matching the Event Log.
+- **Faction Leaderboard hidden while the Diplomacy panel is open** ([hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd), [main.gd](file:///E:/Projects/idk-demo/new-game-project/scenes/main.gd)): the two panels share the right side of the screen, so leaderboard text bled through the diplomacy card rows. `HUD.set_leaderboard_obscured()` remembers the previous visibility and restores it on close; all panel visibility paths (toggle, game over, menu, selection) now go through one `main.gd` chokepoint, `set_diplomacy_panel_visible()`, so a forced hide can never leave the leaderboard permanently invisible.
+
+### Changed
+- **War declarations are real penalties** (`GameRules.DIPLOMACY_CONFIG`, [game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd)): a plain declaration now immediately adds **+15 aggression** to the declarer (`aggression_per_war_declaration`) and drops the target's opinion of the declarer by **−45** (`war_declaration_opinion_hit`, was −10). Pact-break declarations keep their existing larger opinion hits and aggression spikes.
+- **Verified**: [diag_diplomacy.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_diplomacy.gd) — white-peace expectations updated for the new declaration hit; new checks for −45 opinion and +15 aggression after player and AI declarations. `test_game_core` PASS, smoke test exit 0.
+
+## [2.0.0-alpha.36] - 2026-12-07
+
+### Fixed
+- **Diplomacy panel now shows the opinion that actually matters** ([diplomacy_panel.gd](file:///E:/Projects/idk-demo/new-game-project/ui/diplomacy_panel.gd), [hud.gd](file:///E:/Projects/idk-demo/new-game-project/ui/hud.gd)): playtest feedback said opinion "doesn't change whatever you do" — every player action (donation, war declaration, sanctions) moves the **AI's opinion of the player**, but the panel bars and top-bar tooltips displayed the **player's opinion of the AI**, a direction nothing in the code reads. Both now show each faction's opinion of you ("their view of you"), with a hint line in the panel explaining the direction.
+
+### Changed
+- **Opinion tuning so actions stick** (`GameRules.DIPLOMACY_CONFIG`): drift toward 0 slowed **0.4/s → 0.1/s** (a max donation used to decay to zero in ~37 s), donation cap **15 → 25**, threat pressure softened **0.1 → 0.05**/opinion-per-s so donations can offset it.
+- **Declines explain themselves**: NAP/alliance/trade declines now log the reason — the opinion gap ("opinion 12, need 20") or the leader rule ("they refuse to ally the strongest military power") — instead of a generic "declined".
+
+### Added
+- **White peace — wars are no longer total-or-death** ([game_rules.gd](file:///E:/Projects/idk-demo/new-game-project/state/game_rules.gd) `propose_white_peace`, [diplomacy_rule.gd](file:///E:/Projects/idk-demo/new-game-project/state/rules/diplomacy_rule.gd) `apply_white_peace` / `white_peace_refusal_reason`):
+  - At war, the diplomacy panel's war button becomes **Propose Peace** — two-step confirm (auto-disarms after 3 s, misclick protection). A signed white peace ends that war pair: status quo (no territory changes), both sides back to Neutral, +5 opinion recovery both ways.
+  - AI acceptance model: accepts when at a military disadvantage (self-preservation) or when opinion ≥ `ai_accept_peace_opinion` (+10); otherwise refuses ("they believe they are winning") — a winning war can still be fought to the end.
+  - **Losing AIs sue for peace**: a faction at war while outmatched proposes white peace to the player through the existing Accept/Decline popup (45 s per-pair cooldown); AI→AI peace resolves instantly with the same model.
+  - `peace_signed` gets a toast (softer tone than war events) and a green event-log entry; `propose_white_peace` added to the server-authoritative MP RPC ([multiplayer_manager.gd](file:///E:/Projects/idk-demo/new-game-project/state/multiplayer_manager.gd)).
+- **Verified**: [diag_diplomacy.gd](file:///E:/Projects/idk-demo/new-game-project/tools/diag_diplomacy.gd) — **103/103 checks pass** (new §15 white peace: player-proposed accept when losing / refuse when winning / retry cooldown / outside-war rejection, AI-sued peace accepted via the popup; leader-refusal reason check; donation cap updated to 25). `test_game_core` PASS, smoke test exit 0, diplomacy tick **0.097 ms** (unchanged). Docs updated: [rules_pipeline.md](file:///E:/Projects/idk-demo/new-game-project/docs/rules_pipeline.md) §6.
+- **Still deferred**: conditional peace/surrender (territory or tribute terms), military access (B2), resource trade (B1), diplomacy depth (B4).
+
 ## [2.0.0-alpha.35] - 2026-12-07
 
 ### Added

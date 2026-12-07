@@ -41,10 +41,11 @@ const DIFFICULTY_CONFIG = {
 # sites). Structural values (the -100..+100 opinion range, the faction list,
 # the event-log cap) live in GameState; this dict is pure tuning.
 const DIPLOMACY_CONFIG = {
-	"opinion_drift_rate": 0.4,               # opinion/s every pair drifts toward 0
+	"opinion_drift_rate": 0.1,               # opinion/s every pair drifts toward 0 (slow — actions must be able to matter)
 	"hostile_threshold": -50.0,              # derived "Hostile" display status below this
 	"war_declaration_opinion": -60.0,        # AI declares war at/below this opinion
-	"war_declaration_opinion_hit": -10.0,    # victim's opinion shift on a plain declaration
+	"war_declaration_opinion_hit": -45.0,    # victim's opinion of the declarer (a declaration is itself aggression)
+	"aggression_per_war_declaration": 15.0,  # declarer's aggression meter on a plain declaration
 	"unprovoked_attack_opinion_hit": -20.0,  # victim -> attacker on a surprise attack
 	"third_party_attack_opinion_hit": -5.0,  # every bystander -> attacker
 	"ally_attack_opinion_hit": -40.0,        # attacking a NAP/allied partner (base)
@@ -58,12 +59,12 @@ const DIPLOMACY_CONFIG = {
 	"coalition_aggression_threshold": 50.0,
 	"coalition_opinion_bound": -20.0,        # factions below this opinion join a coalition
 	"threat_scale": 400.0,                   # troop gap per threat point
-	"threat_pressure_rate": 0.1,             # opinion/s per threat point
+	"threat_pressure_rate": 0.05,            # opinion/s per threat point (softened so donations can offset it)
 	"threat_cap": 10.0,
 	"shared_enemy_drift_rate": 0.15,         # opinion/s toward a common foe
 	"shared_enemy_cap": 20.0,
 	"donation_opinion_per_money": 0.05,      # +1 opinion per $20 sent
-	"donation_opinion_cap": 15.0,
+	"donation_opinion_cap": 25.0,
 	"trade_income_bonus": 0.10,              # gross money income per active deal
 	"trade_sign_opinion": 15.0,
 	"nap_sign_opinion": 10.0,
@@ -77,7 +78,13 @@ const DIPLOMACY_CONFIG = {
 	"ai_proposal_chance": 0.15,              # per eligible AI pair per wave
 	"ai_player_proposal_chance": 0.10,       # per eligible AI-vs-human pair per wave
 	"ai_war_declaration_cooldown": 30.0,     # seconds between AI declarations
-	"player_proposal_cooldown": 10.0         # spam guard per player->AI pair
+	"player_proposal_cooldown": 10.0,        # spam guard per player->AI pair
+	# White peace (ends a war without conquest: status quo, back to Neutral)
+	"white_peace_opinion_recovery": 5.0,     # both ways on signing — a small reconciliation
+	"ai_accept_peace_opinion": 10.0,         # AI also accepts peace at/above this opinion (even when winning)
+	"ai_peace_proposal_chance": 0.2,         # per losing AI faction per proposal wave
+	"ai_peace_proposal_cooldown": 45.0,      # seconds between peace asks from the same AI pair
+	"white_peace_retry_cooldown": 20.0       # spam guard per player->AI pair after a refusal
 }
 
 func get_difficulty_setting(key: String, default_value):
@@ -798,6 +805,8 @@ func pact_label(pact_type: String) -> String:
 			return "Alliance"
 		"trade":
 			return "Trade Deal"
+		"peace":
+			return "White Peace"
 	return pact_type
 
 func has_trade_deal_between(faction_a: String, faction_b: String) -> bool:
@@ -879,12 +888,45 @@ func _propose_pact(target_faction: String, pact_type: String, actor: String) -> 
 	var pair_key: String = actor_faction + "|" + target_faction
 	if rule.proposal_cooldowns.has(pair_key):
 		return "They need time to think — try again shortly."
-	if not rule.evaluate_ai_acceptance(target_faction, actor_faction, pact_type):
+	# Declines carry a reason (opinion band, leader rule, …) so the player
+	# knows what to fix instead of guessing (2026-12-07 playtest feedback).
+	var refusal: String = rule.acceptance_refusal_reason(target_faction, actor_faction, pact_type)
+	if refusal != "":
 		rule.proposal_cooldowns[pair_key] = DIPLOMACY_CONFIG["player_proposal_cooldown"]
-		GameState.log_diplomacy_event("proposal_declined", GameState.FACTIONS[target_faction]["name"] + " declined " + GameState.FACTIONS[actor_faction]["name"] + "'s " + pact_label(pact_type) + ".")
+		GameState.log_diplomacy_event("proposal_declined", GameState.FACTIONS[target_faction]["name"] + " declined " + GameState.FACTIONS[actor_faction]["name"] + "'s " + pact_label(pact_type) + " — " + refusal + ".")
 		return ""
 	rule.proposal_cooldowns[pair_key] = DIPLOMACY_CONFIG["player_proposal_cooldown"]
 	rule.apply_signed_pact(actor_faction, target_faction, pact_type)
+	return ""
+
+# White peace (2026-12-07): ends a war without conquest — status quo, both
+# sides back to Neutral, small opinion recovery. Player->AI resolves instantly
+# with the same acceptance model the AI proposals use; refusals set a retry
+# cooldown so the button can't be spammed.
+func propose_white_peace(target_faction: String, actor: String = "") -> String:
+	var actor_faction: String = actor if actor != "" else MultiplayerManager.local_faction
+	if GameState.current_phase != "playing" and GameState.current_phase != "waiting_for_first_move":
+		return "Game is not in progress."
+	if not GameState.FACTIONS.has(target_faction) or target_faction == "neutral":
+		return "Invalid faction."
+	if target_faction == actor_faction:
+		return "Invalid faction."
+	if GameState.faction_is_eliminated(actor_faction) or GameState.faction_is_eliminated(target_faction):
+		return "That faction no longer exists."
+	if not is_at_war(actor_faction, target_faction):
+		return "You are not at war with " + GameState.FACTIONS[target_faction]["name"] + "."
+	var rule = get_diplomacy_rule()
+	if rule == null:
+		return "Diplomacy engine unavailable."
+	var pair_key: String = actor_faction + "|" + target_faction
+	if rule.proposal_cooldowns.has(pair_key):
+		return "They need time to think — try again shortly."
+	var refusal: String = rule.white_peace_refusal_reason(target_faction, actor_faction)
+	rule.proposal_cooldowns[pair_key] = DIPLOMACY_CONFIG["white_peace_retry_cooldown"]
+	if refusal != "":
+		GameState.log_diplomacy_event("proposal_declined", GameState.FACTIONS[target_faction]["name"] + " refused " + GameState.FACTIONS[actor_faction]["name"] + "'s white peace — " + refusal + ".")
+		return ""
+	rule.apply_white_peace(actor_faction, target_faction)
 	return ""
 
 func declare_war(target_faction: String, actor: String = "") -> String:
@@ -914,7 +956,11 @@ func declare_war_between(declarer: String, target_faction: String) -> String:
 		GameState.diplomacy_aggression[declarer] = float(GameState.diplomacy_aggression.get(declarer, 0.0)) + aggression_add
 		GameState.log_diplomacy_event("pact_broken", declarer_name + " broke its " + pact_label(prior_status) + " and declared war on " + target_name + "!")
 	else:
+		# A declaration is itself an act of aggression: the target's opinion of
+		# the declarer tanks, and the declarer's aggression meter rises at once
+		# (2026-12-07 polish — declarations used to cost nothing).
 		GameState.adjust_diplomacy_opinion(target_faction, declarer, cfg["war_declaration_opinion_hit"])
+		GameState.diplomacy_aggression[declarer] = float(GameState.diplomacy_aggression.get(declarer, 0.0)) + cfg["aggression_per_war_declaration"]
 		GameState.log_diplomacy_event("war_declared", declarer_name + " declared war on " + target_name + "!")
 	# War kills any trade deal between the pair — deals are permanent
 	# relationship markers, not timers (ROADMAP A1).

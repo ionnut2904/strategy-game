@@ -183,6 +183,8 @@ func server_request_diplomacy_action(kind: String, faction: String, amount: floa
 	match kind:
 		"declare_war":
 			err = GameRules.declare_war(faction, actor_faction)
+		"propose_white_peace":
+			err = GameRules.propose_white_peace(faction, actor_faction)
 		"send_money":
 			err = GameRules.send_money(faction, amount, actor_faction)
 		"propose_nap":
