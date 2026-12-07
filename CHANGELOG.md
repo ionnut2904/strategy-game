@@ -2,6 +2,39 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.41] - 2026-12-07
+
+### Added
+- **B1 data foundation — `world_stats.json` pipeline** ([generate_world_stats.py](new-game-project/generate_world_stats.py), [assets/data_sources](new-game-project/assets/data_sources)): reproducible Python build from committed raw snapshots (OWID/WPP 2024 population, OWID/EIA oil+coal physical production/reserves, OWID/USGS iron ore, World Bank `NV.IND.MANF.CD`, Natural Earth populated places). Emits [world_stats.json](new-game-project/assets/world_stats.json), [coverage_report.json](new-game-project/assets/coverage_report.json), [region_populations.json](new-game-project/assets/region_populations.json), [region_features.json](new-game-project/assets/region_features.json); `--refresh` re-downloads, `--check` validates offline. Raw snapshots + SHA-256 manifest + CREDITS are committed.
+- **V11c region rework — 893 regions (D6/D15)**: hook re-run on the generated population/urban-centre data, then gated regeneration ([regenerate_regions_v11.gd](new-game-project/tools/regenerate_regions_v11.gd)) merged 938 → **893 regions**, zero collapses, SYR 3→3, 12 capital misses fixed by a nearest-region fallback. H1 was refined to **H1c** (region population ≥250k AND a real urban centre ≥250k, Natural Earth) because literal area-share H1 restored 73 of the 84 merges (938→928) and nearly cancelled V11. [region_id_map.json](new-game-project/assets/region_id_map.json) maps old ids to new for save migration. Over-22 countries (USA 26, RUS 25, CHN 23, IND 23) are reported and accepted as a rendering convenience, not a design rule.
+- **D7 population live**: real country/region population replaces the cosmetic random stats; tax income is population-based (`GameRules.TAX_PER_CAPITA_PER_SEC` + admin floor, industry multiplier); per-country **manpower** pools (2% of population, floor 100k) gate mobilize and regenerate slowly; casualties from resolved battles and canceled operation branches deplete them; first owner is full efficiency, later captures are occupied (×0.6). Mobilize is centralized in `GameRules.mobilize_country()` for HUD/AI/multiplayer.
+- **D8 real endowments**: per-country oil/coal/iron production from the asset replaces the random tick and hardcoded major-producer lists; yields normalize the world's top producer to `RESOURCE_TOP_YIELD_PER_SEC`, aggregate per faction, and still benefit from regional factories and the coal energy bonus.
+- **Tools/tests**: [diag_b1_economy.gd](new-game-project/tools/diag_b1_economy.gd) checks coverage/sums, income inequality, mobilize/manpower refusal, occupation discount, battle casualties, and `update_faction_incomes` <2 ms.
+
+### Changed
+- `GameState` loads `world_stats.json` before regions, moves the first income pass after subnational data, and keeps population/endowments derived-from-asset (only `manpower` + `home_faction` are saved). Saves are version `1.1`; old saves get full pools/current-owner home and merged-region building remapping instead of silent loss.
+- `economy_rule.gd` is now the single accrual path: it applies `faction_incomes` (fixing the old duplicated money formula and the `income × 5.0` resource bug), preserves leftover growth time at higher speeds, and handles desertion + manpower regen.
+- `MAX_TROOPS` reconciled to **200** (the de-facto validation/HUD cap) and used by AI/multiplayer; `update_faction_incomes` caches per-country tax/yield rates and stays ~0.1 ms.
+- Splits apportion population, endowments and manpower by the actual split area; merge-back sums them and restores the country's base stats on cleanup. HUD shows real population/manpower/treasury, disables Mobilize with a reason, and shows faction manpower in the resource bar.
+- `docs/b1-data-sourcing.md` §10 records the implemented sources and corrections (dead WB indicator codes, physical EIA units, 2024 WPP file, coal-reserves source, 18-country iron coverage); `docs/b1-region-merge-analysis.md` §10 records the hook re-run/regeneration; ROADMAP/AGENTS updated.
+
+### Fixed
+- Population no longer includes 2100 projections (capped at reference year 2024).
+- Region population sums are exact per country after integer rounding (residual assigned to the largest region).
+- Pre-merge regional buildings survive the 938→893 change via `region_id_map.json`.
+
+### Verified
+- Smoke exit 0 with `Loaded 201 countries`, `Loaded 893 subnational regions`, `Loaded 174 capital cities`, no SCRIPT ERROR.
+- `test_game_core` PASS; `diag_b1_economy` PASS; `diag_diplomacy` 106/106 PASS; `diag_regional_buildings` PASS; `diag_b1_save_migration` PASS (removed-region building remap + legacy manpower/home defaults); `diag_split_cleanup_fix` PASS; `diag_split_seam` clean (area ratio 1.0, 0 interior seams); `diag_subnational_chunk_verify` PASS at 893 regions; `render_profile` PROFILE_DONE (C07 income recalc ~0.1 ms, C08 building cache ~1.95 ms, U18 first 2D entry ~405 ms exempt).
+
+## [2.0.0-alpha.40] - 2026-12-07
+
+### Added
+- **B1 research deliverables (design-only; no gameplay or asset change):**
+  - [docs/b1-data-sourcing.md](docs/b1-data-sourcing.md): modern population/endowment dataset stack — OWID/WPP + World Bank cross-check (population), area-share subnational approximation with WorldPop zonal-stats upgrade path, OWID oil, USGS coal/iron, World Bank manufacturing value added (industry proxy); licensing notes (IEA/GADM rejected), proposed `world_stats.json` schema, coverage-gap override strategy.
+  - [docs/b1-region-merge-analysis.md](docs/b1-region-merge-analysis.md) + [tools/analyze_region_merge.gd](new-game-project/tools/analyze_region_merge.gd) (read-only headless analysis): 13-variant gameplay-criteria sweep over the 938 regions with per-country CSV (`b1_merge_analysis.log`). **V11 criteria adopted** (ROADMAP D15): 854 regions today, zero collapses of ≥4-region countries; dataset regeneration gated on the population/site hook re-run (~750–900 band expected).
+  - [ROADMAP.md](ROADMAP.md): D15 (V11 adoption), A3 perf-gate exception for the one-time first 2D cold build, A1 completion status recorded.
+
 ## [2.0.0-alpha.39] - 2026-12-07
 
 ### Fixed

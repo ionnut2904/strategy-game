@@ -1,0 +1,38 @@
+{
+  "ATA": {
+    "population": {
+      "value": 0,
+      "unit": "persons",
+      "year": 2024,
+      "source_url": "https://www.ats.aq/e/antarctictreaty.html",
+      "note": "No permanent population; research stations only. Antarctic Treaty area."
+    }
+  },
+  "KAS": {
+    "population": {
+      "value": 0,
+      "unit": "persons",
+      "year": 2024,
+      "source_url": "https://en.wikipedia.org/wiki/Siachen_Glacier",
+      "note": "Uninhabited Siachen/Karakoram sliver (geometry-verified ~2,116 km2); no civilian population."
+    }
+  },
+  "CYN": {
+    "population": {
+      "value": 382836,
+      "unit": "persons",
+      "year": 2021,
+      "source_url": "https://en.wikipedia.org/wiki/Northern_Cyprus",
+      "note": "2021 TRNC census figure. Verify against the TRNC State Planning Organization before shipping."
+    }
+  },
+  "SOL": {
+    "population": {
+      "value": 5700000,
+      "unit": "persons",
+      "year": 2024,
+      "source_url": "https://en.wikipedia.org/wiki/Somaliland",
+      "note": "~5.7M 2024 estimate. Verify against UNFPA Somalia / Somaliland official estimate before shipping."
+    }
+  }
+}

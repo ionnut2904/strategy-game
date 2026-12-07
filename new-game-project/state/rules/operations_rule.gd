@@ -39,10 +39,17 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 				active_sources.append(src)
 				new_total_force += src["force"]
 			else:
-				canceled_sources.append(src["code"])
+				canceled_sources.append({"code": src["code"], "force": int(src["force"])})
 		
 		op["sources"] = active_sources
 		op["total_force"] = new_total_force
+
+		# B1: troops lost with a canceled branch are casualties. They were already
+		# removed from army_strength at launch, so this is the only manpower charge.
+		for canceled in canceled_sources:
+			context.apply_manpower_losses(String(canceled["code"]), int(canceled["force"]))
+		if not canceled_sources.is_empty():
+			GameState.update_faction_incomes()
 		
 		if op["sources"].is_empty():
 			op["canceled"] = true
@@ -62,7 +69,7 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 								break
 						if contains_target:
 							for c_src in canceled_sources:
-								active_op["waiting_for_sources"].erase(c_src)
+								active_op["waiting_for_sources"].erase(c_src["code"])
 							if active_op["waiting_for_sources"].is_empty():
 								active_op["is_staged"] = false
 			continue
@@ -102,7 +109,10 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 		"attack_force": op["total_force"],
 		"conquered": false,
 		"defender_remaining": 0,
-		"success": false
+		"success": false,
+		"attacker_losses": 0,
+		"defender_losses": 0,
+		"source_losses": {}
 	}
 	
 	if is_reinforcement:
@@ -156,15 +166,20 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 			outcome["success"] = true
 	else:
 		var target_code = op["target_code"]
+		var old_defender_strength := int(countries[target_code]["army_strength"])
 		var multiplier = GameRules.get_defense_multiplier(target_code)
 		var effective_strength = ceil(countries[target_code]["army_strength"] * multiplier)
 		var diff = op["total_force"] - effective_strength
+		var attacker_losses := 0
+		var defender_losses := 0
 		if diff > 0:
 			# Conquered!
 			context.set_country_owner(target_code, op["attacker_faction"])
 			var current_strength = countries[target_code]["army_strength"]
 			context.modify_country_army_strength(target_code, int(diff) - current_strength)
 			context.set_cooldown(target_code, GameRules.CONQUER_COOLDOWN)
+			attacker_losses = int(effective_strength)
+			defender_losses = old_defender_strength
 			
 			if GameRules.entrenched_countries.has(target_code):
 				context.remove_entrenched(target_code)
@@ -205,6 +220,8 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 			var target_troops_new = int(ceil(float(effective_strength - op["total_force"]) / multiplier))
 			target_troops_new = max(1, target_troops_new) # Ensure at least 1 defender remains
 			context.modify_country_army_strength(target_code, target_troops_new - current_strength)
+			attacker_losses = int(op["total_force"])
+			defender_losses = maxi(0, old_defender_strength - target_troops_new)
 			
 			context.set_entrenched(target_code, GameRules.ENTRENCH_DURATION)
 			context.set_cooldown(target_code, GameRules.DEFENDED_COOLDOWN)
@@ -214,5 +231,36 @@ func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 			
 			if GameRules:
 				GameRules.defense_multiplier_changed.emit(target_code, GameRules.ENTRENCHED_DEFENSE_MULTIPLIER)
-				
+
+		# B1: real casualties deplete the manpower pools. Troops removed at
+		# launch are not charged here; only troops destroyed in resolution are.
+		if attacker_losses > 0 or defender_losses > 0:
+			var source_losses := _distribute_attacker_losses(op, attacker_losses)
+			outcome["attacker_losses"] = attacker_losses
+			outcome["defender_losses"] = defender_losses
+			outcome["source_losses"] = source_losses
+			for src_code in source_losses.keys():
+				context.apply_manpower_losses(String(src_code), int(source_losses[src_code]))
+			context.apply_manpower_losses(target_code, defender_losses)
+			GameState.update_faction_incomes()
+
 	return outcome
+
+func _distribute_attacker_losses(op: Dictionary, total_losses: int) -> Dictionary:
+	var out := {}
+	var total_force := int(op.get("total_force", 0))
+	if total_losses <= 0 or total_force <= 0:
+		return out
+	var assigned := 0
+	for src in op.get("sources", []):
+		var force := int(src.get("force", 0))
+		var share := int(float(total_losses) * float(force) / float(total_force))
+		out[src["code"]] = share
+		assigned += share
+	var remainder := total_losses - assigned
+	if remainder > 0:
+		for src in op.get("sources", []):
+			if int(src.get("force", 0)) > 0:
+				out[src["code"]] = int(out.get(src["code"], 0)) + remainder
+				break
+	return out

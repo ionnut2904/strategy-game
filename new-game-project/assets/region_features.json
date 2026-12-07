@@ -1,0 +1,3574 @@
+{
+  "AFG-1": {
+    "sites": 0,
+    "urban_center_pop": 715542
+  },
+  "AFG-12": {
+    "sites": 0,
+    "urban_center_pop": 458151
+  },
+  "AFG-18": {
+    "sites": 0,
+    "urban_center_pop": 597971
+  },
+  "AFG-2": {
+    "sites": 0,
+    "urban_center_pop": 201546
+  },
+  "AFG-28": {
+    "sites": 0,
+    "urban_center_pop": 13737
+  },
+  "AFG-29": {
+    "sites": 0,
+    "urban_center_pop": 61863
+  },
+  "AFG-34": {
+    "sites": 0,
+    "urban_center_pop": 3277000
+  },
+  "AFG-4": {
+    "sites": 0,
+    "urban_center_pop": 73647
+  },
+  "AFG-7": {
+    "sites": 0,
+    "urban_center_pop": 481009
+  },
+  "AGO-1": {
+    "sites": 0,
+    "urban_center_pop": 30000
+  },
+  "AGO-10": {
+    "sites": 0,
+    "urban_center_pop": 33277
+  },
+  "AGO-11": {
+    "sites": 0,
+    "urban_center_pop": 114286
+  },
+  "AGO-13": {
+    "sites": 0,
+    "urban_center_pop": 125856
+  },
+  "AGO-16": {
+    "sites": 0,
+    "urban_center_pop": 5172900
+  },
+  "AGO-2": {
+    "sites": 0,
+    "urban_center_pop": 21115
+  },
+  "AGO-3": {
+    "sites": 0,
+    "urban_center_pop": 41316
+  },
+  "AGO-4": {
+    "sites": 0,
+    "urban_center_pop": 80000
+  },
+  "AGO-5": {
+    "sites": 0,
+    "urban_center_pop": 10169
+  },
+  "AGO-6": {
+    "sites": 0,
+    "urban_center_pop": 125632
+  },
+  "AGO-8": {
+    "sites": 0,
+    "urban_center_pop": 132900
+  },
+  "AGO-9": {
+    "sites": 0,
+    "urban_center_pop": 1100000
+  },
+  "ALB-4": {
+    "sites": 0,
+    "urban_center_pop": 895350
+  },
+  "AND-3": {
+    "sites": 0,
+    "urban_center_pop": 53998
+  },
+  "ARE-AZ": {
+    "sites": 0,
+    "urban_center_pop": 1379000
+  },
+  "ARG-1": {
+    "sites": 0,
+    "urban_center_pop": 85700
+  },
+  "ARG-10": {
+    "sites": 0,
+    "urban_center_pop": 1452000
+  },
+  "ARG-11": {
+    "sites": 0,
+    "urban_center_pop": 1203000
+  },
+  "ARG-12": {
+    "sites": 0,
+    "urban_center_pop": 387158
+  },
+  "ARG-13": {
+    "sites": 0,
+    "urban_center_pop": 221383
+  },
+  "ARG-14": {
+    "sites": 0,
+    "urban_center_pop": 162620
+  },
+  "ARG-15": {
+    "sites": 0,
+    "urban_center_pop": 447048
+  },
+  "ARG-16": {
+    "sites": 0,
+    "urban_center_pop": 830000
+  },
+  "ARG-17": {
+    "sites": 0,
+    "urban_center_pop": 354692
+  },
+  "ARG-19": {
+    "sites": 0,
+    "urban_center_pop": 512686
+  },
+  "ARG-2": {
+    "sites": 0,
+    "urban_center_pop": 140850
+  },
+  "ARG-20": {
+    "sites": 0,
+    "urban_center_pop": 305891
+  },
+  "ARG-21": {
+    "sites": 0,
+    "urban_center_pop": 262295
+  },
+  "ARG-22": {
+    "sites": 0,
+    "urban_center_pop": 357119
+  },
+  "ARG-4": {
+    "sites": 0,
+    "urban_center_pop": 12795000
+  },
+  "ARG-5": {
+    "sites": 0,
+    "urban_center_pop": 47814
+  },
+  "ARG-6": {
+    "sites": 0,
+    "urban_center_pop": 242092
+  },
+  "ARG-7": {
+    "sites": 0,
+    "urban_center_pop": 111424
+  },
+  "ARG-8": {
+    "sites": 0,
+    "urban_center_pop": 893000
+  },
+  "ARG-9": {
+    "sites": 0,
+    "urban_center_pop": 432310
+  },
+  "ARG-tierra-del-fuego": {
+    "sites": 0,
+    "urban_center_pop": 58028
+  },
+  "ARM-7": {
+    "sites": 0,
+    "urban_center_pop": 1102000
+  },
+  "ATA-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-2": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-3": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-4": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-AR-CL-GB": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-AR-GB-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-AR-GB-2": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-AU": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-BQ": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-CL": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-CL-GB": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-FR": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-NZ": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATA-marie-byrd-land": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ATG-1": {
+    "sites": 0,
+    "urban_center_pop": 35499
+  },
+  "AUS-NSW": {
+    "sites": 0,
+    "urban_center_pop": 4630000
+  },
+  "AUS-NT": {
+    "sites": 0,
+    "urban_center_pop": 93080
+  },
+  "AUS-QLD": {
+    "sites": 0,
+    "urban_center_pop": 1860000
+  },
+  "AUS-SA": {
+    "sites": 0,
+    "urban_center_pop": 1145000
+  },
+  "AUS-TAS": {
+    "sites": 0,
+    "urban_center_pop": 80870
+  },
+  "AUS-VIC": {
+    "sites": 0,
+    "urban_center_pop": 4170000
+  },
+  "AUS-WA": {
+    "sites": 0,
+    "urban_center_pop": 1532000
+  },
+  "AUT-carinthia": {
+    "sites": 0,
+    "urban_center_pop": 2400000
+  },
+  "AZE-5": {
+    "sites": 0,
+    "urban_center_pop": 2122300
+  },
+  "BDI-3": {
+    "sites": 0,
+    "urban_center_pop": 331700
+  },
+  "BEL-WNA": {
+    "sites": 0,
+    "urban_center_pop": 1743000
+  },
+  "BEN-10": {
+    "sites": 0,
+    "urban_center_pop": 188853
+  },
+  "BEN-7": {
+    "sites": 0,
+    "urban_center_pop": 762000
+  },
+  "BFA-1": {
+    "sites": 0,
+    "urban_center_pop": 37806
+  },
+  "BFA-2": {
+    "sites": 0,
+    "urban_center_pop": 1149000
+  },
+  "BFA-7": {
+    "sites": 0,
+    "urban_center_pop": 360106
+  },
+  "BGD-1": {
+    "sites": 0,
+    "urban_center_pop": 4529000
+  },
+  "BGD-3": {
+    "sites": 0,
+    "urban_center_pop": 12797394
+  },
+  "BGR-10": {
+    "sites": 0,
+    "urban_center_pop": 1185000
+  },
+  "BGR-13": {
+    "sites": 0,
+    "urban_center_pop": 312770
+  },
+  "BHR-1": {
+    "sites": 0,
+    "urban_center_pop": 563920
+  },
+  "BHS-13": {
+    "sites": 0,
+    "urban_center_pop": 227940
+  },
+  "BIH-17": {
+    "sites": 0,
+    "urban_center_pop": 696731
+  },
+  "BLR-2": {
+    "sites": 0,
+    "urban_center_pop": 342700
+  },
+  "BLR-4": {
+    "sites": 0,
+    "urban_center_pop": 480951
+  },
+  "BLR-5": {
+    "sites": 0,
+    "urban_center_pop": 317365
+  },
+  "BLR-6": {
+    "sites": 0,
+    "urban_center_pop": 1805000
+  },
+  "BLZ-1": {
+    "sites": 0,
+    "urban_center_pop": 63028
+  },
+  "BOL-1": {
+    "sites": 0,
+    "urban_center_pop": 1590000
+  },
+  "BOL-2": {
+    "sites": 0,
+    "urban_center_pop": 74014
+  },
+  "BOL-5": {
+    "sites": 0,
+    "urban_center_pop": 224838
+  },
+  "BOL-6": {
+    "sites": 0,
+    "urban_center_pop": 179901
+  },
+  "BOL-7": {
+    "sites": 0,
+    "urban_center_pop": 1000000
+  },
+  "BOL-8": {
+    "sites": 0,
+    "urban_center_pop": 2102998
+  },
+  "BOL-9": {
+    "sites": 0,
+    "urban_center_pop": 234478
+  },
+  "BRA-1": {
+    "sites": 0,
+    "urban_center_pop": 18845000
+  },
+  "BRA-11": {
+    "sites": 0,
+    "urban_center_pop": 3651000
+  },
+  "BRA-12": {
+    "sites": 0,
+    "urban_center_pop": 1088000
+  },
+  "BRA-14": {
+    "sites": 0,
+    "urban_center_pop": 3484000
+  },
+  "BRA-15": {
+    "sites": 0,
+    "urban_center_pop": 3602319
+  },
+  "BRA-16": {
+    "sites": 0,
+    "urban_center_pop": 907000
+  },
+  "BRA-17": {
+    "sites": 0,
+    "urban_center_pop": 1038000
+  },
+  "BRA-18": {
+    "sites": 0,
+    "urban_center_pop": 778000
+  },
+  "BRA-19": {
+    "sites": 0,
+    "urban_center_pop": 806000
+  },
+  "BRA-20": {
+    "sites": 0,
+    "urban_center_pop": 2167000
+  },
+  "BRA-21": {
+    "sites": 0,
+    "urban_center_pop": 1209091
+  },
+  "BRA-22": {
+    "sites": 0,
+    "urban_center_pop": 235315
+  },
+  "BRA-23": {
+    "sites": 0,
+    "urban_center_pop": 257642
+  },
+  "BRA-24": {
+    "sites": 0,
+    "urban_center_pop": 306180
+  },
+  "BRA-25": {
+    "sites": 0,
+    "urban_center_pop": 1753000
+  },
+  "BRA-26": {
+    "sites": 0,
+    "urban_center_pop": 235150
+  },
+  "BRA-27": {
+    "sites": 0,
+    "urban_center_pop": 3716996
+  },
+  "BRA-3": {
+    "sites": 0,
+    "urban_center_pop": 11748000
+  },
+  "BRA-5": {
+    "sites": 0,
+    "urban_center_pop": 3917000
+  },
+  "BRA-6": {
+    "sites": 0,
+    "urban_center_pop": 1023000
+  },
+  "BRA-7": {
+    "sites": 0,
+    "urban_center_pop": 3084000
+  },
+  "BRA-8": {
+    "sites": 0,
+    "urban_center_pop": 5575000
+  },
+  "BRB-1": {
+    "sites": 0,
+    "urban_center_pop": 191152
+  },
+  "BRN-2": {
+    "sites": 0,
+    "urban_center_pop": 296500
+  },
+  "BTN-1": {
+    "sites": 0,
+    "urban_center_pop": 98676
+  },
+  "BWA-3": {
+    "sites": 0,
+    "urban_center_pop": 208411
+  },
+  "BWA-5": {
+    "sites": 0,
+    "urban_center_pop": 9679
+  },
+  "BWA-6": {
+    "sites": 0,
+    "urban_center_pop": 6306
+  },
+  "BWA-8": {
+    "sites": 0,
+    "urban_center_pop": 89979
+  },
+  "BWA-9": {
+    "sites": 0,
+    "urban_center_pop": 49945
+  },
+  "CAF-11": {
+    "sites": 0,
+    "urban_center_pop": 62098
+  },
+  "CAF-12": {
+    "sites": 0,
+    "urban_center_pop": 32841
+  },
+  "CAF-13": {
+    "sites": 0,
+    "urban_center_pop": 11764
+  },
+  "CAF-2": {
+    "sites": 0,
+    "urban_center_pop": 63064
+  },
+  "CAF-7": {
+    "sites": 0,
+    "urban_center_pop": 831925
+  },
+  "CAN-AB": {
+    "sites": 0,
+    "urban_center_pop": 1110000
+  },
+  "CAN-BC": {
+    "sites": 0,
+    "urban_center_pop": 2313328
+  },
+  "CAN-MB": {
+    "sites": 0,
+    "urban_center_pop": 632063
+  },
+  "CAN-NB": {
+    "sites": 0,
+    "urban_center_pop": 90635
+  },
+  "CAN-NL": {
+    "sites": 0,
+    "urban_center_pop": 131469
+  },
+  "CAN-NS": {
+    "sites": 0,
+    "urban_center_pop": 359111
+  },
+  "CAN-NT": {
+    "sites": 0,
+    "urban_center_pop": 19234
+  },
+  "CAN-NU": {
+    "sites": 0,
+    "urban_center_pop": 6124
+  },
+  "CAN-ON": {
+    "sites": 0,
+    "urban_center_pop": 5213000
+  },
+  "CAN-QC": {
+    "sites": 0,
+    "urban_center_pop": 3678000
+  },
+  "CAN-SK": {
+    "sites": 0,
+    "urban_center_pop": 198958
+  },
+  "CAN-YT": {
+    "sites": 0,
+    "urban_center_pop": 23276
+  },
+  "CHE-VD": {
+    "sites": 0,
+    "urban_center_pop": 1240000
+  },
+  "CHL-12": {
+    "sites": 0,
+    "urban_center_pop": 265901
+  },
+  "CHL-13": {
+    "sites": 0,
+    "urban_center_pop": 45787
+  },
+  "CHL-15": {
+    "sites": 0,
+    "urban_center_pop": 117430
+  },
+  "CHL-2": {
+    "sites": 0,
+    "urban_center_pop": 309832
+  },
+  "CHL-3": {
+    "sites": 0,
+    "urban_center_pop": 227499
+  },
+  "CHL-5": {
+    "sites": 0,
+    "urban_center_pop": 5720000
+  },
+  "CHL-6": {
+    "sites": 0,
+    "urban_center_pop": 889725
+  },
+  "CHL-8": {
+    "sites": 0,
+    "urban_center_pop": 129280
+  },
+  "CHN-GD": {
+    "sites": 0,
+    "urban_center_pop": 8829000
+  },
+  "CHN-GS": {
+    "sites": 0,
+    "urban_center_pop": 2561000
+  },
+  "CHN-GX": {
+    "sites": 0,
+    "urban_center_pop": 3830000
+  },
+  "CHN-GZ": {
+    "sites": 0,
+    "urban_center_pop": 6461000
+  },
+  "CHN-HA": {
+    "sites": 0,
+    "urban_center_pop": 2636000
+  },
+  "CHN-HB": {
+    "sites": 0,
+    "urban_center_pop": 7243000
+  },
+  "CHN-HE": {
+    "sites": 0,
+    "urban_center_pop": 11106000
+  },
+  "CHN-HI": {
+    "sites": 0,
+    "urban_center_pop": 2046189
+  },
+  "CHN-HL": {
+    "sites": 0,
+    "urban_center_pop": 3621000
+  },
+  "CHN-HN": {
+    "sites": 0,
+    "urban_center_pop": 2604000
+  },
+  "CHN-JL": {
+    "sites": 0,
+    "urban_center_pop": 3183000
+  },
+  "CHN-JX": {
+    "sites": 0,
+    "urban_center_pop": 3531147
+  },
+  "CHN-LN": {
+    "sites": 0,
+    "urban_center_pop": 4787000
+  },
+  "CHN-NM": {
+    "sites": 0,
+    "urban_center_pop": 2036000
+  },
+  "CHN-QH": {
+    "sites": 0,
+    "urban_center_pop": 1048000
+  },
+  "CHN-SC": {
+    "sites": 0,
+    "urban_center_pop": 4123000
+  },
+  "CHN-SD": {
+    "sites": 0,
+    "urban_center_pop": 3679000
+  },
+  "CHN-SN": {
+    "sites": 0,
+    "urban_center_pop": 4009000
+  },
+  "CHN-SX": {
+    "sites": 0,
+    "urban_center_pop": 2913000
+  },
+  "CHN-XJ": {
+    "sites": 0,
+    "urban_center_pop": 3575000
+  },
+  "CHN-XZ": {
+    "sites": 0,
+    "urban_center_pop": 219599
+  },
+  "CHN-YN": {
+    "sites": 0,
+    "urban_center_pop": 2931000
+  },
+  "CHN-ZJ": {
+    "sites": 0,
+    "urban_center_pop": 14987000
+  },
+  "CIV-10": {
+    "sites": 0,
+    "urban_center_pop": 255168
+  },
+  "CIV-12": {
+    "sites": 0,
+    "urban_center_pop": 177711
+  },
+  "CIV-13": {
+    "sites": 0,
+    "urban_center_pop": 3802000
+  },
+  "CIV-4": {
+    "sites": 0,
+    "urban_center_pop": 567481
+  },
+  "CIV-5": {
+    "sites": 0,
+    "urban_center_pop": 51157
+  },
+  "CMR-1": {
+    "sites": 0,
+    "urban_center_pop": 1906000
+  },
+  "CMR-5": {
+    "sites": 0,
+    "urban_center_pop": 218111
+  },
+  "CMR-6": {
+    "sites": 0,
+    "urban_center_pop": 1611000
+  },
+  "CMR-7": {
+    "sites": 0,
+    "urban_center_pop": 87875
+  },
+  "CMR-8": {
+    "sites": 0,
+    "urban_center_pop": 231357
+  },
+  "CMR-9": {
+    "sites": 0,
+    "urban_center_pop": 436899
+  },
+  "COD-1": {
+    "sites": 0,
+    "urban_center_pop": 436779
+  },
+  "COD-10": {
+    "sites": 0,
+    "urban_center_pop": 274996
+  },
+  "COD-11": {
+    "sites": 0,
+    "urban_center_pop": 578470
+  },
+  "COD-2": {
+    "sites": 0,
+    "urban_center_pop": 332903
+  },
+  "COD-3": {
+    "sites": 0,
+    "urban_center_pop": 262914
+  },
+  "COD-4": {
+    "sites": 0,
+    "urban_center_pop": 1295000
+  },
+  "COD-5": {
+    "sites": 0,
+    "urban_center_pop": 765000
+  },
+  "COD-6": {
+    "sites": 0,
+    "urban_center_pop": 7843000
+  },
+  "COD-8": {
+    "sites": 0,
+    "urban_center_pop": 1352000
+  },
+  "COD-9": {
+    "sites": 0,
+    "urban_center_pop": 637736
+  },
+  "COG-10": {
+    "sites": 0,
+    "urban_center_pop": 28320
+  },
+  "COG-4": {
+    "sites": 0,
+    "urban_center_pop": 1355000
+  },
+  "COG-8": {
+    "sites": 0,
+    "urban_center_pop": 659084
+  },
+  "COG-9": {
+    "sites": 0,
+    "urban_center_pop": 34070
+  },
+  "COL-1": {
+    "sites": 0,
+    "urban_center_pop": 59575
+  },
+  "COL-10": {
+    "sites": 0,
+    "urban_center_pop": 61029
+  },
+  "COL-11": {
+    "sites": 0,
+    "urban_center_pop": 722146
+  },
+  "COL-2": {
+    "sites": 0,
+    "urban_center_pop": 382236
+  },
+  "COL-23": {
+    "sites": 0,
+    "urban_center_pop": 3297000
+  },
+  "COL-24": {
+    "sites": 0,
+    "urban_center_pop": 92780
+  },
+  "COL-25": {
+    "sites": 0,
+    "urban_center_pop": 887000
+  },
+  "COL-28": {
+    "sites": 0,
+    "urban_center_pop": 7772000
+  },
+  "COL-29": {
+    "sites": 0,
+    "urban_center_pop": 1009000
+  },
+  "COL-31": {
+    "sites": 0,
+    "urban_center_pop": 1798000
+  },
+  "COL-4": {
+    "sites": 0,
+    "urban_center_pop": 130337
+  },
+  "COL-5": {
+    "sites": 0,
+    "urban_center_pop": 9065
+  },
+  "COL-6": {
+    "sites": 0,
+    "urban_center_pop": 5917
+  },
+  "COL-7": {
+    "sites": 0,
+    "urban_center_pop": 22136
+  },
+  "COL-8": {
+    "sites": 0,
+    "urban_center_pop": 374763
+  },
+  "COL-9": {
+    "sites": 0,
+    "urban_center_pop": 10216
+  },
+  "COM-1": {
+    "sites": 0,
+    "urban_center_pop": 128698
+  },
+  "CPV-5": {
+    "sites": 0,
+    "urban_center_pop": 113364
+  },
+  "CRI-4": {
+    "sites": 0,
+    "urban_center_pop": 1284000
+  },
+  "CUB-13": {
+    "sites": 0,
+    "urban_center_pop": 2174000
+  },
+  "CUB-19": {
+    "sites": 0,
+    "urban_center_pop": 555865
+  },
+  "CYN-1": {
+    "sites": 0,
+    "urban_center_pop": 224300
+  },
+  "CYP-6": {
+    "sites": 0,
+    "urban_center_pop": 154000
+  },
+  "CZE-12": {
+    "sites": 0,
+    "urban_center_pop": 1162000
+  },
+  "DEU-BB": {
+    "sites": 0,
+    "urban_center_pop": 3406000
+  },
+  "DEU-BY": {
+    "sites": 0,
+    "urban_center_pop": 2944700
+  },
+  "DEU-NI": {
+    "sites": 0,
+    "urban_center_pop": 1742135
+  },
+  "DEU-RP": {
+    "sites": 0,
+    "urban_center_pop": 2895000
+  },
+  "DJI-4": {
+    "sites": 0,
+    "urban_center_pop": 923000
+  },
+  "DMA-1": {
+    "sites": 0,
+    "urban_center_pop": 23336
+  },
+  "DNK-1": {
+    "sites": 0,
+    "urban_center_pop": 1085000
+  },
+  "DNK-FO-2": {
+    "sites": 0,
+    "urban_center_pop": 14398
+  },
+  "DNK-GL-104": {
+    "sites": 0,
+    "urban_center_pop": 5227
+  },
+  "DNK-GL-105": {
+    "sites": 0,
+    "urban_center_pop": 14798
+  },
+  "DNK-GL-107": {
+    "sites": 0,
+    "urban_center_pop": 3224
+  },
+  "DNK-GL-108": {
+    "sites": 0,
+    "urban_center_pop": 10
+  },
+  "DNK-GL-25": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "DOM-10": {
+    "sites": 0,
+    "urban_center_pop": 2154000
+  },
+  "DZA-21": {
+    "sites": 0,
+    "urban_center_pop": 3354000
+  },
+  "DZA-23": {
+    "sites": 0,
+    "urban_center_pop": 170901
+  },
+  "DZA-28": {
+    "sites": 0,
+    "urban_center_pop": 798000
+  },
+  "DZA-37": {
+    "sites": 0,
+    "urban_center_pop": 423251
+  },
+  "DZA-38": {
+    "sites": 0,
+    "urban_center_pop": 7957
+  },
+  "DZA-39": {
+    "sites": 0,
+    "urban_center_pop": 18270
+  },
+  "DZA-40": {
+    "sites": 0,
+    "urban_center_pop": 56910
+  },
+  "DZA-41": {
+    "sites": 0,
+    "urban_center_pop": 143382
+  },
+  "DZA-43": {
+    "sites": 0,
+    "urban_center_pop": 67413
+  },
+  "DZA-44": {
+    "sites": 0,
+    "urban_center_pop": 176271
+  },
+  "DZA-45": {
+    "sites": 0,
+    "urban_center_pop": 177497
+  },
+  "DZA-46": {
+    "sites": 0,
+    "urban_center_pop": 125480
+  },
+  "DZA-6": {
+    "sites": 0,
+    "urban_center_pop": 605179
+  },
+  "DZA-8": {
+    "sites": 0,
+    "urban_center_pop": 511348
+  },
+  "ECU-10": {
+    "sites": 0,
+    "urban_center_pop": 2514000
+  },
+  "ECU-26": {
+    "sites": 0,
+    "urban_center_pop": 11262
+  },
+  "ECU-4": {
+    "sites": 0,
+    "urban_center_pop": 281425
+  },
+  "ECU-6": {
+    "sites": 0,
+    "urban_center_pop": 1701000
+  },
+  "EGY-13": {
+    "sites": 0,
+    "urban_center_pop": 609248
+  },
+  "EGY-16": {
+    "sites": 0,
+    "urban_center_pop": 11893000
+  },
+  "EGY-17": {
+    "sites": 0,
+    "urban_center_pop": 103470
+  },
+  "EGY-20": {
+    "sites": 0,
+    "urban_center_pop": 178651
+  },
+  "EGY-21": {
+    "sites": 0,
+    "urban_center_pop": 157204
+  },
+  "ERI-1": {
+    "sites": 0,
+    "urban_center_pop": 142564
+  },
+  "ERI-3": {
+    "sites": 0,
+    "urban_center_pop": 620802
+  },
+  "ESP-AN": {
+    "sites": 0,
+    "urban_center_pop": 1212045
+  },
+  "ESP-AR": {
+    "sites": 0,
+    "urban_center_pop": 649404
+  },
+  "ESP-CL": {
+    "sites": 0,
+    "urban_center_pop": 322304
+  },
+  "ESP-CM": {
+    "sites": 0,
+    "urban_center_pop": 5567000
+  },
+  "ESP-CN": {
+    "sites": 0,
+    "urban_center_pop": 378495
+  },
+  "ESP-CT": {
+    "sites": 0,
+    "urban_center_pop": 4920000
+  },
+  "ESP-VA": {
+    "sites": 0,
+    "urban_center_pop": 875552
+  },
+  "EST-3": {
+    "sites": 0,
+    "urban_center_pop": 394024
+  },
+  "ETH-1": {
+    "sites": 0,
+    "urban_center_pop": 133097
+  },
+  "ETH-3": {
+    "sites": 0,
+    "urban_center_pop": 3100000
+  },
+  "ETH-5": {
+    "sites": 0,
+    "urban_center_pop": 252279
+  },
+  "ETH-6": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "ETH-8": {
+    "sites": 0,
+    "urban_center_pop": 206748
+  },
+  "FIN-13": {
+    "sites": 0,
+    "urban_center_pop": 91900
+  },
+  "FIN-17": {
+    "sites": 0,
+    "urban_center_pop": 34781
+  },
+  "FIN-6": {
+    "sites": 0,
+    "urban_center_pop": 136752
+  },
+  "FIN-8": {
+    "sites": 0,
+    "urban_center_pop": 1115000
+  },
+  "FJI-1": {
+    "sites": 0,
+    "urban_center_pop": 175399
+  },
+  "FRA-GF-1": {
+    "sites": 0,
+    "urban_center_pop": 61550
+  },
+  "FRA-GP-3": {
+    "sites": 0,
+    "urban_center_pop": 253995
+  },
+  "FRA-I": {
+    "sites": 0,
+    "urban_center_pop": 236096
+  },
+  "FRA-K": {
+    "sites": 0,
+    "urban_center_pop": 1400000
+  },
+  "FRA-M": {
+    "sites": 0,
+    "urban_center_pop": 439972
+  },
+  "FRA-NC-1": {
+    "sites": 0,
+    "urban_center_pop": 93060
+  },
+  "FRA-P": {
+    "sites": 0,
+    "urban_center_pop": 9904000
+  },
+  "FRA-PF-3": {
+    "sites": 0,
+    "urban_center_pop": 131695
+  },
+  "FRA-PM": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "FRA-R": {
+    "sites": 0,
+    "urban_center_pop": 438537
+  },
+  "FRA-RE": {
+    "sites": 0,
+    "urban_center_pop": 190047
+  },
+  "FRA-T": {
+    "sites": 0,
+    "urban_center_pop": 803000
+  },
+  "FRA-V": {
+    "sites": 0,
+    "urban_center_pop": 1423000
+  },
+  "FSM-1": {
+    "sites": 0,
+    "urban_center_pop": 4645
+  },
+  "GAB-3": {
+    "sites": 0,
+    "urban_center_pop": 116836
+  },
+  "GAB-5": {
+    "sites": 0,
+    "urban_center_pop": 578156
+  },
+  "GAB-6": {
+    "sites": 0,
+    "urban_center_pop": 42967
+  },
+  "GBR-3": {
+    "sites": 0,
+    "urban_center_pop": 450406
+  },
+  "GBR-58": {
+    "sites": 0,
+    "urban_center_pop": 1529000
+  },
+  "GBR-FK-5": {
+    "sites": 0,
+    "urban_center_pop": 2213
+  },
+  "GBR-GS": {
+    "sites": 0,
+    "urban_center_pop": 99
+  },
+  "GBR-KY": {
+    "sites": 0,
+    "urban_center_pop": 52320
+  },
+  "GBR-MAN": {
+    "sites": 0,
+    "urban_center_pop": 8567000
+  },
+  "GEO-9": {
+    "sites": 0,
+    "urban_center_pop": 1100000
+  },
+  "GHA-3": {
+    "sites": 0,
+    "urban_center_pop": 2121000
+  },
+  "GHA-4": {
+    "sites": 0,
+    "urban_center_pop": 1646000
+  },
+  "GHA-7": {
+    "sites": 0,
+    "urban_center_pop": 360579
+  },
+  "GIN-5": {
+    "sites": 0,
+    "urban_center_pop": 114009
+  },
+  "GIN-6": {
+    "sites": 0,
+    "urban_center_pop": 221715
+  },
+  "GIN-7": {
+    "sites": 0,
+    "urban_center_pop": 1494000
+  },
+  "GMB-4": {
+    "sites": 0,
+    "urban_center_pop": 195136
+  },
+  "GNB-7": {
+    "sites": 0,
+    "urban_center_pop": 403339
+  },
+  "GNQ-4": {
+    "sites": 0,
+    "urban_center_pop": 173046
+  },
+  "GRC-10": {
+    "sites": 0,
+    "urban_center_pop": 137154
+  },
+  "GRC-2": {
+    "sites": 0,
+    "urban_center_pop": 3242000
+  },
+  "GRC-4": {
+    "sites": 0,
+    "urban_center_pop": 828000
+  },
+  "GRD-1": {
+    "sites": 0,
+    "urban_center_pop": 33734
+  },
+  "GTM-16": {
+    "sites": 0,
+    "urban_center_pop": 1024000
+  },
+  "GTM-22": {
+    "sites": 0,
+    "urban_center_pop": 575263
+  },
+  "GUY-10": {
+    "sites": 0,
+    "urban_center_pop": 2972
+  },
+  "GUY-2": {
+    "sites": 0,
+    "urban_center_pop": 264350
+  },
+  "HND-1": {
+    "sites": 0,
+    "urban_center_pop": 946000
+  },
+  "HND-6": {
+    "sites": 0,
+    "urban_center_pop": 680091
+  },
+  "HRV-12": {
+    "sites": 0,
+    "urban_center_pop": 722526
+  },
+  "HTI-10": {
+    "sites": 0,
+    "urban_center_pop": 1998000
+  },
+  "HUN-14": {
+    "sites": 0,
+    "urban_center_pop": 1679000
+  },
+  "IDN-1": {
+    "sites": 0,
+    "urban_center_pop": 282396
+  },
+  "IDN-10": {
+    "sites": 0,
+    "urban_center_pop": 1262000
+  },
+  "IDN-11": {
+    "sites": 0,
+    "urban_center_pop": 612445
+  },
+  "IDN-19": {
+    "sites": 0,
+    "urban_center_pop": 1749000
+  },
+  "IDN-20": {
+    "sites": 0,
+    "urban_center_pop": 457090
+  },
+  "IDN-21": {
+    "sites": 0,
+    "urban_center_pop": 513698
+  },
+  "IDN-22": {
+    "sites": 0,
+    "urban_center_pop": 2115000
+  },
+  "IDN-23": {
+    "sites": 0,
+    "urban_center_pop": 881801
+  },
+  "IDN-24": {
+    "sites": 0,
+    "urban_center_pop": 799000
+  },
+  "IDN-25": {
+    "sites": 0,
+    "urban_center_pop": 125933
+  },
+  "IDN-27": {
+    "sites": 0,
+    "urban_center_pop": 148289
+  },
+  "IDN-28": {
+    "sites": 0,
+    "urban_center_pop": 607311
+  },
+  "IDN-29": {
+    "sites": 0,
+    "urban_center_pop": 603576
+  },
+  "IDN-30": {
+    "sites": 0,
+    "urban_center_pop": 193069
+  },
+  "IDN-31": {
+    "sites": 0,
+    "urban_center_pop": 355596
+  },
+  "IDN-5": {
+    "sites": 0,
+    "urban_center_pop": 9125000
+  },
+  "IDN-7": {
+    "sites": 0,
+    "urban_center_pop": 2845000
+  },
+  "IDN-8": {
+    "sites": 0,
+    "urban_center_pop": 169341
+  },
+  "IDN-9": {
+    "sites": 0,
+    "urban_center_pop": 125535
+  },
+  "IDN-NB": {
+    "sites": 0,
+    "urban_center_pop": 499409
+  },
+  "IND-1": {
+    "sites": 0,
+    "urban_center_pop": 127562
+  },
+  "IND-10": {
+    "sites": 0,
+    "urban_center_pop": 1328000
+  },
+  "IND-13": {
+    "sites": 0,
+    "urban_center_pop": 14787000
+  },
+  "IND-14": {
+    "sites": 0,
+    "urban_center_pop": 983000
+  },
+  "IND-16": {
+    "sites": 0,
+    "urban_center_pop": 283021
+  },
+  "IND-19": {
+    "sites": 0,
+    "urban_center_pop": 58851
+  },
+  "IND-2": {
+    "sites": 0,
+    "urban_center_pop": 1519000
+  },
+  "IND-20": {
+    "sites": 0,
+    "urban_center_pop": 2158000
+  },
+  "IND-3": {
+    "sites": 0,
+    "urban_center_pop": 7163000
+  },
+  "IND-5": {
+    "sites": 0,
+    "urban_center_pop": 6787000
+  },
+  "IND-6": {
+    "sites": 0,
+    "urban_center_pop": 6376000
+  },
+  "IND-7": {
+    "sites": 0,
+    "urban_center_pop": 18978000
+  },
+  "IND-8": {
+    "sites": 0,
+    "urban_center_pop": 1097000
+  },
+  "IND-9": {
+    "sites": 0,
+    "urban_center_pop": 844000
+  },
+  "IND-GJ": {
+    "sites": 0,
+    "urban_center_pop": 5375000
+  },
+  "IND-HP": {
+    "sites": 0,
+    "urban_center_pop": 979000
+  },
+  "IND-HR": {
+    "sites": 0,
+    "urban_center_pop": 544829
+  },
+  "IND-JK": {
+    "sites": 0,
+    "urban_center_pop": 1140000
+  },
+  "IND-MP": {
+    "sites": 0,
+    "urban_center_pop": 2026000
+  },
+  "IND-PB": {
+    "sites": 0,
+    "urban_center_pop": 1649000
+  },
+  "IND-RJ": {
+    "sites": 0,
+    "urban_center_pop": 2917000
+  },
+  "IND-UP": {
+    "sites": 0,
+    "urban_center_pop": 15926000
+  },
+  "IND-UT": {
+    "sites": 0,
+    "urban_center_pop": 714223
+  },
+  "IRL-10": {
+    "sites": 0,
+    "urban_center_pop": 1059000
+  },
+  "IRN-1": {
+    "sites": 0,
+    "urban_center_pop": 598887
+  },
+  "IRN-10": {
+    "sites": 0,
+    "urban_center_pop": 1240000
+  },
+  "IRN-12": {
+    "sites": 0,
+    "urban_center_pop": 996000
+  },
+  "IRN-15": {
+    "sites": 0,
+    "urban_center_pop": 828313
+  },
+  "IRN-2": {
+    "sites": 0,
+    "urban_center_pop": 577514
+  },
+  "IRN-24": {
+    "sites": 0,
+    "urban_center_pop": 1413000
+  },
+  "IRN-27": {
+    "sites": 0,
+    "urban_center_pop": 281023
+  },
+  "IRN-28": {
+    "sites": 0,
+    "urban_center_pop": 7873000
+  },
+  "IRN-3": {
+    "sites": 0,
+    "urban_center_pop": 477905
+  },
+  "IRN-30": {
+    "sites": 0,
+    "urban_center_pop": 594590
+  },
+  "IRN-31": {
+    "sites": 0,
+    "urban_center_pop": 528256
+  },
+  "IRN-4": {
+    "sites": 0,
+    "urban_center_pop": 1628000
+  },
+  "IRN-5": {
+    "sites": 0,
+    "urban_center_pop": 157135
+  },
+  "IRN-6": {
+    "sites": 0,
+    "urban_center_pop": 324703
+  },
+  "IRN-7": {
+    "sites": 0,
+    "urban_center_pop": 2469000
+  },
+  "IRN-8": {
+    "sites": 0,
+    "urban_center_pop": 461499
+  },
+  "IRN-9": {
+    "sites": 0,
+    "urban_center_pop": 169060
+  },
+  "IRQ-1": {
+    "sites": 0,
+    "urban_center_pop": 665552
+  },
+  "IRQ-13": {
+    "sites": 0,
+    "urban_center_pop": 5054000
+  },
+  "IRQ-4": {
+    "sites": 0,
+    "urban_center_pop": 295121
+  },
+  "IRQ-5": {
+    "sites": 0,
+    "urban_center_pop": 1316000
+  },
+  "IRQ-6": {
+    "sites": 0,
+    "urban_center_pop": 986000
+  },
+  "ISL-7": {
+    "sites": 0,
+    "urban_center_pop": 166212
+  },
+  "ISR-1": {
+    "sites": 0,
+    "urban_center_pop": 3112000
+  },
+  "ITA-calabria": {
+    "sites": 0,
+    "urban_center_pop": 2250000
+  },
+  "ITA-emilia-romagna": {
+    "sites": 0,
+    "urban_center_pop": 488172
+  },
+  "ITA-lombardy": {
+    "sites": 0,
+    "urban_center_pop": 2945000
+  },
+  "ITA-sardinia": {
+    "sites": 0,
+    "urban_center_pop": 291511
+  },
+  "ITA-sicily": {
+    "sites": 0,
+    "urban_center_pop": 863000
+  },
+  "ITA-tuscany": {
+    "sites": 0,
+    "urban_center_pop": 3339000
+  },
+  "JAM-5": {
+    "sites": 0,
+    "urban_center_pop": 937700
+  },
+  "JOR-5": {
+    "sites": 0,
+    "urban_center_pop": 1060000
+  },
+  "JPN-21": {
+    "sites": 0,
+    "urban_center_pop": 2250000
+  },
+  "JPN-32": {
+    "sites": 0,
+    "urban_center_pop": 905238
+  },
+  "JPN-39": {
+    "sites": 0,
+    "urban_center_pop": 11294000
+  },
+  "JPN-4": {
+    "sites": 0,
+    "urban_center_pop": 35676000
+  },
+  "JPN-hokkaido": {
+    "sites": 0,
+    "urban_center_pop": 2544000
+  },
+  "KAS-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "KAZ-1": {
+    "sites": 0,
+    "urban_center_pop": 209788
+  },
+  "KAZ-10": {
+    "sites": 0,
+    "urban_center_pop": 329002
+  },
+  "KAZ-11": {
+    "sites": 0,
+    "urban_center_pop": 451800
+  },
+  "KAZ-12": {
+    "sites": 0,
+    "urban_center_pop": 345604
+  },
+  "KAZ-13": {
+    "sites": 0,
+    "urban_center_pop": 236901
+  },
+  "KAZ-14": {
+    "sites": 0,
+    "urban_center_pop": 228238
+  },
+  "KAZ-2": {
+    "sites": 0,
+    "urban_center_pop": 147443
+  },
+  "KAZ-3": {
+    "sites": 0,
+    "urban_center_pop": 182753
+  },
+  "KAZ-4": {
+    "sites": 0,
+    "urban_center_pop": 465392
+  },
+  "KAZ-5": {
+    "sites": 0,
+    "urban_center_pop": 97360
+  },
+  "KAZ-6": {
+    "sites": 0,
+    "urban_center_pop": 300000
+  },
+  "KAZ-7": {
+    "sites": 0,
+    "urban_center_pop": 1209000
+  },
+  "KAZ-8": {
+    "sites": 0,
+    "urban_center_pop": 319067
+  },
+  "KAZ-9": {
+    "sites": 0,
+    "urban_center_pop": 262457
+  },
+  "KEN-26": {
+    "sites": 0,
+    "urban_center_pop": 3010000
+  },
+  "KEN-32": {
+    "sites": 0,
+    "urban_center_pop": 882000
+  },
+  "KEN-33": {
+    "sites": 0,
+    "urban_center_pop": 20841
+  },
+  "KEN-41": {
+    "sites": 0,
+    "urban_center_pop": 67861
+  },
+  "KEN-44": {
+    "sites": 0,
+    "urban_center_pop": 45771
+  },
+  "KEN-46": {
+    "sites": 0,
+    "urban_center_pop": 20219
+  },
+  "KEN-47": {
+    "sites": 0,
+    "urban_center_pop": 16460
+  },
+  "KEN-6": {
+    "sites": 0,
+    "urban_center_pop": 395615
+  },
+  "KGZ-2": {
+    "sites": 0,
+    "urban_center_pop": 391277
+  },
+  "KGZ-3": {
+    "sites": 0,
+    "urban_center_pop": 70171
+  },
+  "KGZ-4": {
+    "sites": 0,
+    "urban_center_pop": 837000
+  },
+  "KHM-17": {
+    "sites": 0,
+    "urban_center_pop": 109398
+  },
+  "KHM-9": {
+    "sites": 0,
+    "urban_center_pop": 1466000
+  },
+  "KIR-1": {
+    "sites": 0,
+    "urban_center_pop": 28802
+  },
+  "KNA-1": {
+    "sites": 0,
+    "urban_center_pop": 21887
+  },
+  "KOR-17": {
+    "sites": 0,
+    "urban_center_pop": 9796000
+  },
+  "KOS-6": {
+    "sites": 0,
+    "urban_center_pop": 465186
+  },
+  "KWT-4": {
+    "sites": 0,
+    "urban_center_pop": 2063000
+  },
+  "LAO-12": {
+    "sites": 0,
+    "urban_center_pop": 754000
+  },
+  "LAO-14": {
+    "sites": 0,
+    "urban_center_pop": 107142
+  },
+  "LAO-9": {
+    "sites": 0,
+    "urban_center_pop": 102775
+  },
+  "LBN-1": {
+    "sites": 0,
+    "urban_center_pop": 1846000
+  },
+  "LBR-10": {
+    "sites": 0,
+    "urban_center_pop": 1041000
+  },
+  "LBY-12": {
+    "sites": 0,
+    "urban_center_pop": 2189000
+  },
+  "LBY-16": {
+    "sites": 0,
+    "urban_center_pop": 1180000
+  },
+  "LBY-19": {
+    "sites": 0,
+    "urban_center_pop": 263527
+  },
+  "LBY-2": {
+    "sites": 0,
+    "urban_center_pop": 100249
+  },
+  "LBY-20": {
+    "sites": 0,
+    "urban_center_pop": 24132
+  },
+  "LBY-21": {
+    "sites": 0,
+    "urban_center_pop": 143833
+  },
+  "LBY-22": {
+    "sites": 0,
+    "urban_center_pop": 128123
+  },
+  "LBY-4": {
+    "sites": 0,
+    "urban_center_pop": 45421
+  },
+  "LBY-5": {
+    "sites": 0,
+    "urban_center_pop": 55071
+  },
+  "LBY-6": {
+    "sites": 0,
+    "urban_center_pop": 18878
+  },
+  "LBY-7": {
+    "sites": 0,
+    "urban_center_pop": 66609
+  },
+  "LBY-8": {
+    "sites": 0,
+    "urban_center_pop": 26107
+  },
+  "LCA-1": {
+    "sites": 0,
+    "urban_center_pop": 37963
+  },
+  "LIE-1": {
+    "sites": 0,
+    "urban_center_pop": 36281
+  },
+  "LKA-9": {
+    "sites": 0,
+    "urban_center_pop": 250000
+  },
+  "LSO-5": {
+    "sites": 0,
+    "urban_center_pop": 361324
+  },
+  "LTU-7": {
+    "sites": 0,
+    "urban_center_pop": 542366
+  },
+  "LUX-L": {
+    "sites": 0,
+    "urban_center_pop": 107260
+  },
+  "LVA-1": {
+    "sites": 0,
+    "urban_center_pop": 742572
+  },
+  "MAR-1": {
+    "sites": 0,
+    "urban_center_pop": 228489
+  },
+  "MAR-10": {
+    "sites": 0,
+    "urban_center_pop": 115267
+  },
+  "MAR-11": {
+    "sites": 0,
+    "urban_center_pop": 188084
+  },
+  "MAR-12": {
+    "sites": 0,
+    "urban_center_pop": 89292
+  },
+  "MAR-3": {
+    "sites": 0,
+    "urban_center_pop": 1002000
+  },
+  "MAR-4": {
+    "sites": 0,
+    "urban_center_pop": 409391
+  },
+  "MAR-6": {
+    "sites": 0,
+    "urban_center_pop": 3181000
+  },
+  "MAR-8": {
+    "sites": 0,
+    "urban_center_pop": 872000
+  },
+  "MAR-9": {
+    "sites": 0,
+    "urban_center_pop": 825467
+  },
+  "MCO-1": {
+    "sites": 0,
+    "urban_center_pop": 36371
+  },
+  "MDA-3": {
+    "sites": 0,
+    "urban_center_pop": 688134
+  },
+  "MDG-11": {
+    "sites": 0,
+    "urban_center_pop": 115319
+  },
+  "MDG-12": {
+    "sites": 0,
+    "urban_center_pop": 36803
+  },
+  "MDG-13": {
+    "sites": 0,
+    "urban_center_pop": 27686
+  },
+  "MDG-14": {
+    "sites": 0,
+    "urban_center_pop": 307921
+  },
+  "MDG-18": {
+    "sites": 0,
+    "urban_center_pop": 43134
+  },
+  "MDG-21": {
+    "sites": 0,
+    "urban_center_pop": 210226
+  },
+  "MDG-3": {
+    "sites": 0,
+    "urban_center_pop": 1697000
+  },
+  "MDG-5": {
+    "sites": 0,
+    "urban_center_pop": 154657
+  },
+  "MDV-1": {
+    "sites": 0,
+    "urban_center_pop": 112927
+  },
+  "MEX-1": {
+    "sites": 0,
+    "urban_center_pop": 4198000
+  },
+  "MEX-10": {
+    "sites": 0,
+    "urban_center_pop": 428564
+  },
+  "MEX-11": {
+    "sites": 0,
+    "urban_center_pop": 481128
+  },
+  "MEX-12": {
+    "sites": 0,
+    "urban_center_pop": 530728
+  },
+  "MEX-15": {
+    "sites": 0,
+    "urban_center_pop": 2195000
+  },
+  "MEX-17": {
+    "sites": 0,
+    "urban_center_pop": 19028000
+  },
+  "MEX-19": {
+    "sites": 0,
+    "urban_center_pop": 644306
+  },
+  "MEX-22": {
+    "sites": 0,
+    "urban_center_pop": 859419
+  },
+  "MEX-24": {
+    "sites": 0,
+    "urban_center_pop": 869000
+  },
+  "MEX-25": {
+    "sites": 0,
+    "urban_center_pop": 1144000
+  },
+  "MEX-26": {
+    "sites": 0,
+    "urban_center_pop": 1343000
+  },
+  "MEX-27": {
+    "sites": 0,
+    "urban_center_pop": 809000
+  },
+  "MEX-29": {
+    "sites": 0,
+    "urban_center_pop": 1553000
+  },
+  "MEX-3": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "MEX-30": {
+    "sites": 0,
+    "urban_center_pop": 595811
+  },
+  "MEX-31": {
+    "sites": 0,
+    "urban_center_pop": 189767
+  },
+  "MEX-4": {
+    "sites": 0,
+    "urban_center_pop": 3712000
+  },
+  "MEX-5": {
+    "sites": 0,
+    "urban_center_pop": 538785
+  },
+  "MEX-6": {
+    "sites": 0,
+    "urban_center_pop": 236244
+  },
+  "MEX-7": {
+    "sites": 0,
+    "urban_center_pop": 965000
+  },
+  "MEX-9": {
+    "sites": 0,
+    "urban_center_pop": 715584
+  },
+  "MHL-1": {
+    "sites": 0,
+    "urban_center_pop": 25400
+  },
+  "MKD-6": {
+    "sites": 0,
+    "urban_center_pop": 494087
+  },
+  "MLI-1": {
+    "sites": 0,
+    "urban_center_pop": 1494000
+  },
+  "MLI-2": {
+    "sites": 0,
+    "urban_center_pop": 77207
+  },
+  "MLI-3": {
+    "sites": 0,
+    "urban_center_pop": 108456
+  },
+  "MLI-4": {
+    "sites": 0,
+    "urban_center_pop": 225753
+  },
+  "MLI-5": {
+    "sites": 0,
+    "urban_center_pop": 122952
+  },
+  "MLI-6": {
+    "sites": 0,
+    "urban_center_pop": 116967
+  },
+  "MLI-7": {
+    "sites": 0,
+    "urban_center_pop": 9000
+  },
+  "MLI-8": {
+    "sites": 0,
+    "urban_center_pop": 68872
+  },
+  "MLT-1": {
+    "sites": 0,
+    "urban_center_pop": 368250
+  },
+  "MMR-12": {
+    "sites": 0,
+    "urban_center_pop": 4088000
+  },
+  "MMR-13": {
+    "sites": 0,
+    "urban_center_pop": 226222
+  },
+  "MMR-14": {
+    "sites": 0,
+    "urban_center_pop": 139100
+  },
+  "MMR-5": {
+    "sites": 0,
+    "urban_center_pop": 438861
+  },
+  "MMR-6": {
+    "sites": 0,
+    "urban_center_pop": 160115
+  },
+  "MMR-8": {
+    "sites": 0,
+    "urban_center_pop": 1300000
+  },
+  "MNE-5": {
+    "sites": 0,
+    "urban_center_pop": 145850
+  },
+  "MNG-1": {
+    "sites": 0,
+    "urban_center_pop": 34934
+  },
+  "MNG-11": {
+    "sites": 0,
+    "urban_center_pop": 2984
+  },
+  "MNG-14": {
+    "sites": 0,
+    "urban_center_pop": 885000
+  },
+  "MNG-16": {
+    "sites": 0,
+    "urban_center_pop": 28053
+  },
+  "MNG-17": {
+    "sites": 0,
+    "urban_center_pop": 79647
+  },
+  "MNG-18": {
+    "sites": 0,
+    "urban_center_pop": 26252
+  },
+  "MNG-19": {
+    "sites": 0,
+    "urban_center_pop": 8056
+  },
+  "MNG-20": {
+    "sites": 0,
+    "urban_center_pop": 27690
+  },
+  "MNG-21": {
+    "sites": 0,
+    "urban_center_pop": 19812
+  },
+  "MNG-3": {
+    "sites": 0,
+    "urban_center_pop": 35796
+  },
+  "MNG-4": {
+    "sites": 0,
+    "urban_center_pop": 32488
+  },
+  "MNG-5": {
+    "sites": 0,
+    "urban_center_pop": 15093
+  },
+  "MNG-6": {
+    "sites": 0,
+    "urban_center_pop": 33376
+  },
+  "MNG-7": {
+    "sites": 0,
+    "urban_center_pop": 8776
+  },
+  "MNG-8": {
+    "sites": 0,
+    "urban_center_pop": 15805
+  },
+  "MNG-9": {
+    "sites": 0,
+    "urban_center_pop": 14723
+  },
+  "MOZ-1": {
+    "sites": 0,
+    "urban_center_pop": 256936
+  },
+  "MOZ-10": {
+    "sites": 0,
+    "urban_center_pop": 109839
+  },
+  "MOZ-2": {
+    "sites": 0,
+    "urban_center_pop": 530604
+  },
+  "MOZ-3": {
+    "sites": 0,
+    "urban_center_pop": 1446000
+  },
+  "MOZ-4": {
+    "sites": 0,
+    "urban_center_pop": 119868
+  },
+  "MOZ-6": {
+    "sites": 0,
+    "urban_center_pop": 129316
+  },
+  "MOZ-7": {
+    "sites": 0,
+    "urban_center_pop": 188964
+  },
+  "MOZ-8": {
+    "sites": 0,
+    "urban_center_pop": 388526
+  },
+  "MOZ-9": {
+    "sites": 0,
+    "urban_center_pop": 110643
+  },
+  "MRT-10": {
+    "sites": 0,
+    "urban_center_pop": 86738
+  },
+  "MRT-11": {
+    "sites": 0,
+    "urban_center_pop": 56345
+  },
+  "MRT-2": {
+    "sites": 0,
+    "urban_center_pop": 742144
+  },
+  "MRT-6": {
+    "sites": 0,
+    "urban_center_pop": 21656
+  },
+  "MRT-7": {
+    "sites": 0,
+    "urban_center_pop": 73930
+  },
+  "MRT-8": {
+    "sites": 0,
+    "urban_center_pop": 200000
+  },
+  "MRT-9": {
+    "sites": 0,
+    "urban_center_pop": 19981
+  },
+  "MUS-1": {
+    "sites": 0,
+    "urban_center_pop": 595491
+  },
+  "MWI-1": {
+    "sites": 0,
+    "urban_center_pop": 584877
+  },
+  "MWI-2": {
+    "sites": 0,
+    "urban_center_pop": 646750
+  },
+  "MYS-C": {
+    "sites": 0,
+    "urban_center_pop": 1448000
+  },
+  "MYS-D": {
+    "sites": 0,
+    "urban_center_pop": 2500000
+  },
+  "MYS-SA": {
+    "sites": 0,
+    "urban_center_pop": 527671
+  },
+  "MYS-SK": {
+    "sites": 0,
+    "urban_center_pop": 570407
+  },
+  "NAM-10": {
+    "sites": 0,
+    "urban_center_pop": 25032
+  },
+  "NAM-11": {
+    "sites": 0,
+    "urban_center_pop": 6557
+  },
+  "NAM-13": {
+    "sites": 0,
+    "urban_center_pop": 58172
+  },
+  "NAM-2": {
+    "sites": 0,
+    "urban_center_pop": 24815
+  },
+  "NAM-3": {
+    "sites": 0,
+    "urban_center_pop": 16321
+  },
+  "NAM-4": {
+    "sites": 0,
+    "urban_center_pop": 268132
+  },
+  "NAM-5": {
+    "sites": 0,
+    "urban_center_pop": 18039
+  },
+  "NAM-6": {
+    "sites": 0,
+    "urban_center_pop": 25219
+  },
+  "NER-2": {
+    "sites": 0,
+    "urban_center_pop": 230358
+  },
+  "NER-3": {
+    "sites": 0,
+    "urban_center_pop": 30988
+  },
+  "NER-4": {
+    "sites": 0,
+    "urban_center_pop": 117770
+  },
+  "NER-6": {
+    "sites": 0,
+    "urban_center_pop": 915000
+  },
+  "NER-7": {
+    "sites": 0,
+    "urban_center_pop": 232555
+  },
+  "NGA-11": {
+    "sites": 0,
+    "urban_center_pop": 3140000
+  },
+  "NGA-12": {
+    "sites": 0,
+    "urban_center_pop": 291905
+  },
+  "NGA-13": {
+    "sites": 0,
+    "urban_center_pop": 896000
+  },
+  "NGA-24": {
+    "sites": 0,
+    "urban_center_pop": 897560
+  },
+  "NGA-26": {
+    "sites": 0,
+    "urban_center_pop": 292645
+  },
+  "NGA-27": {
+    "sites": 0,
+    "urban_center_pop": 117757
+  },
+  "NGA-28": {
+    "sites": 0,
+    "urban_center_pop": 816824
+  },
+  "NGA-3": {
+    "sites": 0,
+    "urban_center_pop": 732178
+  },
+  "NGA-31": {
+    "sites": 0,
+    "urban_center_pop": 830106
+  },
+  "NGA-37": {
+    "sites": 0,
+    "urban_center_pop": 2628000
+  },
+  "NGA-38": {
+    "sites": 0,
+    "urban_center_pop": 9466000
+  },
+  "NGA-4": {
+    "sites": 0,
+    "urban_center_pop": 432149
+  },
+  "NGA-8": {
+    "sites": 0,
+    "urban_center_pop": 270366
+  },
+  "NGA-9": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "NIC-17": {
+    "sites": 0,
+    "urban_center_pop": 164441
+  },
+  "NIC-8": {
+    "sites": 0,
+    "urban_center_pop": 920000
+  },
+  "NLD-1": {
+    "sites": 0,
+    "urban_center_pop": 1406000
+  },
+  "NLD-BQ": {
+    "sites": 0,
+    "urban_center_pop": 146813
+  },
+  "NOR-13": {
+    "sites": 0,
+    "urban_center_pop": 147139
+  },
+  "NOR-15": {
+    "sites": 0,
+    "urban_center_pop": 1232
+  },
+  "NOR-16": {
+    "sites": 0,
+    "urban_center_pop": 52436
+  },
+  "NOR-18": {
+    "sites": 0,
+    "urban_center_pop": 12077
+  },
+  "NOR-19": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "NOR-7": {
+    "sites": 0,
+    "urban_center_pop": 835000
+  },
+  "NPL-1": {
+    "sites": 0,
+    "urban_center_pop": 895000
+  },
+  "NPL-5": {
+    "sites": 0,
+    "urban_center_pop": 200000
+  },
+  "NRU-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "NZL-10": {
+    "sites": 0,
+    "urban_center_pop": 5445
+  },
+  "NZL-12": {
+    "sites": 0,
+    "urban_center_pop": 117700
+  },
+  "NZL-13": {
+    "sites": 0,
+    "urban_center_pop": 60800
+  },
+  "NZL-14": {
+    "sites": 0,
+    "urban_center_pop": 363200
+  },
+  "NZL-4": {
+    "sites": 0,
+    "urban_center_pop": 1377200
+  },
+  "NZL-7": {
+    "sites": 0,
+    "urban_center_pop": 393400
+  },
+  "OMN-2": {
+    "sites": 0,
+    "urban_center_pop": 734697
+  },
+  "OMN-6": {
+    "sites": 0,
+    "urban_center_pop": 203877
+  },
+  "OMN-7": {
+    "sites": 0,
+    "urban_center_pop": 71152
+  },
+  "PAK-1": {
+    "sites": 0,
+    "urban_center_pop": 12130000
+  },
+  "PAK-2": {
+    "sites": 0,
+    "urban_center_pop": 768000
+  },
+  "PAK-5": {
+    "sites": 0,
+    "urban_center_pop": 6577000
+  },
+  "PAK-7": {
+    "sites": 0,
+    "urban_center_pop": 1860310
+  },
+  "PAK-8": {
+    "sites": 0,
+    "urban_center_pop": 1858000
+  },
+  "PAN-1": {
+    "sites": 0,
+    "urban_center_pop": 1281000
+  },
+  "PER-1": {
+    "sites": 0,
+    "urban_center_pop": 67155
+  },
+  "PER-10": {
+    "sites": 0,
+    "urban_center_pop": 245675
+  },
+  "PER-11": {
+    "sites": 0,
+    "urban_center_pop": 361182
+  },
+  "PER-13": {
+    "sites": 0,
+    "urban_center_pop": 47734
+  },
+  "PER-17": {
+    "sites": 0,
+    "urban_center_pop": 412733
+  },
+  "PER-19": {
+    "sites": 0,
+    "urban_center_pop": 158145
+  },
+  "PER-2": {
+    "sites": 0,
+    "urban_center_pop": 310750
+  },
+  "PER-21": {
+    "sites": 0,
+    "urban_center_pop": 8012000
+  },
+  "PER-23": {
+    "sites": 0,
+    "urban_center_pop": 765171
+  },
+  "PER-24": {
+    "sites": 0,
+    "urban_center_pop": 142665
+  },
+  "PER-25": {
+    "sites": 0,
+    "urban_center_pop": 458729
+  },
+  "PER-6": {
+    "sites": 0,
+    "urban_center_pop": 166314
+  },
+  "PER-7": {
+    "sites": 0,
+    "urban_center_pop": 815000
+  },
+  "PER-9": {
+    "sites": 0,
+    "urban_center_pop": 279420
+  },
+  "PHL-cagayan-valley": {
+    "sites": 0,
+    "urban_center_pop": 11100000
+  },
+  "PHL-eastern-visayas": {
+    "sites": 0,
+    "urban_center_pop": 280006
+  },
+  "PHL-mimaropa": {
+    "sites": 0,
+    "urban_center_pop": 157144
+  },
+  "PHL-northern-mindanao": {
+    "sites": 0,
+    "urban_center_pop": 1402000
+  },
+  "PHL-western-visayas": {
+    "sites": 0,
+    "urban_center_pop": 949354
+  },
+  "PLW-1": {
+    "sites": 0,
+    "urban_center_pop": 10888
+  },
+  "PNG-15": {
+    "sites": 0,
+    "urban_center_pop": 25143
+  },
+  "PNG-18": {
+    "sites": 0,
+    "urban_center_pop": 283733
+  },
+  "PNG-2": {
+    "sites": 0,
+    "urban_center_pop": 131052
+  },
+  "PNG-21": {
+    "sites": 0,
+    "urban_center_pop": 40266
+  },
+  "PNG-4": {
+    "sites": 0,
+    "urban_center_pop": 15214
+  },
+  "PNG-8": {
+    "sites": 0,
+    "urban_center_pop": 62023
+  },
+  "POL-1": {
+    "sites": 0,
+    "urban_center_pop": 758000
+  },
+  "POL-10": {
+    "sites": 0,
+    "urban_center_pop": 623997
+  },
+  "POL-3": {
+    "sites": 0,
+    "urban_center_pop": 2746000
+  },
+  "POL-MZ": {
+    "sites": 0,
+    "urban_center_pop": 1707000
+  },
+  "PRK-2": {
+    "sites": 0,
+    "urban_center_pop": 773000
+  },
+  "PRK-8": {
+    "sites": 0,
+    "urban_center_pop": 3300000
+  },
+  "PRT-16": {
+    "sites": 0,
+    "urban_center_pop": 2812000
+  },
+  "PRT-22": {
+    "sites": 0,
+    "urban_center_pop": 12045
+  },
+  "PRY-13": {
+    "sites": 0,
+    "urban_center_pop": 320872
+  },
+  "PRY-15": {
+    "sites": 0,
+    "urban_center_pop": 15643
+  },
+  "PRY-16": {
+    "sites": 0,
+    "urban_center_pop": 10470
+  },
+  "PRY-17": {
+    "sites": 0,
+    "urban_center_pop": 2475
+  },
+  "PRY-3": {
+    "sites": 0,
+    "urban_center_pop": 1870000
+  },
+  "PSE-7": {
+    "sites": 0,
+    "urban_center_pop": 1029300
+  },
+  "QAT-5": {
+    "sites": 0,
+    "urban_center_pop": 1450000
+  },
+  "ROU-18": {
+    "sites": 0,
+    "urban_center_pop": 1942000
+  },
+  "ROU-20": {
+    "sites": 0,
+    "urban_center_pop": 304142
+  },
+  "ROU-8": {
+    "sites": 0,
+    "urban_center_pop": 325914
+  },
+  "RUS-23": {
+    "sites": 0,
+    "urban_center_pop": 4553000
+  },
+  "RUS-25": {
+    "sites": 0,
+    "urban_center_pop": 10452000
+  },
+  "RUS-30": {
+    "sites": 0,
+    "urban_center_pop": 649851
+  },
+  "RUS-33": {
+    "sites": 0,
+    "urban_center_pop": 1137000
+  },
+  "RUS-41": {
+    "sites": 0,
+    "urban_center_pop": 1018000
+  },
+  "RUS-45": {
+    "sites": 0,
+    "urban_center_pop": 356051
+  },
+  "RUS-50": {
+    "sites": 0,
+    "urban_center_pop": 1313000
+  },
+  "RUS-51": {
+    "sites": 0,
+    "urban_center_pop": 587022
+  },
+  "RUS-52": {
+    "sites": 0,
+    "urban_center_pop": 235600
+  },
+  "RUS-53": {
+    "sites": 0,
+    "urban_center_pop": 221296
+  },
+  "RUS-55": {
+    "sites": 0,
+    "urban_center_pop": 95282
+  },
+  "RUS-57": {
+    "sites": 0,
+    "urban_center_pop": 10332
+  },
+  "RUS-58": {
+    "sites": 0,
+    "urban_center_pop": 187282
+  },
+  "RUS-59": {
+    "sites": 0,
+    "urban_center_pop": 176484
+  },
+  "RUS-60": {
+    "sites": 0,
+    "urban_center_pop": 925000
+  },
+  "RUS-62": {
+    "sites": 0,
+    "urban_center_pop": 308500
+  },
+  "RUS-65": {
+    "sites": 0,
+    "urban_center_pop": 586695
+  },
+  "RUS-67": {
+    "sites": 0,
+    "urban_center_pop": 360278
+  },
+  "RUS-69": {
+    "sites": 0,
+    "urban_center_pop": 1389000
+  },
+  "RUS-72": {
+    "sites": 0,
+    "urban_center_pop": 1135000
+  },
+  "RUS-73": {
+    "sites": 0,
+    "urban_center_pop": 400000
+  },
+  "RUS-74": {
+    "sites": 0,
+    "urban_center_pop": 159551
+  },
+  "RUS-75": {
+    "sites": 0,
+    "urban_center_pop": 10
+  },
+  "RUS-80": {
+    "sites": 0,
+    "urban_center_pop": 1278000
+  },
+  "RUS-9": {
+    "sites": 0,
+    "urban_center_pop": 434954
+  },
+  "RWA-1": {
+    "sites": 0,
+    "urban_center_pop": 860000
+  },
+  "SAH-1": {
+    "sites": 0,
+    "urban_center_pop": 500
+  },
+  "SAU-1": {
+    "sites": 0,
+    "urban_center_pop": 547957
+  },
+  "SAU-10": {
+    "sites": 0,
+    "urban_center_pop": 2054710
+  },
+  "SAU-11": {
+    "sites": 0,
+    "urban_center_pop": 222016
+  },
+  "SAU-12": {
+    "sites": 0,
+    "urban_center_pop": 385257
+  },
+  "SAU-13": {
+    "sites": 0,
+    "urban_center_pop": 128332
+  },
+  "SAU-2": {
+    "sites": 0,
+    "urban_center_pop": 1010000
+  },
+  "SAU-4": {
+    "sites": 0,
+    "urban_center_pop": 3012000
+  },
+  "SAU-6": {
+    "sites": 0,
+    "urban_center_pop": 210886
+  },
+  "SAU-7": {
+    "sites": 0,
+    "urban_center_pop": 369609
+  },
+  "SAU-8": {
+    "sites": 0,
+    "urban_center_pop": 4465000
+  },
+  "SAU-9": {
+    "sites": 0,
+    "urban_center_pop": 398581
+  },
+  "SDN-1": {
+    "sites": 0,
+    "urban_center_pop": 201282
+  },
+  "SDN-10": {
+    "sites": 0,
+    "urban_center_pop": 392373
+  },
+  "SDN-11": {
+    "sites": 0,
+    "urban_center_pop": 252609
+  },
+  "SDN-12": {
+    "sites": 0,
+    "urban_center_pop": 108008
+  },
+  "SDN-13": {
+    "sites": 0,
+    "urban_center_pop": 26404
+  },
+  "SDN-14": {
+    "sites": 0,
+    "urban_center_pop": 489725
+  },
+  "SDN-15": {
+    "sites": 0,
+    "urban_center_pop": 186611
+  },
+  "SDN-17": {
+    "sites": 0,
+    "urban_center_pop": 176931
+  },
+  "SDN-18": {
+    "sites": 0,
+    "urban_center_pop": 393311
+  },
+  "SDN-3": {
+    "sites": 0,
+    "urban_center_pop": 4754000
+  },
+  "SDN-5": {
+    "sites": 0,
+    "urban_center_pop": 345068
+  },
+  "SDN-6": {
+    "sites": 0,
+    "urban_center_pop": 401477
+  },
+  "SEN-2": {
+    "sites": 0,
+    "urban_center_pop": 191716
+  },
+  "SEN-8": {
+    "sites": 0,
+    "urban_center_pop": 2604000
+  },
+  "SGP-1": {
+    "sites": 0,
+    "urban_center_pop": 5183700
+  },
+  "SLB-11": {
+    "sites": 0,
+    "urban_center_pop": 76328
+  },
+  "SLE-12": {
+    "sites": 0,
+    "urban_center_pop": 827000
+  },
+  "SLV-5": {
+    "sites": 0,
+    "urban_center_pop": 1433000
+  },
+  "SMR-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "SOL-1": {
+    "sites": 0,
+    "urban_center_pop": 477876
+  },
+  "SOM-1": {
+    "sites": 0,
+    "urban_center_pop": 111308
+  },
+  "SOM-11": {
+    "sites": 0,
+    "urban_center_pop": 18904
+  },
+  "SOM-17": {
+    "sites": 0,
+    "urban_center_pop": 1100000
+  },
+  "SOM-18": {
+    "sites": 0,
+    "urban_center_pop": 46969
+  },
+  "SOM-3": {
+    "sites": 0,
+    "urban_center_pop": 62945
+  },
+  "SOM-5": {
+    "sites": 0,
+    "urban_center_pop": 129839
+  },
+  "SOM-7": {
+    "sites": 0,
+    "urban_center_pop": 234852
+  },
+  "SRB-23": {
+    "sites": 0,
+    "urban_center_pop": 1099000
+  },
+  "SSD-10": {
+    "sites": 0,
+    "urban_center_pop": 160765
+  },
+  "SSD-2": {
+    "sites": 0,
+    "urban_center_pop": 7042
+  },
+  "SSD-3": {
+    "sites": 0,
+    "urban_center_pop": 185000
+  },
+  "SSD-4": {
+    "sites": 0,
+    "urban_center_pop": 40382
+  },
+  "SSD-5": {
+    "sites": 0,
+    "urban_center_pop": 127384
+  },
+  "SSD-6": {
+    "sites": 0,
+    "urban_center_pop": 26782
+  },
+  "SSD-7": {
+    "sites": 0,
+    "urban_center_pop": 32083
+  },
+  "SSD-8": {
+    "sites": 0,
+    "urban_center_pop": 50065
+  },
+  "STP-1": {
+    "sites": 0,
+    "urban_center_pop": 88219
+  },
+  "SUR-PR": {
+    "sites": 0,
+    "urban_center_pop": 254169
+  },
+  "SUR-SI": {
+    "sites": 0,
+    "urban_center_pop": 29210
+  },
+  "SVK-PV": {
+    "sites": 0,
+    "urban_center_pop": 423737
+  },
+  "SVN-4": {
+    "sites": 0,
+    "urban_center_pop": 314807
+  },
+  "SWE-18": {
+    "sites": 0,
+    "urban_center_pop": 1264000
+  },
+  "SWE-19": {
+    "sites": 0,
+    "urban_center_pop": 78197
+  },
+  "SWE-2": {
+    "sites": 0,
+    "urban_center_pop": 537797
+  },
+  "SWE-BD": {
+    "sites": 0,
+    "urban_center_pop": 48638
+  },
+  "SWZ-2": {
+    "sites": 0,
+    "urban_center_pop": 110537
+  },
+  "SYC-1": {
+    "sites": 0,
+    "urban_center_pop": 33576
+  },
+  "SYR-10": {
+    "sites": 0,
+    "urban_center_pop": 309141
+  },
+  "SYR-11": {
+    "sites": 0,
+    "urban_center_pop": 2738000
+  },
+  "SYR-4": {
+    "sites": 0,
+    "urban_center_pop": 2466000
+  },
+  "TCD-1": {
+    "sites": 0,
+    "urban_center_pop": 193941
+  },
+  "TCD-10": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "TCD-11": {
+    "sites": 0,
+    "urban_center_pop": 158317
+  },
+  "TCD-12": {
+    "sites": 0,
+    "urban_center_pop": 27763
+  },
+  "TCD-13": {
+    "sites": 0,
+    "urban_center_pop": 989000
+  },
+  "TCD-16": {
+    "sites": 0,
+    "urban_center_pop": 11000
+  },
+  "TCD-17": {
+    "sites": 0,
+    "urban_center_pop": 25373
+  },
+  "TCD-18": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "TCD-19": {
+    "sites": 0,
+    "urban_center_pop": 18031
+  },
+  "TCD-20": {
+    "sites": 0,
+    "urban_center_pop": 448
+  },
+  "TCD-21": {
+    "sites": 0,
+    "urban_center_pop": 13400
+  },
+  "TCD-22": {
+    "sites": 0,
+    "urban_center_pop": 204
+  },
+  "TCD-7": {
+    "sites": 0,
+    "urban_center_pop": 30443
+  },
+  "TGO-4": {
+    "sites": 0,
+    "urban_center_pop": 1452000
+  },
+  "THA-22": {
+    "sites": 0,
+    "urban_center_pop": 334984
+  },
+  "THA-3": {
+    "sites": 0,
+    "urban_center_pop": 251056
+  },
+  "THA-33": {
+    "sites": 0,
+    "urban_center_pop": 273893
+  },
+  "THA-51": {
+    "sites": 0,
+    "urban_center_pop": 164017
+  },
+  "THA-53": {
+    "sites": 0,
+    "urban_center_pop": 397211
+  },
+  "THA-57": {
+    "sites": 0,
+    "urban_center_pop": 6704000
+  },
+  "THA-62": {
+    "sites": 0,
+    "urban_center_pop": 317954
+  },
+  "TJK-2": {
+    "sites": 0,
+    "urban_center_pop": 1086244
+  },
+  "TJK-3": {
+    "sites": 0,
+    "urban_center_pop": 30000
+  },
+  "TKM-1": {
+    "sites": 0,
+    "urban_center_pop": 110827
+  },
+  "TKM-2": {
+    "sites": 0,
+    "urban_center_pop": 178708
+  },
+  "TKM-3": {
+    "sites": 0,
+    "urban_center_pop": 727700
+  },
+  "TKM-4": {
+    "sites": 0,
+    "urban_center_pop": 234817
+  },
+  "TKM-5": {
+    "sites": 0,
+    "urban_center_pop": 201424
+  },
+  "TLS-12": {
+    "sites": 0,
+    "urban_center_pop": 234331
+  },
+  "TON-1": {
+    "sites": 0,
+    "urban_center_pop": 42620
+  },
+  "TTO-1": {
+    "sites": 0,
+    "urban_center_pop": 294934
+  },
+  "TUN-18": {
+    "sites": 0,
+    "urban_center_pop": 2412500
+  },
+  "TUN-22": {
+    "sites": 0,
+    "urban_center_pop": 219517
+  },
+  "TUR-18": {
+    "sites": 0,
+    "urban_center_pop": 609339
+  },
+  "TUR-2": {
+    "sites": 0,
+    "urban_center_pop": 372344
+  },
+  "TUR-23": {
+    "sites": 0,
+    "urban_center_pop": 10061000
+  },
+  "TUR-29": {
+    "sites": 0,
+    "urban_center_pop": 919000
+  },
+  "TUR-32": {
+    "sites": 0,
+    "urban_center_pop": 2587000
+  },
+  "TUR-41": {
+    "sites": 0,
+    "urban_center_pop": 461574
+  },
+  "TUR-47": {
+    "sites": 0,
+    "urban_center_pop": 371713
+  },
+  "TUR-58": {
+    "sites": 0,
+    "urban_center_pop": 1044000
+  },
+  "TUR-66": {
+    "sites": 0,
+    "urban_center_pop": 764714
+  },
+  "TUR-72": {
+    "sites": 0,
+    "urban_center_pop": 1293000
+  },
+  "TUR-78": {
+    "sites": 0,
+    "urban_center_pop": 514869
+  },
+  "TWN-MIA": {
+    "sites": 0,
+    "urban_center_pop": 6358444
+  },
+  "TZA-12": {
+    "sites": 0,
+    "urban_center_pop": 96602
+  },
+  "TZA-20": {
+    "sites": 0,
+    "urban_center_pop": 146495
+  },
+  "TZA-21": {
+    "sites": 0,
+    "urban_center_pop": 107362
+  },
+  "TZA-22": {
+    "sites": 0,
+    "urban_center_pop": 100504
+  },
+  "TZA-23": {
+    "sites": 0,
+    "urban_center_pop": 164268
+  },
+  "TZA-24": {
+    "sites": 0,
+    "urban_center_pop": 291649
+  },
+  "TZA-25": {
+    "sites": 0,
+    "urban_center_pop": 493944
+  },
+  "TZA-3": {
+    "sites": 0,
+    "urban_center_pop": 2930000
+  },
+  "TZA-4": {
+    "sites": 0,
+    "urban_center_pop": 34291
+  },
+  "TZA-5": {
+    "sites": 0,
+    "urban_center_pop": 250902
+  },
+  "TZA-6": {
+    "sites": 0,
+    "urban_center_pop": 218269
+  },
+  "TZA-8": {
+    "sites": 0,
+    "urban_center_pop": 111820
+  },
+  "TZA-9": {
+    "sites": 0,
+    "urban_center_pop": 126449
+  },
+  "UGA-C": {
+    "sites": 0,
+    "urban_center_pop": 1420000
+  },
+  "UGA-N": {
+    "sites": 0,
+    "urban_center_pop": 250000
+  },
+  "UKR-13": {
+    "sites": 0,
+    "urban_center_pop": 991000
+  },
+  "UKR-15": {
+    "sites": 0,
+    "urban_center_pop": 803880
+  },
+  "UKR-16": {
+    "sites": 0,
+    "urban_center_pop": 2709000
+  },
+  "UKR-17": {
+    "sites": 0,
+    "urban_center_pop": 1050000
+  },
+  "UKR-18": {
+    "sites": 0,
+    "urban_center_pop": 988000
+  },
+  "UKR-20": {
+    "sites": 0,
+    "urban_center_pop": 1461000
+  },
+  "UKR-21": {
+    "sites": 0,
+    "urban_center_pop": 317847
+  },
+  "UKR-7": {
+    "sites": 0,
+    "urban_center_pop": 510840
+  },
+  "URY-13": {
+    "sites": 0,
+    "urban_center_pop": 1513000
+  },
+  "URY-19": {
+    "sites": 0,
+    "urban_center_pop": 200000
+  },
+  "USA-10": {
+    "sites": 0,
+    "urban_center_pop": 5492000
+  },
+  "USA-16": {
+    "sites": 0,
+    "urban_center_pop": 4101000
+  },
+  "USA-26": {
+    "sites": 0,
+    "urban_center_pop": 5585000
+  },
+  "USA-27": {
+    "sites": 0,
+    "urban_center_pop": 1081000
+  },
+  "USA-28": {
+    "sites": 0,
+    "urban_center_pop": 4506000
+  },
+  "USA-30": {
+    "sites": 0,
+    "urban_center_pop": 946962
+  },
+  "USA-31": {
+    "sites": 0,
+    "urban_center_pop": 898642
+  },
+  "USA-33": {
+    "sites": 0,
+    "urban_center_pop": 155724
+  },
+  "USA-34": {
+    "sites": 0,
+    "urban_center_pop": 877110
+  },
+  "USA-35": {
+    "sites": 0,
+    "urban_center_pop": 2313000
+  },
+  "USA-38": {
+    "sites": 0,
+    "urban_center_pop": 1636000
+  },
+  "USA-40": {
+    "sites": 0,
+    "urban_center_pop": 8990000
+  },
+  "USA-42": {
+    "sites": 0,
+    "urban_center_pop": 3551000
+  },
+  "USA-43": {
+    "sites": 0,
+    "urban_center_pop": 1823000
+  },
+  "USA-44": {
+    "sites": 0,
+    "urban_center_pop": 12500000
+  },
+  "USA-46": {
+    "sites": 0,
+    "urban_center_pop": 104552
+  },
+  "USA-47": {
+    "sites": 0,
+    "urban_center_pop": 3074000
+  },
+  "USA-48": {
+    "sites": 0,
+    "urban_center_pop": 966000
+  },
+  "USA-49": {
+    "sites": 0,
+    "urban_center_pop": 786000
+  },
+  "USA-50": {
+    "sites": 0,
+    "urban_center_pop": 260283
+  },
+  "USA-AS": {
+    "sites": 0,
+    "urban_center_pop": 12576
+  },
+  "USA-GU": {
+    "sites": 0,
+    "urban_center_pop": 122411
+  },
+  "USA-NY": {
+    "sites": 0,
+    "urban_center_pop": 19040000
+  },
+  "USA-OR": {
+    "sites": 0,
+    "urban_center_pop": 1875000
+  },
+  "USA-PR": {
+    "sites": 0,
+    "urban_center_pop": 2478905
+  },
+  "USA-TX": {
+    "sites": 0,
+    "urban_center_pop": 4798000
+  },
+  "UZB-11": {
+    "sites": 0,
+    "urban_center_pop": 63543
+  },
+  "UZB-14": {
+    "sites": 0,
+    "urban_center_pop": 230006
+  },
+  "UZB-8": {
+    "sites": 0,
+    "urban_center_pop": 319476
+  },
+  "UZB-9": {
+    "sites": 0,
+    "urban_center_pop": 2184000
+  },
+  "VAT-1": {
+    "sites": 0,
+    "urban_center_pop": 0
+  },
+  "VCT-1": {
+    "sites": 0,
+    "urban_center_pop": 49485
+  },
+  "VEN-1": {
+    "sites": 0,
+    "urban_center_pop": 69264
+  },
+  "VEN-13": {
+    "sites": 0,
+    "urban_center_pop": 122701
+  },
+  "VEN-15": {
+    "sites": 0,
+    "urban_center_pop": 1116000
+  },
+  "VEN-2": {
+    "sites": 0,
+    "urban_center_pop": 338000
+  },
+  "VEN-21": {
+    "sites": 0,
+    "urban_center_pop": 52526
+  },
+  "VEN-3": {
+    "sites": 0,
+    "urban_center_pop": 746535
+  },
+  "VEN-5": {
+    "sites": 0,
+    "urban_center_pop": 2072000
+  },
+  "VEN-6": {
+    "sites": 0,
+    "urban_center_pop": 438798
+  },
+  "VEN-7": {
+    "sites": 0,
+    "urban_center_pop": 2985000
+  },
+  "VNM-21": {
+    "sites": 0,
+    "urban_center_pop": 4378000
+  },
+  "VNM-55": {
+    "sites": 0,
+    "urban_center_pop": 349945
+  },
+  "VNM-59": {
+    "sites": 0,
+    "urban_center_pop": 1000000
+  },
+  "VNM-62": {
+    "sites": 0,
+    "urban_center_pop": 197551
+  },
+  "VNM-63": {
+    "sites": 0,
+    "urban_center_pop": 5314000
+  },
+  "VUT-4": {
+    "sites": 0,
+    "urban_center_pop": 44040
+  },
+  "WSM-1": {
+    "sites": 0,
+    "urban_center_pop": 61916
+  },
+  "YEM-10": {
+    "sites": 0,
+    "urban_center_pop": 1000000
+  },
+  "YEM-17": {
+    "sites": 0,
+    "urban_center_pop": 2008000
+  },
+  "YEM-18": {
+    "sites": 0,
+    "urban_center_pop": 258132
+  },
+  "YEM-19": {
+    "sites": 0,
+    "urban_center_pop": 27404
+  },
+  "YEM-7": {
+    "sites": 0,
+    "urban_center_pop": 208287
+  },
+  "ZAF-EC": {
+    "sites": 0,
+    "urban_center_pop": 1021000
+  },
+  "ZAF-FS": {
+    "sites": 0,
+    "urban_center_pop": 1074000
+  },
+  "ZAF-LP": {
+    "sites": 0,
+    "urban_center_pop": 269707
+  },
+  "ZAF-MP": {
+    "sites": 0,
+    "urban_center_pop": 3435000
+  },
+  "ZAF-NC": {
+    "sites": 0,
+    "urban_center_pop": 165264
+  },
+  "ZAF-NL": {
+    "sites": 0,
+    "urban_center_pop": 2729000
+  },
+  "ZAF-NW": {
+    "sites": 0,
+    "urban_center_pop": 165976
+  },
+  "ZAF-WC": {
+    "sites": 0,
+    "urban_center_pop": 3215000
+  },
+  "ZMB-1": {
+    "sites": 0,
+    "urban_center_pop": 65000
+  },
+  "ZMB-3": {
+    "sites": 0,
+    "urban_center_pop": 52534
+  },
+  "ZMB-4": {
+    "sites": 0,
+    "urban_center_pop": 165480
+  },
+  "ZMB-6": {
+    "sites": 0,
+    "urban_center_pop": 1328000
+  },
+  "ZMB-7": {
+    "sites": 0,
+    "urban_center_pop": 404901
+  },
+  "ZMB-8": {
+    "sites": 0,
+    "urban_center_pop": 28445
+  },
+  "ZMB-9": {
+    "sites": 0,
+    "urban_center_pop": 200000
+  },
+  "ZWE-2": {
+    "sites": 0,
+    "urban_center_pop": 33989
+  },
+  "ZWE-4": {
+    "sites": 0,
+    "urban_center_pop": 249365
+  },
+  "ZWE-5": {
+    "sites": 0,
+    "urban_center_pop": 699385
+  },
+  "ZWE-7": {
+    "sites": 0,
+    "urban_center_pop": 1572000
+  },
+  "ZWE-9": {
+    "sites": 0,
+    "urban_center_pop": 183358
+  }
+}

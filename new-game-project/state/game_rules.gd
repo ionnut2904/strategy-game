@@ -10,10 +10,26 @@ const ATTACK_FORCE_RATIO = 0.5
 const AI_ATTACK_FORCE_RATIO = 0.6
 const AI_MIN_ATTACK_STRENGTH = 15
 const AI_ATTACK_STRENGTH_ADVANTAGE = 5
-const MAX_TROOPS = 100
+const MAX_TROOPS = 200
 const TROOP_MAINTENANCE_COST = 0.05
 const STATE_MAINTENANCE_COST = 0.2
 const AI_DECISION_INTERVAL = 0.4
+
+# ─── B1 economy: population, manpower, endowments (D7/D8) ──────────────────
+# All tuning lives here (AGENTS.md §6). Real population/endowment data comes
+# from assets/world_stats.json; these constants turn it into per-second game
+# rates and bound the manpower pool.
+const TAX_PER_CAPITA_PER_SEC = 2.5e-8      # money/sec per person (40M ≈ 1.0/s)
+const BASE_ADMIN_INCOME_PER_SEC = 0.5      # floor per owned country (microstates stay playable)
+const OCCUPATION_EFFICIENCY = 0.6          # output of a country owned by a non-home faction
+const INDUSTRY_TAX_BONUS = 0.3             # tax multiplier: 1 + 0.3 * industry_index
+const RESOURCE_TOP_YIELD_PER_SEC = 10.0    # the world's top producer yields this much per second
+const INDUSTRIAL_YIELD_BONUS = 0.5         # per factory level, same convention as before
+const MANPOWER_PER_TROOP = 10000           # people represented by one troop unit
+const MANPOWER_INITIAL_SHARE = 0.02        # recruitable share of population
+const MANPOWER_MIN_POOL = 100000.0         # at least one full mobilize for microstates
+const MANPOWER_REGEN_SHARE_PER_SEC = 1e-5  # population share regenerated per second
+const MOBILIZE_TROOPS = 10                 # troops added by one mobilize action
 
 const DIFFICULTY_CONFIG = {
 	"easy": {
@@ -168,6 +184,12 @@ func _ready():
 		await get_tree().process_frame
 	build_neighbor_cache()
 	pipeline = RulesPipeline.new()
+	# B1: population/endowment rates need the tuning constants above, which are
+	# only available once this autoload is ready. GameState called its first
+	# income pass during its own _ready; refresh it with the real data now.
+	GameState.initialize_b1_manpower()
+	GameState.refresh_endowment_yields()
+	GameState.update_faction_incomes()
 
 func build_neighbor_cache():
 	var start_time = Time.get_ticks_msec()
@@ -421,8 +443,8 @@ func validate_attack(source_code: String, target_code: String) -> String:
 		return "Not enough troops to attack."
 		
 	var is_reinf = (target["owner"] == source["owner"])
-	if is_reinf and target["army_strength"] >= 200:
-		return "Target region is already at maximum capacity (200 troops)."
+	if is_reinf and target["army_strength"] >= MAX_TROOPS:
+		return "Target region is already at maximum capacity (%d troops)." % MAX_TROOPS
 		
 	return ""
 
@@ -466,8 +488,8 @@ func validate_multi_attack(source_codes: Array, target_code: String) -> String:
 			return "Not enough troops in " + source["name"] + " (needs at least 2)."
 			
 	if is_reinforcement:
-		if target["army_strength"] >= 200:
-			return "Target region is already at maximum capacity (200 troops)."
+		if target["army_strength"] >= MAX_TROOPS:
+			return "Target region is already at maximum capacity (%d troops)." % MAX_TROOPS
 		for src_code in source_codes:
 			var path = find_friendly_path(src_code, target_code, attacker_faction)
 			if path.is_empty():
@@ -1061,6 +1083,47 @@ func get_mobilize_cost(faction: String) -> int:
 		
 	return base_cost + province_cost + army_penalty
 
+func get_mobilize_manpower_cost() -> float:
+	return float(MOBILIZE_TROOPS) * float(MANPOWER_PER_TROOP)
+
+# Single authoritative mobilize path (HUD, AI, multiplayer server all use it).
+# Returns { ok, reason, troops_added, money_spent, manpower_spent }.
+func can_mobilize_country(code: String, faction: String) -> Dictionary:
+	if not GameState.countries.has(code):
+		return {"ok": false, "reason": "Invalid country."}
+	var c: Dictionary = GameState.countries[code]
+	if c["owner"] != faction:
+		return {"ok": false, "reason": "Not owned by this faction."}
+	if int(c["army_strength"]) >= MAX_TROOPS:
+		return {"ok": false, "reason": "At maximum troop capacity."}
+	if float(c.get("manpower", 0.0)) < get_mobilize_manpower_cost():
+		return {"ok": false, "reason": "Not enough manpower."}
+	var stock: Dictionary = GameState.faction_stockpiles.get(faction, {})
+	if float(stock.get("money", 0.0)) < float(get_mobilize_cost(faction)):
+		return {"ok": false, "reason": "Not enough money."}
+	return {"ok": true, "reason": ""}
+
+func mobilize_country(code: String, faction: String) -> Dictionary:
+	var check := can_mobilize_country(code, faction)
+	if not check["ok"]:
+		return check
+	var c: Dictionary = GameState.countries[code]
+	var money_cost := get_mobilize_cost(faction)
+	var manpower_cost := get_mobilize_manpower_cost()
+	var stock: Dictionary = GameState.faction_stockpiles[faction]
+	stock["money"] = max(0.0, float(stock["money"]) - float(money_cost))
+	c["manpower"] = max(0.0, float(c.get("manpower", 0.0)) - manpower_cost)
+	var added := mini(MOBILIZE_TROOPS, MAX_TROOPS - int(c["army_strength"]))
+	c["army_strength"] = int(c["army_strength"]) + added
+	GameState.update_faction_incomes()
+	return {
+		"ok": true,
+		"reason": "",
+		"troops_added": added,
+		"money_spent": money_cost,
+		"manpower_spent": manpower_cost,
+	}
+
 # General helper functions (kept for backward compatibility)
 func is_interior_province(code: String, faction_owner: String) -> bool:
 	var neighbors = get_neighbors(code)
@@ -1082,7 +1145,7 @@ func find_best_reinforce_target(source_code: String, faction_owner: String) -> S
 	
 	var valid_candidates = []
 	for n_code in neighbors:
-		if GameState.countries.has(n_code) and GameState.countries[n_code]["army_strength"] < 200:
+		if GameState.countries.has(n_code) and GameState.countries[n_code]["army_strength"] < MAX_TROOPS:
 			valid_candidates.append(n_code)
 			
 	if valid_candidates.is_empty():

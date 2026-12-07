@@ -47,6 +47,7 @@ var cp_troops_lbl: Label
 var cp_maint_lbl: Label
 var cp_state_maint_lbl: Label
 var cp_pop_lbl: Label
+var cp_manpower_lbl: Label
 var cp_gdp_lbl: Label
 
 # Target Info Panel
@@ -599,6 +600,8 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 	if selected_countries.size() > 1:
 		var total_troops := 0
 		var total_pop := 0.0
+		var total_manpower := 0.0
+		var total_manpower_max := 0.0
 		var player_money: float = GameState.faction_stockpiles[MultiplayerManager.local_faction]["money"]
 
 		for code in selected_countries:
@@ -606,6 +609,8 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 				var c: Dictionary = GameState.countries[code]
 				total_troops += int(c["army_strength"])
 				total_pop += c.get("population", 0.0)
+				total_manpower += float(c.get("manpower", 0.0))
+				total_manpower_max += float(c.get("manpower_max", 0.0))
 
 		country_info_label.text = "Combined Forces (%d Regions)" % selected_countries.size()
 		faction_info_label.text = "Total Troops: %d | Faction Money: $%d" % [total_troops, int(player_money)]
@@ -626,7 +631,8 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 			cp_maint_lbl.text = "Troop Maint: -$%.2f/s" % total_maint
 			cp_state_maint_lbl.text = "State Maint: -$%.2f/s" % total_state_maint
 			cp_pop_lbl.text = "Population: " + _format_population(total_pop)
-			cp_gdp_lbl.text = "GDP: $%d" % int(player_money)
+			cp_manpower_lbl.text = "Manpower: " + _format_population(total_manpower) + " / " + _format_population(total_manpower_max)
+			cp_gdp_lbl.text = "Treasury: $%d" % int(player_money)
 
 			if cp_upgrade_vbox:
 				cp_upgrade_vbox.hide()
@@ -698,9 +704,13 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 			var faction_money: float = GameState.faction_stockpiles[owner_key]["money"]
 			cp_pop_lbl.text = "Population: " + _format_population(pop_val)
 			if is_target_visible:
-				cp_gdp_lbl.text = "GDP: $%d" % int(faction_money)
+				var manpower_val := float(c.get("manpower", 0.0))
+				var manpower_max := float(c.get("manpower_max", 0.0))
+				cp_manpower_lbl.text = "Manpower: " + _format_population(manpower_val) + " / " + _format_population(manpower_max)
+				cp_gdp_lbl.text = "Treasury: $%d" % int(faction_money)
 			else:
-				cp_gdp_lbl.text = "GDP: ??? (Intel Needed)"
+				cp_manpower_lbl.text = "Manpower: ??? (Intel Needed)"
+				cp_gdp_lbl.text = "Treasury: ??? (Intel Needed)"
 
 			if cp_upgrade_vbox:
 				if c["owner"] == MultiplayerManager.local_faction:
@@ -727,12 +737,16 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 
 					var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
 					var mob_cost := GameRules.get_mobilize_cost(MultiplayerManager.local_faction)
-					cp_mobilize_btn.text = "⚔️ Mobilize ($%d)" % mob_cost
-					cp_mobilize_btn.tooltip_text = "Call up reserve units. Costs $%d Money. Instantly adds +10 troops." % mob_cost
+					var mob_mp := GameRules.get_mobilize_manpower_cost()
+					var mob_check := GameRules.can_mobilize_country(target_code, MultiplayerManager.local_faction)
+					cp_mobilize_btn.text = "⚔️ Mobilize ($%d, %s MP)" % [mob_cost, _format_population(mob_mp)]
+					cp_mobilize_btn.tooltip_text = "Call up reserve units. Costs $%d Money and %s Manpower. Instantly adds +%d troops." % [mob_cost, _format_population(mob_mp), GameRules.MOBILIZE_TROOPS]
+					if not mob_check["ok"]:
+						cp_mobilize_btn.tooltip_text += " (" + str(mob_check["reason"]) + ")"
 
 					cp_fortify_btn.disabled = (fort_lvl >= 4.0 or stock["money"] < 150.0 or stock["iron"] < 50.0)
 					cp_industrialize_btn.disabled = (stock["money"] < 200.0 or stock["coal"] < 50.0 or stock["iron"] < 50.0)
-					cp_mobilize_btn.disabled = (stock["money"] < mob_cost)
+					cp_mobilize_btn.disabled = not bool(mob_check["ok"])
 				else:
 					cp_upgrade_vbox.hide()
 					current_selected_code = ""
@@ -765,10 +779,10 @@ func update_hud(last_hovered_country: String, selected_countries: Array[String],
 			if is_pending_visible:
 				var tfaction_money: float = GameState.faction_stockpiles[tc["owner"]]["money"]
 				tp_troops_lbl.text = "Forces: %d reg" % int(tc["army_strength"])
-				tp_gdp_lbl.text = "GDP: $%d" % int(tfaction_money)
+				tp_gdp_lbl.text = "Treasury: $%d" % int(tfaction_money)
 			else:
 				tp_troops_lbl.text = "Forces: ??? (Fog of War)"
-				tp_gdp_lbl.text = "GDP: ??? (Intel Needed)"
+				tp_gdp_lbl.text = "Treasury: ??? (Intel Needed)"
 
 			target_panel.show()
 		else:
@@ -832,8 +846,14 @@ func _setup_country_panel_ui() -> void:
 	cp_pop_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
 	country_panel_vbox.add_child(cp_pop_lbl)
 
+	cp_manpower_lbl = Label.new()
+	cp_manpower_lbl.text = "Manpower: ---"
+	cp_manpower_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
+	cp_manpower_lbl.add_theme_color_override("font_color", UITheme.COLOR_TEXT_SECONDARY)
+	country_panel_vbox.add_child(cp_manpower_lbl)
+
 	cp_gdp_lbl = Label.new()
-	cp_gdp_lbl.text = "GDP: ---"
+	cp_gdp_lbl.text = "Treasury: ---"
 	cp_gdp_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
 	country_panel_vbox.add_child(cp_gdp_lbl)
 
@@ -917,7 +937,7 @@ func _setup_target_panel_ui() -> void:
 	target_panel_vbox.add_child(tp_troops_lbl)
 
 	tp_gdp_lbl = Label.new()
-	tp_gdp_lbl.text = "GDP: ---"
+	tp_gdp_lbl.text = "Treasury: ---"
 	tp_gdp_lbl.add_theme_font_size_override("font_size", UITheme.FONT_SMALL)
 	target_panel_vbox.add_child(tp_gdp_lbl)
 
@@ -1104,11 +1124,14 @@ func update_resources_hud() -> void:
 	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
 	var inc: Dictionary = GameState.faction_incomes[MultiplayerManager.local_faction]
 
-	resources_label.text = "💰 Treasury: $%d (+%.1f/s)   •   🪨 Iron: %.1f (+%.1f/s)   •   🪵 Coal: %.1f (+%.1f/s)   •   🛢️ Oil: %.1f (+%.1f/s)" % [
+	var faction := MultiplayerManager.local_faction
+	resources_label.text = "💰 Treasury: $%d (+%.1f/s)   •   🪨 Iron: %.1f (+%.1f/s)   •   🪵 Coal: %.1f (+%.1f/s)   •   🛢️ Oil: %.1f (+%.1f/s)   •   👥 Manpower: %s / %s" % [
 		int(stock["money"]), inc["money"],
 		stock["iron"], inc["iron"],
 		stock["coal"], inc["coal"],
-		stock["oil"], inc["oil"]
+		stock["oil"], inc["oil"],
+		_format_population(GameState.faction_manpower.get(faction, 0.0)),
+		_format_population(GameState.faction_manpower_max.get(faction, 0.0))
 	]
 
 # Resolves the subnational region a build action should target:
@@ -1211,15 +1234,10 @@ func _on_mobilize_pressed() -> void:
 		MultiplayerManager.rpc_id(1, "server_request_economic_action", "mobilize", country_code)
 		return
 
-	var stock: Dictionary = GameState.faction_stockpiles[MultiplayerManager.local_faction]
-	var cost := GameRules.get_mobilize_cost(MultiplayerManager.local_faction)
-	if stock["money"] < cost:
+	var result := GameRules.mobilize_country(country_code, MultiplayerManager.local_faction)
+	if not result["ok"]:
+		set_status_text("Cannot mobilize: " + str(result["reason"]))
 		return
-
-	stock["money"] -= cost
-
-	var max_troops := 200
-	country["army_strength"] = min(country["army_strength"] + 10, max_troops)
 
 	var main := get_tree().current_scene
 	if main and main.has_method("update_country_label"):
@@ -1227,7 +1245,7 @@ func _on_mobilize_pressed() -> void:
 
 	SoundManager.play_capture_sound()
 	if main and main.has_method("spawn_floating_text"):
-		main.spawn_floating_text(country_code, "+10 Troops", UITheme.COLOR_FEEDBACK_GAIN)
+		main.spawn_floating_text(country_code, "+%d Troops" % int(result["troops_added"]), UITheme.COLOR_FEEDBACK_GAIN)
 	update_hud("", [country_code], GameState.current_phase)
 
 func _on_radar_pressed() -> void:
@@ -1420,6 +1438,9 @@ func update_buildings_menu(force_rebuild: bool = false) -> void:
 	var radar_lvl: float = GameState.get_region_building_level(region_code, "radar") if is_owned else 0.0
 	var log_lvl: float = GameState.get_region_building_level(region_code, "logistics") if is_owned else 0.0
 	var mob_cost := GameRules.get_mobilize_cost(player_faction)
+	var mob_code := String(ctx.get("country_code", "")) if not ctx.is_empty() else ""
+	var mob_check := GameRules.can_mobilize_country(mob_code, player_faction) if mob_code != "" else {"ok": false, "reason": "No country selected"}
+	var mob_mp := GameRules.get_mobilize_manpower_cost()
 
 	var state_sig := [
 		region_code,
@@ -1431,7 +1452,7 @@ func update_buildings_menu(force_rebuild: bool = false) -> void:
 		stock["money"] >= 150.0,
 		stock["money"] >= 200.0,
 		stock["money"] >= 120.0,
-		stock["money"] >= mob_cost,
+		bool(mob_check["ok"]),
 		stock["coal"] >= 50.0,
 		stock["coal"] >= 40.0,
 		stock["iron"] >= 50.0,
@@ -1480,11 +1501,11 @@ func update_buildings_menu(force_rebuild: bool = false) -> void:
 		{
 			"title": "Reserve Barracks",
 			"emoji": "⚔️",
-			"desc": "Conscripts military reserves (+10 troops instantly).",
+			"desc": "Conscripts military reserves (+%d troops instantly, %s manpower)." % [GameRules.MOBILIZE_TROOPS, _format_population(mob_mp)],
 			"level_str": "Instant Troop Call-Up",
-			"cost_str": "$%d Money" % int(mob_cost),
+			"cost_str": "$%d Money  •  %s MP" % [int(mob_cost), _format_population(mob_mp)],
 			"is_max": false,
-			"can_afford": (stock["money"] >= mob_cost),
+			"can_afford": bool(mob_check["ok"]),
 			"action": _on_mobilize_pressed
 		},
 		{

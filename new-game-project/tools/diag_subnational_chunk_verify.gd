@@ -2,7 +2,7 @@ extends SceneTree
 ## Verifies the chunked vector_map_2d subnational build (RENDER_PROFILE.md source 2).
 ##
 ## Kicks off the build, then drives _sub_process_chunk() manually (exactly as _process would,
-## one chunk per frame) and checks: the build starts, completes, populates all 938 regions,
+## one chunk per frame) and checks: the build starts, completes, populates all 893 regions,
 ## builds the border mesh, and keeps each chunk's work bounded (~SUBNATIONAL_BUILD_CHUNK
 ## regions) instead of one ~1.1-1.6 s synchronous freeze.
 ##

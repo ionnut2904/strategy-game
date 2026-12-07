@@ -262,10 +262,19 @@ func client_receive_sync(data: Dictionary):
 	for code in data["countries"].keys():
 		if not GameState.countries.has(code):
 			continue
-		var c_data = data["countries"][code] # [owner, army_strength]
+		var c_data = data["countries"][code] # [owner, army_strength, manpower, home_faction]
 		var c = GameState.countries[code]
-		c["owner"] = c_data[0]
+		var owner_val := String(c_data[0])
+		GameState.set_country_owner(code, owner_val)
+		c["owner"] = owner_val
 		c["army_strength"] = c_data[1]
+		if c_data.size() >= 4:
+			c["manpower"] = float(c_data[2])
+			c["home_faction"] = String(c_data[3])
+		GameState.recompute_manpower_max(code)
+		if c_data.size() < 4:
+			c["manpower"] = c["manpower_max"]
+		c["manpower"] = minf(float(c["manpower"]), float(c["manpower_max"]))
 
 	# Apply regional buildings: region_code -> [fortification, industrial, radar, logistics]
 	if data.has("regions"):
@@ -436,7 +445,7 @@ func broadcast_game_state():
 	var countries_sync = {}
 	for code in GameState.countries.keys():
 		var c = GameState.countries[code]
-		countries_sync[code] = [c["owner"], c["army_strength"]]
+		countries_sync[code] = [c["owner"], c["army_strength"], c.get("manpower", 0.0), c.get("home_faction", "")]
 
 	# Regional buildings sync: region_code -> [fortification, industrial, radar, logistics]
 	var regions_sync = {}
@@ -535,14 +544,9 @@ func server_request_economic_action(type: String, code: String):
 
 	# Mobilize is a country-level troop action; every other facility is regional.
 	if type == "mobilize":
-		var mc = GameState.countries.get(code)
-		if not mc or mc["owner"] != faction:
-			return
-		var cost = GameRules.get_mobilize_cost(faction)
-		if stock["money"] >= cost:
-			stock["money"] -= cost
-			mc["army_strength"] = min(mc["army_strength"] + 10, GameRules.MAX_TROOPS)
-			broadcast_economic_action(code, "+10 Troops", GameState.FACTIONS[faction]["color"])
+		var result := GameRules.mobilize_country(code, faction)
+		if result["ok"]:
+			broadcast_economic_action(code, "+%d Troops" % int(result["troops_added"]), GameState.FACTIONS[faction]["color"])
 			broadcast_game_state()
 		return
 
@@ -619,10 +623,11 @@ func server_request_starting_claim(code: String):
 		
 	# Claim country for the peer's faction
 	var c = GameState.countries[code]
-	c["owner"] = faction
+	GameState.set_country_owner(code, faction)
 	c["army_strength"] = 50
 	GameState.FACTIONS[faction]["name"] = c["name"]
 	server_claims_completed[peer_id] = true
+	GameState.update_faction_incomes()
 	
 	# Visual feedback beep and text on all clients
 	rpc("client_visualize_starting_claim", code, faction, c["name"])
@@ -656,7 +661,7 @@ func server_request_starting_claim(code: String):
 				if not neutral_countries.is_empty():
 					var ai_code = neutral_countries.pop_back()
 					var ai_c = GameState.countries[ai_code]
-					ai_c["owner"] = fac
+					GameState.set_country_owner(ai_code, fac)
 					ai_c["army_strength"] = 40
 					GameState.FACTIONS[fac]["name"] = ai_c["name"]
 					

@@ -1204,7 +1204,7 @@ func launch_multi_attack(source_codes: Array, target_code: String):
 func claim_starting_country(code: String):
 	SoundManager.play_capture_sound()
 	var c = GameState.countries[code]
-	c["owner"] = MultiplayerManager.local_faction
+	GameState.set_country_owner(code, MultiplayerManager.local_faction)
 	c["army_strength"] = 50 # Give player strong starting army
 	
 	# Dynamic renaming for the player's starting country
@@ -1229,7 +1229,7 @@ func claim_starting_country(code: String):
 			neutral_countries.remove_at(idx)
 			
 			var ai_country = GameState.countries[ai_code]
-			ai_country["owner"] = ai
+			GameState.set_country_owner(ai_code, ai)
 			ai_country["army_strength"] = 40
 			
 			# Dynamic renaming for AI factions based on their starting countries

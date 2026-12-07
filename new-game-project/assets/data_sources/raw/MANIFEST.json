@@ -1,0 +1,140 @@
+{
+  "generated_at": "2026-12-07T14:11:23Z",
+  "sources": [
+    {
+      "bytes": 1172501,
+      "citation": "UN World Population Prospects 2024 (via Our World in Data)",
+      "filename": "owid_population_unwpp2024.csv",
+      "final_url": "https://ourworldindata.org/grapher/population-with-un-projections.csv",
+      "http_status": 200,
+      "key": "population",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "a77c8da5a75a47c82057c12ae52a38f4f11e3333c2a39a8b0260928caee45aa2",
+      "url": "https://ourworldindata.org/grapher/population-with-un-projections.csv"
+    },
+    {
+      "bytes": 177740,
+      "citation": "U.S. Energy Information Administration (via Our World in Data)",
+      "filename": "owid_oil_production_eia_m3.csv",
+      "final_url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=oil&metric=production_physical&per_capita=total",
+      "http_status": 200,
+      "key": "oil_production",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "2d69c13d49f486691169c8619d89e8e4418565718c6b7e64741918ba71d88b38",
+      "url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=oil&metric=production_physical&per_capita=total"
+    },
+    {
+      "bytes": 220380,
+      "citation": "U.S. Energy Information Administration (via Our World in Data)",
+      "filename": "owid_oil_reserves_eia_m3.csv",
+      "final_url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=oil&metric=reserves&per_capita=total",
+      "http_status": 200,
+      "key": "oil_reserves",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "a7c5dadfead8df9b0e2d6c72cb29576b96e3728b8dbbbf97bef169e1b0b5276c",
+      "url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=oil&metric=reserves&per_capita=total"
+    },
+    {
+      "bytes": 244272,
+      "citation": "U.S. Energy Information Administration (via Our World in Data)",
+      "filename": "owid_coal_production_eia_t.csv",
+      "final_url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=coal&metric=production_physical&per_capita=total",
+      "http_status": 200,
+      "key": "coal_production",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "6b50da843721b4538351642ad55c6ff8a9cb57e75ac705db00db0cbb60bfbefc",
+      "url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=coal&metric=production_physical&per_capita=total"
+    },
+    {
+      "bytes": 91431,
+      "citation": "U.S. Energy Information Administration (via Our World in Data)",
+      "filename": "owid_coal_reserves_eia_t.csv",
+      "final_url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=coal&metric=reserves&per_capita=total",
+      "http_status": 200,
+      "key": "coal_reserves",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "ab75f302c0106dc848d8690d8be36520cd3b1b1d6cfbb00c8843505760925de0",
+      "url": "https://ourworldindata.org/grapher/fossil-fuels.csv?fuel=coal&metric=reserves&per_capita=total"
+    },
+    {
+      "bytes": 10355,
+      "citation": "USGS Mineral Commodity Summaries 2026 (via Our World in Data)",
+      "filename": "owid_iron_ore_production_usgs_t.csv",
+      "final_url": "https://ourworldindata.org/grapher/minerals.csv?measure=absolute&metric=production&mineral=iron_ore&type=mine__crude_ore",
+      "http_status": 200,
+      "key": "iron_ore_production",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "c415653825271c7711fc936e91740c3d0e617bb15f5cea1af9fced2dc338ceb9",
+      "url": "https://ourworldindata.org/grapher/minerals.csv?measure=absolute&metric=production&mineral=iron_ore&type=mine__crude_ore"
+    },
+    {
+      "bytes": 1940,
+      "citation": "USGS Mineral Commodity Summaries 2026 (via Our World in Data)",
+      "filename": "owid_iron_ore_reserves_usgs_t.csv",
+      "final_url": "https://ourworldindata.org/grapher/minerals.csv?measure=absolute&metric=reserves&mineral=iron_ore&type=mine__crude_ore",
+      "http_status": 200,
+      "key": "iron_ore_reserves",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "c368e6dd226e0cdda91d263cf5c1d059184a0a0104a283b903407a3c571eb1aa",
+      "url": "https://ourworldindata.org/grapher/minerals.csv?measure=absolute&metric=reserves&mineral=iron_ore&type=mine__crude_ore"
+    },
+    {
+      "bytes": 588710,
+      "citation": "World Bank World Development Indicators SP.POP.TOTL",
+      "filename": "worldbank_population.json",
+      "final_url": "https://api.worldbank.org/v2/country/all/indicator/SP.POP.TOTL?format=json&date=2015:2025&per_page=20000",
+      "http_status": 200,
+      "key": "worldbank_population",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "9742c9aeaaed337bc05f628d7be5ecf704e720639adbaa74264acb9ad00dfa77",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/SP.POP.TOTL?format=json&date=2015:2025&per_page=20000"
+    },
+    {
+      "bytes": 683674,
+      "citation": "World Bank World Development Indicators NV.IND.MANF.CD",
+      "filename": "worldbank_mfg_va.json",
+      "final_url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.CD?format=json&date=2015:2025&per_page=20000",
+      "http_status": 200,
+      "key": "worldbank_mfg_va",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "d21c1c38df74a359e2e1d77a0f33cc69d0a0cd7d16e7b1de767f92a806a2355f",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.CD?format=json&date=2015:2025&per_page=20000"
+    },
+    {
+      "bytes": 676125,
+      "citation": "World Bank World Development Indicators NV.IND.MANF.ZS",
+      "filename": "worldbank_mfg_share.json",
+      "final_url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.ZS?format=json&date=2015:2025&per_page=20000",
+      "http_status": 200,
+      "key": "worldbank_mfg_share",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "91cc5d8a6a3e6f83c347abcf3e97bdaa5eb38d7cc0028368f95a45b5615725af",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.ZS?format=json&date=2015:2025&per_page=20000"
+    },
+    {
+      "bytes": 299562,
+      "citation": "Natural Earth 1:10m populated places (public domain)",
+      "derivation": "point features with POP_MAX>0 -> name,adm0_a3,lon,lat,pop_max",
+      "derived_from_bytes": 19359003,
+      "derived_from_sha256": "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
+      "filename": "natural_earth_cities.csv",
+      "final_url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places.geojson",
+      "http_status": 200,
+      "key": "cities",
+      "license": "Public domain",
+      "retrieved_at": "2026-12-07T14:11:23Z",
+      "sha256": "8ebcd5e44460e90d26e7a12930741e72e7d4dc0c04c1d5a03f2842d7dde8e4d4",
+      "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places.geojson"
+    }
+  ]
+}

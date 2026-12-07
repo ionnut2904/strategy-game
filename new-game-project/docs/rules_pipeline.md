@@ -92,6 +92,19 @@ To prevent spam clicks and slow down rapid conquest chains:
   - Desertions are applied randomly across the faction's countries, reducing their army strength by 1 per deserting troop.
   - A country's army strength will never drop below 1 due to desertion.
 
+### 4b. B1 modern economy — population, manpower, endowments (D7/D8)
+
+All tuning lives in `GameRules`; the data comes from the generated `assets/world_stats.json`.
+
+* **Tax income**: `tax_income_base = BASE_ADMIN_INCOME_PER_SEC + population × TAX_PER_CAPITA_PER_SEC`, multiplied by `1 + INDUSTRY_TAX_BONUS × industry_index`. This replaces the old flat `$1/province`.
+* **Occupation**: the first non-neutral owner of a country becomes its `home_faction` and gets full output; later captures yield `OCCUPATION_EFFICIENCY` (0.6) for tax, resources, and manpower regen.
+* **Resources**: per-country production from real endowments is normalized so the world's top producer yields `RESOURCE_TOP_YIELD_PER_SEC`; regional factories still add `INDUSTRIAL_YIELD_BONUS` per level, and the existing coal energy bonus applies to money. `null`/absent production means 0 yield.
+* **Manpower**: per-country pool `max(100k, population × 2%)`; mobilizing `10` troops costs `10 × MANPOWER_PER_TROOP` (10k each) plus money, is capped by `MAX_TROOPS = 200`, and is refused at zero pool. Regen is `population × 1e-5/s × occupation`.
+* **Casualties**: `operations_rule.resolve_operation()` reports `attacker_losses`, `defender_losses`, and per-source `source_losses`; only troops destroyed in resolution (or lost with a canceled branch) deplete manpower. Troops removed at launch are not charged twice.
+* **Single source of truth**: `GameState.update_faction_incomes()` computes the per-second rates; `economy_rule.gd` applies them to stockpiles and handles desertion/manpower regen. The old duplicated money formula was removed.
+* **Splits**: `split_country_state()` apportions population/endowments/manpower by the actual split area; `merge_back_split_countries()` sums them. `restore_base_countries()` restores the base country's generated stats.
+* **Verification**: `tools/diag_b1_economy.gd` (coverage, sums, inequality, mobilize, occupation, casualties, <2 ms recalc).
+
 ### 5. AI Aggressiveness & Attack Logic
 AI factions (`ai_red`, `ai_green`, `ai_yellow`) evaluate decisions sequentially rather than all at once:
 * **Distributed Pacing**: The AI engine checks a single random candidate region **every 0.4 seconds** (`AI_DECISION_INTERVAL`). At most one battle occurs per tick. This prevents frame-rate lag spikes and spreads out visual/sound occurrences.

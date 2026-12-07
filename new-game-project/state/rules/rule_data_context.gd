@@ -155,6 +155,7 @@ func set_country_owner(code: String, new_owner: String):
 		return
 	if _countries.has(code):
 		var old_owner = _countries[code]["owner"]
+		GameState.set_country_owner(code, new_owner)
 		_countries[code]["owner"] = new_owner
 		
 		# Update cached province counts
@@ -171,6 +172,13 @@ func set_country_owner(code: String, new_owner: String):
 			faction_troop_counts[new_owner] = faction_troop_counts.get(new_owner, 0) + strength
 			
 		GameState.update_faction_incomes()
+
+func apply_manpower_losses(code: String, troops_lost: int):
+	if not _check_dependency("countries"):
+		return
+	if troops_lost <= 0 or not _countries.has(code):
+		return
+	GameState.apply_manpower_losses(code, troops_lost)
 
 func modify_stockpile(faction: String, resource: String, amount: float):
 	if not _check_dependency("stockpiles"):

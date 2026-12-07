@@ -32,8 +32,10 @@ new-game-project/
 │   └── theme/game_theme.tres (GENERATED — do not hand-edit)
 ├── utils/     camera_controller.gd · sound_manager.gd
 ├── tools/     headless SceneTree scripts (see §4)
-├── assets/    world_regions.json (201) · world_regions_subnational.json (938)
+├── assets/    world_regions.json (201) · world_regions_subnational.json (893 after B1)
 │              world_adjacency.json · capital_cities.json (174) · source SVGs
+│              world_stats.json (B1 generated) + data_sources/raw + CREDITS.md
+│              region_populations/features.json (B1 hooks) · region_id_map.json
 └── docs/      world_gen.md · rules_pipeline.md   (read before map/rules work)
 ```
 
@@ -55,7 +57,7 @@ $g = 'E:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.e
 & $g --path new-game-project
 ```
 
-Expected smoke-test output: `Loaded 201 countries`, `Loaded 938 subnational regions`,
+Expected smoke-test output: `Loaded 201 countries`, `Loaded 893 subnational regions`,
 `Loaded 174 capital cities`, `Neighbor cache loaded ... 201 entries`.
 
 **Always add `--log-file <workspace path>`.** Godot otherwise writes to `user://logs/`, which the
@@ -68,10 +70,18 @@ to your change. `ERROR: Failed to read the root certificate store` is likewise b
 
 | Command | Produces |
 |---|---|
+| `python generate_world_stats.py` | `world_stats.json` + `coverage_report.json` + B1 hooks from committed raw snapshots |
+| `python generate_world_stats.py --refresh` | re-downloads `assets/data_sources/raw/` (network), then builds |
+| `python generate_world_stats.py --check` | validation only (no writes) |
 | `node parse_svg.js` | `world_regions.json` — 201 countries from `world_blank.svg` |
 | `node parse_svg_v2.js` | `world_regions_subnational.json` — real admin regions |
 | `node generate_adjacency.js` | `world_adjacency.json` — neighbour graph |
 | `node download_subdivisions.js` | re-fetches `world_subdivisions.svg` (network) |
+
+The B1 region rework is a gated headless step (dry-run by default; `WRITE=1` writes
+`world_regions_subnational.json` + `region_id_map.json`):
+`tools/regenerate_regions_v11.gd`. Run `tools/analyze_region_merge.gd` with the hooks
+first and review the count; the current adopted V11+H1c result is 893 regions.
 
 **UI theme** — `ui/theme/game_theme.tres` is generated from the tokens in `ui/ui_theme.gd`.
 Change the tokens, never the `.tres`:
@@ -108,6 +118,8 @@ prefer them for editor/scene work; the CLI commands above are the fallback and a
 | `diag_geo_assembly.gd` | breakdown of the cached-globe rebuild (appends, index rebase, mesh upload, palette) — the pieces the streamed rebuild slices |
 | `diag_split_seam.gd` | split → merge-back seam check: merged polygon count, area conservation, interior-seam count, selection-outline rebuild |
 | `diag_vector2d_cache_verify.gd` | 2D per-country geometry cache: warm == cold byte-identical, one-country change == cold, prune, cold-vs-conquest timing |
+| `diag_b1_economy.gd` | B1 data coverage/sums, income inequality, manpower/mobilize, occupation, casualties, tick + recalc perf |
+| `diag_b1_save_migration.gd` | Pre-V11 save: region-id remap + legacy manpower/home defaults (needs `APPDATA` redirected to a workspace dir) |
 | `diag_pixels.gd` | prints RGB at coordinates: `-- A.png B.png x,y` — **use absolute paths** |
 | `preview.gd` | renders a menu screen with the live theme (`PREVIEW_OUT` env) |
 

@@ -2043,6 +2043,19 @@ func _lon_span(poly: PackedVector2Array) -> float:
 		if pt.x > max_lon: max_lon = pt.x
 	return max_lon - min_lon
 
+func _poly_area_sum(polys: Array) -> float:
+	var total := 0.0
+	for poly in polys:
+		if poly.size() < 3:
+			continue
+		var s := 0.0
+		for i in poly.size():
+			var a: Vector2 = poly[i]
+			var b: Vector2 = poly[(i + 1) % poly.size()]
+			s += a.x * b.y - b.x * a.y
+		total += absf(s) * 0.5
+	return total
+
 func split_country_state(target_code: String, source_code: String, ratio: float, attacker_faction: String):
 	if not GameState.countries.has(target_code) or not GameState.countries.has(source_code):
 		return
@@ -2113,6 +2126,31 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		for pt in poly:
 			geo_poly.append(to_geo(pt))
 		defender_geo_polys.append(geo_poly)
+
+	# B1: apportion population, endowments, and manpower by the actual split
+	# area so a partial conquest cannot create a free tax province or a
+	# population-less zone. Shares are captured before the parent is mutated.
+	var attacker_area := _poly_area_sum(attacker_pixel_polys)
+	var defender_area := _poly_area_sum(defender_pixel_polys)
+	var total_split_area := attacker_area + defender_area
+	var attack_share := (attacker_area / total_split_area) if total_split_area > 0.0 else ratio
+	var defend_share := 1.0 - attack_share
+	var old_pop := float(target_country.get("population", 0.0))
+	var old_oil := float(target_country.get("oil_production_bbl_per_year", 0.0))
+	var old_coal := float(target_country.get("coal_production_tonnes_per_year", 0.0))
+	var old_iron := float(target_country.get("iron_ore_production_tonnes_per_year", 0.0))
+	var old_manpower := float(target_country.get("manpower", 0.0))
+	var old_mva = target_country.get("manufacturing_value_added_usd", null)
+
+	target_country["population"] = old_pop * defend_share
+	target_country["oil_production_bbl_per_year"] = old_oil * defend_share
+	target_country["coal_production_tonnes_per_year"] = old_coal * defend_share
+	target_country["iron_ore_production_tonnes_per_year"] = old_iron * defend_share
+	target_country["manpower"] = old_manpower * defend_share
+	target_country["manpower_max"] = GameState.get_manpower_max_for_population(target_country["population"])
+	target_country["manpower"] = minf(float(target_country["manpower"]), float(target_country["manpower_max"]))
+	if old_mva != null:
+		target_country["manufacturing_value_added_usd"] = float(old_mva) * defend_share
 		
 	target_country["polygons"] = defender_geo_polys
 	target_country["center_2d"] = GameState.calculate_centroid(defender_geo_polys)
@@ -2142,6 +2180,13 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		var merged_geos: Array = _union_adjacent_polygons(existing_geos)
 		new_country["polygons"] = merged_geos
 		new_country["center_2d"] = GameState.calculate_centroid(merged_geos)
+		new_country["population"] = float(new_country.get("population", 0.0)) + old_pop * attack_share
+		new_country["oil_production_bbl_per_year"] = float(new_country.get("oil_production_bbl_per_year", 0.0)) + old_oil * attack_share
+		new_country["coal_production_tonnes_per_year"] = float(new_country.get("coal_production_tonnes_per_year", 0.0)) + old_coal * attack_share
+		new_country["iron_ore_production_tonnes_per_year"] = float(new_country.get("iron_ore_production_tonnes_per_year", 0.0)) + old_iron * attack_share
+		new_country["manpower"] = float(new_country.get("manpower", 0.0)) + old_manpower * attack_share
+		new_country["manpower_max"] = GameState.get_manpower_max_for_population(new_country["population"])
+		new_country["manpower"] = minf(float(new_country["manpower"]), float(new_country["manpower_max"]))
 		
 		var new_bounds = []
 		for poly in merged_geos:
@@ -2172,11 +2217,29 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 			"id": new_code,
 			"name": adjective + " " + target_country["name"],
 			"owner": attacker_faction,
+			"home_faction": String(target_country.get("home_faction", attacker_faction)),
 			"army_strength": 1,
+			"population": old_pop * attack_share,
+			"oil_production_bbl_per_year": old_oil * attack_share,
+			"coal_production_tonnes_per_year": old_coal * attack_share,
+			"iron_ore_production_tonnes_per_year": old_iron * attack_share,
+			"manufacturing_value_added_usd": (float(old_mva) * attack_share) if old_mva != null else null,
+			"industry_index": float(target_country.get("industry_index", 0.0)),
+			"manpower": old_manpower * attack_share,
+			"manpower_max": GameState.get_manpower_max_for_population(old_pop * attack_share),
+			"tax_income_base": 0.0,
+			"oil_yield": 0.0,
+			"coal_yield": 0.0,
+			"iron_yield": 0.0,
+			"money_production": 0.0,
+			"coal_production": 0.0,
+			"iron_production": 0.0,
+			"oil_production": 0.0,
 			"polygons": merged_attack,
 			"bounds": new_bounds,
 			"center_2d": GameState.calculate_centroid(merged_attack)
 		}
+		new_country["manpower"] = minf(float(new_country["manpower"]), float(new_country["manpower_max"]))
 		GameState.countries[new_code] = new_country
 		# Update precomputed local position for the new/split country
 		var n_lat = deg_to_rad(new_country["center_2d"].y)
@@ -2194,6 +2257,8 @@ func split_country_state(target_code: String, source_code: String, ratio: float,
 		for ap in attacker_pixel_polys:
 			combined_attacker_polys.append(ap)
 		_finalize_scaled_cache_for_country(new_code, combined_attacker_polys)
+	GameState.refresh_endowment_yields()
+	GameState.update_faction_incomes()
 	_last_drawn_renderer_targets = ["", "", "", ""]
 	_last_drawn_renderer_poly_counts = [0, 0, 0, 0]
 	
@@ -2231,6 +2296,13 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 			if child["owner"] == faction_owner:
 				for poly in child["polygons"]:
 					parent_country["polygons"].append(poly)
+				parent_country["population"] = float(parent_country.get("population", 0.0)) + float(child.get("population", 0.0))
+				parent_country["oil_production_bbl_per_year"] = float(parent_country.get("oil_production_bbl_per_year", 0.0)) + float(child.get("oil_production_bbl_per_year", 0.0))
+				parent_country["coal_production_tonnes_per_year"] = float(parent_country.get("coal_production_tonnes_per_year", 0.0)) + float(child.get("coal_production_tonnes_per_year", 0.0))
+				parent_country["iron_ore_production_tonnes_per_year"] = float(parent_country.get("iron_ore_production_tonnes_per_year", 0.0)) + float(child.get("iron_ore_production_tonnes_per_year", 0.0))
+				parent_country["manpower"] = float(parent_country.get("manpower", 0.0)) + float(child.get("manpower", 0.0))
+				if child.get("manufacturing_value_added_usd") != null:
+					parent_country["manufacturing_value_added_usd"] = float(parent_country.get("manufacturing_value_added_usd", 0.0)) + float(child["manufacturing_value_added_usd"])
 				to_delete.append(code)
 				
 	if not to_delete.is_empty():
@@ -2252,6 +2324,10 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 			parent_bounds.append(Rect2(min_pt, max_pt - min_pt))
 		parent_country["bounds"] = parent_bounds
 		parent_country["center_2d"] = GameState.calculate_centroid(parent_country["polygons"])
+		parent_country["manpower_max"] = GameState.get_manpower_max_for_population(float(parent_country.get("population", 0.0)))
+		parent_country["manpower"] = minf(float(parent_country.get("manpower", 0.0)), float(parent_country["manpower_max"]))
+		GameState.refresh_endowment_yields()
+		GameState.update_faction_incomes()
 		# Update precomputed local position for the merged parent
 		var p_lat = deg_to_rad(parent_country["center_2d"].y)
 		var p_lon = deg_to_rad(parent_country["center_2d"].x)

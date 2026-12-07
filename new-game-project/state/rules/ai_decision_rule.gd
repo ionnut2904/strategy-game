@@ -206,12 +206,13 @@ func _run_ai_economy_decisions(faction: String, context: RuleDataContext) -> voi
 					
 		if not mobilize_candidates.is_empty():
 			var target_code = mobilize_candidates.pick_random()
+			if not GameRules.can_mobilize_country(target_code, faction)["ok"]:
+				return
 			context.modify_stockpile(faction, "money", -cost)
 			var c = countries[target_code]
-			var max_troops = GameRules.MAX_TROOPS
-			var current_str = c["army_strength"]
-			var target_str = min(current_str + 10, max_troops)
-			context.modify_country_army_strength(target_code, target_str - current_str)
+			c["manpower"] = maxf(0.0, float(c.get("manpower", 0.0)) - GameRules.get_mobilize_manpower_cost())
+			var added := mini(GameRules.MOBILIZE_TROOPS, GameRules.MAX_TROOPS - int(c["army_strength"]))
+			context.modify_country_army_strength(target_code, added)
 			
 			var main = GameRules.get_node_or_null("/root/Main")
 			if main:

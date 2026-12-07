@@ -178,12 +178,12 @@ func _build_bench_list() -> void:
 		["C05", "CPU: leaderboard update", RUNS_LIGHT, Callable(self, "_b_leaderboard")],
 		["C06", "CPU: update_hud full", RUNS_LIGHT, Callable(self, "_b_update_hud")],
 		["C07", "CPU: faction income recalculation", RUNS_LIGHT, Callable(self, "_b_incomes")],
-		["C08", "CPU: country building-cache rebuild (938 regions)", RUNS_MED, Callable(self, "_b_building_cache")],
+		["C08", "CPU: country building-cache rebuild (893 regions)", RUNS_MED, Callable(self, "_b_building_cache")],
 		["C09", "CPU: combat event visualization (flash + floating text + status)", RUNS_MED, Callable(self, "_b_combat_event")],
 		["C10", "CPU: floating combat text spawn", RUNS_MED, Callable(self, "_b_floating_text")],
 		["C11", "CPU: small pipeline tick delta=0.05 (no events fire)", RUNS_LIGHT, Callable(self, "_b_tick_small")],
 		# USER — 2D plan
-		["U18", "USER: enter 2D plan mode (geometry + 938-region subnational build)", RUNS_HEAVY, Callable(self, "_b_enter_2d")],
+		["U18", "USER: enter 2D plan mode (geometry + 893-region subnational build)", RUNS_HEAVY, Callable(self, "_b_enter_2d")],
 		["U19", "USER: 2D vector geometry rebuild (201 countries, meridian splits, triangulation)", RUNS_HEAVY, Callable(self, "_b_2d_geometry")],
 		["U20", "USER: 2D hover pick over OCEAN (worst case)", RUNS_MED, Callable(self, "_b_2d_pick_ocean")],
 		["U21", "USER: 2D hover pick over LAND, alternating", RUNS_MED, Callable(self, "_b_2d_pick_land")],
@@ -626,7 +626,7 @@ func _b_building_cache() -> void:
 		var dt := Time.get_ticks_usec() - t0
 		best = mini(best, dt)
 		total += dt
-	_report("C08", "CPU: building cache rebuild (938 regions)", RUNS_MED, best, total)
+	_report("C08", "CPU: building cache rebuild (893 regions)", RUNS_MED, best, total)
 
 func _b_combat_event() -> void:
 	var m2d: Node = _main.get("map_2d")

@@ -1,6 +1,6 @@
 # Roadmap — Strategic World Conquest
 
-Last updated: 2026-12-07 · Current version: **2.0.0-alpha.37**
+Last updated: 2026-12-07 · Current version: **2.0.0-alpha.41**
 
 > **New session? Read this file first.** It is the authoritative plan and supersedes
 > `game_plan.md` / `game_plan_v2.md` (historical context). The locked decisions (D1–D14)
@@ -27,7 +27,7 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
 | D3 | **Troops exist on the map as placeable units** | You position/move unit markers; combat auto-resolves along the frontline where opposing units meet. No full HoI-style micromanagement of every order. |
 | D4 | **Unit visuals: NATO-style symbols** | APP-6-inspired branch glyphs (infantry/armor/artillery) with faction colors, sized by troop count. Reference: live war-map sites (DeepStateMap-style). |
 | D5 | **Frontline is drawn between troop positions** | The contact line moves where troops push — a rendered consequence of unit presence, not an independent simulation. Visual reference: dashed contact lines on war-map sites. |
-| D6 | **Region rework is gameplay-driven** | "Small" means *interchangeable for play* (no distinct population center, terrain, or resource site), not a raw area threshold. Current area thresholds (0.2 deg² discard, 3.5 deg² merge, 12 deg² soft cap, 22/country cap) are provisional rendering conveniences, not design. |
+| D6 | **Region rework is gameplay-driven** | "Small" means *interchangeable for play* (no distinct population center, terrain, or resource site), not a raw area threshold. Current area thresholds (0.005 deg² discard — verified in code, the alpha.1 changelog's 0.2 figure is stale; 3.5 deg² merge, 12 deg² soft cap, 22/country cap) are provisional rendering conveniences, not design. |
 | D7 | **Population is a real resource, modern-era (~2020s)** | Historically/currently accurate counts per country and region. Used as **both** manpower (recruiting pool, depleted by losses, occupation discount) **and** economy (tax base / income). |
 | D8 | **Resources: real-world starting endowments** | Each country/region starts with actual oil/coal/iron/industry levels. Factions are unequal by geography. Getting what you lack means trade, diplomacy, or conquest. No more uniform passive ticks. |
 | D9 | **Era: modern day (~2020s)** | Population and resource data target the modern era; matches the reference map's world. |
@@ -36,12 +36,18 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
 | D12 | **Curvature arcs are visual only — for now** | Attacks draw great-circle arcs with impact flash; retreats leave fading trails. A real ranged missile mechanic (with travel time and impact) is a possible *future* milestone, not designed or scheduled now. |
 | D13 | **Every country acts, with sparse reasoning** | Each country is its own actor; consideration set = neighbors + interest partners (edges from endowment scarcity, trade, threats). Reasoning is linear in interaction density, never O(n²). Kenya ignores Bulgaria unless an edge exists. |
 | D14 | **Day/night clock = flavor + stagger, not a perf lever** | Local time derived from longitude (free — we have real coordinates). Night = slower economy, armies stay ready. Hooks: visible local time + economic pulse. Performance budget stays activity-based LOD. |
+| D15 | **V11 merge criteria adopted (2026-12-07)** | Keep a region if: largest in country (K1) OR holds a capital point (K2) OR true area ≥ 5 deg² (K3) OR borders ≥ 4 same-country regions (K5) OR sole land contact with a neighbour (K6) → **854 regions** today (−9% vs 938), zero collapses. Dataset regeneration waits for the D7/D8 hook re-run (`region_populations.json` / `region_features.json`); expect ~750–900. Analysis: `docs/b1-region-merge-analysis.md`. **Implemented alpha.41:** the hook re-run refined H1 to **H1c** (region population ≥250k AND a real urban centre ≥250k, Natural Earth); literal area-share H1 nearly cancelled V11 (938→928), while H1c lands at **893 regions** with zero collapses and SYR 3→3. `assets/world_regions_subnational.json` regenerated; `region_id_map.json` handles old saves. |
 
 ---
 
 ## Track A — Stabilize 2.0 (alpha.35 → 2.0.0 stable)
 
 ### Milestone A1 — Gameplay completeness (alpha.35–.40)
+
+**Status (2026-12-07): diplomacy core SHIPPED** (alpha.35–37: opinion engine, war gating,
+NAP/alliances, trade, sanctions, panel, white peace; verified 103/103, tick 0.097 ms;
+kanban card closed). **Remaining A1 items:** palette-drift cleanup (`verify_palette.py`
+still reports drift), attack confirm/undo, cross-ocean attack realism.
 
 - **Diplomacy v1** (high-priority card), design locked 2026-12-07:
   - Hidden engine: **opinion** per ordered pair (−100…+100), drifts each tick; modifiers for
@@ -84,7 +90,9 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
 
 - Save/load hardening + migration tests across legacy formats.
 - Performance gate: no single-frame stall > **120 ms** on any user-triggered path
-  (`render_profile.gd`, wall-clock stopwatches, AGENTS.md §5).
+  (`render_profile.gd`, wall-clock stopwatches, AGENTS.md §5). **Exception (2026-12-07):**
+  the one-time-per-session first 2D Plan cold build (~0.4 s) is exempt behind a loading
+  indicator; every subsequent entry and conquest must stay under the gate.
 - `main.gd` decomposition into focused scripts.
 - Co-op multiplayer playtested end-to-end.
 - Cut **2.0.0 stable**.
@@ -99,16 +107,35 @@ must exist before splits can be retired (D2).
 
 ### Milestone B1 — Data foundation & region rework (2.1.x)
 
+**Status (2026-12-07): CODE SHIPPED in alpha.41.** `world_stats.json` pipeline (OWID/WPP 2024
+population, OWID/EIA oil/coal, OWID/USGS iron, WB manufacturing VA, Natural Earth urban centres)
+plus coverage report and hooks; V11c region rework (893 regions, zero collapses); D7 population +
+manpower wired into recruiting/losses/occupation; D8 real per-country endowment yields replace the
+uniform passive tick; headless `diag_b1_economy.gd` passes; core tests, diplomacy, buildings, split
+seams and render profile all green. Region count is 893 (target band 750–900); over-22 countries
+USA/RUS/CHN/IND accepted.
+
 - **Modern data pipeline**: population per country/region (~2020s) and real-world resource
   endowments (oil/coal/iron/industry) per country/region, generated into `assets/` with a
-  reproducible script (same pattern as `parse_svg*.js`).
+  reproducible script (same pattern as `parse_svg*.js`). ✅
 - **Population goes live** (D7): manpower pool for recruiting (losses deplete it; occupied
-  enemy population yields at reduced efficiency) + tax income per region.
+  enemy population yields at reduced efficiency) + tax income from owned population (admin
+  floor + industry multiplier). ✅
 - **Non-uniform resources** (D8): replace the uniform passive tick with per-region endowment
-  yields; stockpiles accumulate per faction.
-- **Region rework** (D6): define merge criteria in gameplay terms (distinct population center,
-  defensibility, resource site, connectivity). Produce a comparison report (current 938 vs
-  candidate counts) before changing the dataset — decide count *after* seeing the report.
+  yields; stockpiles accumulate per faction. ✅
+- **Region rework** (D6/D15): criteria drafted and **adopted as V11** (D15); comparison reports
+  in `docs/b1-region-merge-analysis.md` + `docs/b1-data-sourcing.md`; analysis tool
+  `tools/analyze_region_merge.gd` (read-only). Regenerated in alpha.41 after dropping in
+  `region_populations.json` / `region_features.json`: **893 regions** (V11c + H1c, zero
+  collapses). The 12 capital-containment misses were fixed by a nearest-region fallback; SYR
+  stays at 3 (all three hold urban centres under H1c); the 4 over-22 countries (USA 26, RUS 25,
+  CHN 23, IND 23) are reported and accepted. ✅
+
+**Execution model:** single writer by default — the legs are sequentially dependent and the core
+edits touch shared annotated files. Optionally one subagent for the data-pipeline leg only, with
+a strict file boundary (pipeline script + raw snapshots + crosswalk + coverage report +
+`world_stats.json`), schema frozen from the report first; escalate to a subagent only if the data
+leg becomes the bottleneck.
 
 **Exit:** economy simulates unequal factions correctly in headless runs; region report reviewed.
 
@@ -189,8 +216,8 @@ lines and revisit; splits stay until then.
 
 ## Open questions (to resolve at the start of each milestone)
 
-1. Region-count outcome after the B1 merge-criteria report (keep 938? raise? lower?).
+1. ~~Region-count outcome after the B1 merge-criteria report~~ — resolved alpha.41: **893 regions** (V11 + H1c, zero collapses); see D15 and `docs/b1-region-merge-analysis.md` §10.
 2. How units path across regions on the globe vs the 2D Plan (straight-line vs corridor).
 3. Save format for units/frontlines; multiplayer sync scope for B2–B3.
 4. Victory condition redesign (B6): conquest vs war-winning.
-5. Data sourcing for modern population/endowments (which dataset, licensing, refresh cadence).
+5. ~~Data sourcing for modern population/endowments~~ — resolved alpha.41: OWID/WPP 2024, OWID/EIA oil/coal, OWID/USGS iron, WB `NV.IND.MANF.CD`, Natural Earth centres; `docs/b1-data-sourcing.md` §10.

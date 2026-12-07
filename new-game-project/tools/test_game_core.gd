@@ -2,7 +2,7 @@ extends SceneTree
 ## Core game-logic test suite — the "most important parts" not yet covered by a probe.
 ##
 ## Sections:
-##   1. Loading / data structure — 201 countries, 938 subnational regions, 174 capitals,
+##   1. Loading / data structure — 201 countries, 893 subnational regions, 174 capitals,
 ##      5 factions, every country's required fields + valid owner, subnational parent index.
 ##   2. Adjacency graph — neighbor cache loaded (201), get_neighbors returns only known
 ##      country codes and never the country itself, are_neighbors agrees with membership.
@@ -73,7 +73,7 @@ func _test_loading() -> void:
 	var capitals: Dictionary = _gs.get("capital_cities")
 	var factions: Dictionary = _gs.get("FACTIONS")
 	_check("201 countries loaded", countries.size() == 201)
-	_check("938 subnational regions loaded", regions.size() == 938)
+	_check("893 subnational regions loaded", regions.size() == 893)
 	_check("174 capital cities loaded", capitals.size() == 174)
 	_check("5 factions defined", factions.size() == 5)
 	_check("factions are player/neutral/ai_red/ai_green/ai_yellow",
@@ -84,12 +84,12 @@ func _test_loading() -> void:
 	var owner_ok := true
 	for code in countries.keys():
 		var c: Dictionary = countries[code]
-		for field in ["owner", "army_strength", "polygons", "bounds", "center_2d"]:
+		for field in ["owner", "army_strength", "polygons", "bounds", "center_2d", "population"]:
 			if not c.has(field):
 				fields_ok = false
 		if not factions.has(String(c.get("owner", ""))):
 			owner_ok = false
-	_check("every country has owner/army_strength/polygons/bounds/center_2d", fields_ok)
+	_check("every country has owner/army_strength/polygons/bounds/center_2d/population", fields_ok)
 	_check("every country owner is a known faction", owner_ok)
 
 	# Subnational parent index must agree with each region's parent_country
@@ -240,9 +240,8 @@ func _test_economy() -> void:
 		countries[code]["owner"] = "neutral"
 	var expected_troops := 0
 	var owned := 0
-	for code in countries.keys():
-		if owned >= 3:
-			break
+	# Real endowments (B1): pick countries that actually produce all three resources.
+	for code in ["USA", "CHN", "AUS"]:
 		countries[code]["owner"] = "player"
 		expected_troops += int(countries[code]["army_strength"])
 		owned += 1

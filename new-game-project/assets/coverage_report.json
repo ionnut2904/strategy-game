@@ -1,0 +1,3582 @@
+{
+  "city_assignment": {
+    "cities_assigned": 7005,
+    "cities_nearest": 324,
+    "cities_total": 7332,
+    "cities_unassigned": 3
+  },
+  "countries": {
+    "AFG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "AGO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ALB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "AND": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "ARE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ARG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ARM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ATA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ATG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "AUS": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "AUT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "AZE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BDI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BEL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BEN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BFA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BGD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BGR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BHR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BHS": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BIH": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BLR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BLZ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BOL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BRA": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BRB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BRN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BTN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "BWA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CAF": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2023,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CAN": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2022,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CHE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CHL": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CHN": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CIV": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CMR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "COD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "COG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2020,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "COL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "COM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CPV": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CRI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CUB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2020,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CYN": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2021
+      }
+    },
+    "CYP": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "CZE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DEU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DJI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DMA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DNK": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DOM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "DZA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ECU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "EGY": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ERI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ESP": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "EST": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ETH": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "FIN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "FJI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "FRA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "FSM": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "GAB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GBR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GEO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GHA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GIN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2022,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GMB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GNB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GNQ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GRC": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GRD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GTM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "GUY": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "HND": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "HRV": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "HTI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "HUN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "IDN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "IND": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "IRL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "IRN": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "IRQ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ISL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ISR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ITA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "JAM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "JOR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "JPN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KAS": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "KAZ": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KEN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KGZ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KHM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KIR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KNA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KOR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2003,
+        "population": 2024
+      }
+    },
+    "KOS": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "KWT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LAO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LBN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2021,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LBR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LBY": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2017,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LCA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LIE": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2023,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "LKA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LSO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LTU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LUX": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "LVA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MAR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MCO": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "MDA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MDG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MDV": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MEX": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MHL": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "MKD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MLI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MLT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MMR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MNE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MNG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 1997,
+        "population": 2024
+      }
+    },
+    "MOZ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MRT": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MUS": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MWI": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "MYS": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NAM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NER": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NGA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NIC": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NLD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NOR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NPL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NRU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "NZL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2023,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "OMN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PAK": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PAN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PER": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PHL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PLW": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "PNG": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "POL": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PRK": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PRT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PRY": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "PSE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "QAT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ROU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "RUS": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "RWA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SAH": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SAU": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SDN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SEN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SGP": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SLB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SLE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SLV": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SMR": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2023,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "SOL": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "SOM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SRB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SSD": {
+      "missing": [
+        "oil.reserves_bbl",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2015,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "STP": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SUR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SVK": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SVN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SWE": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SWZ": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SYC": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "SYR": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TCD": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TGO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "THA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TJK": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TKM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TLS": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TON": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TTO": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TUN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TUR": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TWN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "TZA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2023,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "UGA": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "UKR": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "URY": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "USA": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2021,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2020,
+        "population": 2024
+      }
+    },
+    "UZB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "VAT": {
+      "missing": [
+        "oil.production_bbl_per_year",
+        "oil.reserves_bbl",
+        "coal.production_tonnes_per_year",
+        "coal.reserves_tonnes",
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": null,
+        "coal.reserves_tonnes": null,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": null,
+        "oil.reserves_bbl": null,
+        "population": 2024
+      }
+    },
+    "VCT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "VEN": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "VNM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "VUT": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2024,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "WSM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "YEM": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes",
+        "manufacturing_value_added_usd"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": null,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ZAF": {
+      "missing": [],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": 2025,
+        "iron_ore.reserves_tonnes": 2025,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ZMB": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    },
+    "ZWE": {
+      "missing": [
+        "iron_ore.production_tonnes_per_year",
+        "iron_ore.reserves_tonnes"
+      ],
+      "years": {
+        "coal.production_tonnes_per_year": 2024,
+        "coal.reserves_tonnes": 2023,
+        "iron_ore.production_tonnes_per_year": null,
+        "iron_ore.reserves_tonnes": null,
+        "manufacturing_value_added_usd": 2025,
+        "oil.production_bbl_per_year": 2025,
+        "oil.reserves_bbl": 2021,
+        "population": 2024
+      }
+    }
+  },
+  "field_coverage": {
+    "coal.production_tonnes_per_year": {
+      "countries_missing": [],
+      "countries_with_value": 201
+    },
+    "coal.reserves_tonnes": {
+      "countries_missing": [
+        "AND",
+        "CYN",
+        "FSM",
+        "KAS",
+        "LIE",
+        "MCO",
+        "MHL",
+        "PLW",
+        "SMR",
+        "SOL",
+        "VAT"
+      ],
+      "countries_with_value": 190
+    },
+    "iron_ore.production_tonnes_per_year": {
+      "countries_missing": [],
+      "countries_with_value": 201
+    },
+    "iron_ore.reserves_tonnes": {
+      "countries_missing": [
+        "AFG",
+        "AGO",
+        "ALB",
+        "AND",
+        "ARE",
+        "ARG",
+        "ARM",
+        "ATA",
+        "ATG",
+        "AUT",
+        "AZE",
+        "BDI",
+        "BEL",
+        "BEN",
+        "BFA",
+        "BGD",
+        "BGR",
+        "BHR",
+        "BHS",
+        "BIH",
+        "BLR",
+        "BLZ",
+        "BOL",
+        "BRB",
+        "BRN",
+        "BTN",
+        "BWA",
+        "CAF",
+        "CHE",
+        "CIV",
+        "CMR",
+        "COD",
+        "COG",
+        "COL",
+        "COM",
+        "CPV",
+        "CRI",
+        "CUB",
+        "CYN",
+        "CYP",
+        "CZE",
+        "DEU",
+        "DJI",
+        "DMA",
+        "DNK",
+        "DOM",
+        "DZA",
+        "ECU",
+        "EGY",
+        "ERI",
+        "ESP",
+        "EST",
+        "ETH",
+        "FIN",
+        "FJI",
+        "FRA",
+        "FSM",
+        "GAB",
+        "GBR",
+        "GEO",
+        "GHA",
+        "GIN",
+        "GMB",
+        "GNB",
+        "GNQ",
+        "GRC",
+        "GRD",
+        "GTM",
+        "GUY",
+        "HND",
+        "HRV",
+        "HTI",
+        "HUN",
+        "IDN",
+        "IRL",
+        "IRQ",
+        "ISL",
+        "ISR",
+        "ITA",
+        "JAM",
+        "JOR",
+        "JPN",
+        "KAS",
+        "KEN",
+        "KGZ",
+        "KHM",
+        "KIR",
+        "KNA",
+        "KOR",
+        "KOS",
+        "KWT",
+        "LAO",
+        "LBN",
+        "LBR",
+        "LBY",
+        "LCA",
+        "LIE",
+        "LKA",
+        "LSO",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MAR",
+        "MCO",
+        "MDA",
+        "MDG",
+        "MDV",
+        "MHL",
+        "MKD",
+        "MLI",
+        "MLT",
+        "MMR",
+        "MNE",
+        "MNG",
+        "MOZ",
+        "MUS",
+        "MWI",
+        "MYS",
+        "NAM",
+        "NER",
+        "NGA",
+        "NIC",
+        "NLD",
+        "NOR",
+        "NPL",
+        "NRU",
+        "NZL",
+        "OMN",
+        "PAK",
+        "PAN",
+        "PHL",
+        "PLW",
+        "PNG",
+        "POL",
+        "PRK",
+        "PRT",
+        "PRY",
+        "PSE",
+        "QAT",
+        "ROU",
+        "RWA",
+        "SAH",
+        "SAU",
+        "SDN",
+        "SEN",
+        "SGP",
+        "SLB",
+        "SLE",
+        "SLV",
+        "SMR",
+        "SOL",
+        "SOM",
+        "SRB",
+        "SSD",
+        "STP",
+        "SUR",
+        "SVK",
+        "SVN",
+        "SWZ",
+        "SYC",
+        "SYR",
+        "TCD",
+        "TGO",
+        "THA",
+        "TJK",
+        "TKM",
+        "TLS",
+        "TON",
+        "TTO",
+        "TUN",
+        "TWN",
+        "TZA",
+        "UGA",
+        "URY",
+        "UZB",
+        "VAT",
+        "VCT",
+        "VEN",
+        "VNM",
+        "VUT",
+        "WSM",
+        "YEM",
+        "ZMB",
+        "ZWE"
+      ],
+      "countries_with_value": 17
+    },
+    "manufacturing_value_added_usd": {
+      "countries_missing": [
+        "ATA",
+        "BGR",
+        "CYN",
+        "ERI",
+        "KAS",
+        "LBR",
+        "MCO",
+        "NRU",
+        "PRK",
+        "SAH",
+        "SDN",
+        "SOL",
+        "SOM",
+        "SYR",
+        "TKM",
+        "TWN",
+        "VAT",
+        "VEN",
+        "YEM"
+      ],
+      "countries_with_value": 182
+    },
+    "oil.production_bbl_per_year": {
+      "countries_missing": [],
+      "countries_with_value": 201
+    },
+    "oil.reserves_bbl": {
+      "countries_missing": [
+        "AND",
+        "CYN",
+        "FSM",
+        "KAS",
+        "LIE",
+        "MCO",
+        "MHL",
+        "PLW",
+        "SMR",
+        "SOL",
+        "SSD",
+        "VAT"
+      ],
+      "countries_with_value": 189
+    },
+    "population": {
+      "countries_missing": [],
+      "countries_with_value": 201
+    }
+  },
+  "generated_at": "2026-12-07T14:11:23Z",
+  "overrides_applied": [
+    {
+      "code": "ATA",
+      "field": "population",
+      "note": "No permanent population; research stations only. Antarctic Treaty area.",
+      "source_url": "https://www.ats.aq/e/antarctictreaty.html",
+      "value": 0,
+      "year": 2024
+    },
+    {
+      "code": "CYN",
+      "field": "population",
+      "note": "2021 TRNC census figure. Verify against the TRNC State Planning Organization before shipping.",
+      "source_url": "https://en.wikipedia.org/wiki/Northern_Cyprus",
+      "value": 382836,
+      "year": 2021
+    },
+    {
+      "code": "KAS",
+      "field": "population",
+      "note": "Uninhabited Siachen/Karakoram sliver (geometry-verified ~2,116 km2); no civilian population.",
+      "source_url": "https://en.wikipedia.org/wiki/Siachen_Glacier",
+      "value": 0,
+      "year": 2024
+    },
+    {
+      "code": "SOL",
+      "field": "population",
+      "note": "~5.7M 2024 estimate. Verify against UNFPA Somalia / Somaliland official estimate before shipping.",
+      "source_url": "https://en.wikipedia.org/wiki/Somaliland",
+      "value": 5700000,
+      "year": 2024
+    }
+  ],
+  "reference_years": {
+    "coal_production": 2024,
+    "coal_reserves": 2023,
+    "iron_ore_production": 2025,
+    "iron_ore_reserves": 2025,
+    "oil_production": 2025,
+    "oil_production_bbl": 2025,
+    "oil_reserves": 2021,
+    "oil_reserves_bbl": 2021,
+    "population": 2024,
+    "worldbank_mfg_share": 2025,
+    "worldbank_mfg_va": 2025
+  },
+  "schema_version": 1,
+  "summary": {
+    "cities": {
+      "cities_assigned": 7005,
+      "cities_nearest": 324,
+      "cities_total": 7332,
+      "cities_unassigned": 3
+    },
+    "countries_expected": 201,
+    "countries_present": 201,
+    "countries_with_population": 199,
+    "regions_expected": 893,
+    "regions_present": 893,
+    "regions_with_population": 878
+  },
+  "warnings": [
+    "ALB: OWID population differs from World Bank by +18.8%",
+    "BGR: OWID population differs from World Bank by +5.0%",
+    "ISR: OWID population differs from World Bank by -7.3%",
+    "KOS: OWID population differs from World Bank by +6.8%",
+    "LKA: OWID population differs from World Bank by +6.2%",
+    "MDA: OWID population differs from World Bank by +28.6%",
+    "MLT: OWID population differs from World Bank by -6.9%",
+    "POL: OWID population differs from World Bank by +5.8%",
+    "SAU: OWID population differs from World Bank by -8.1%",
+    "SYC: OWID population differs from World Bank by +6.3%",
+    "TTO: OWID population differs from World Bank by +10.2%",
+    "ATA: city population exceeded country total; scaled by 0.0000",
+    "PLW: city population exceeded country total; scaled by 0.9722",
+    "TWN: city population exceeded country total; scaled by 0.9215"
+  ]
+}
