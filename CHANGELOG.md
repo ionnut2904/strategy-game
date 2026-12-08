@@ -2,6 +2,26 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.50] - 2026-12-08
+
+**FPS cap default raised for new players: first-launch default 60 fps + VSync on → 120 fps + VSync
+off, with matching config-load fallbacks.** Player-facing quality-of-life only — the region dataset
+and conquest mechanic are untouched. Caveat: on a 60 Hz monitor the *visible* frame rate is still
+capped at 60 by the display hardware; this raises the engine's render cap (lower latency, more
+headroom, ready for a faster panel), not what a 60 Hz screen can display.
+
+### Changed
+- **[ui/settings_panel.gd](new-game-project/ui/settings_panel.gd)**: first-launch defaults now set
+  `Engine.max_fps = 120` + `DisplayServer.VSYNC_DISABLED` (were 60 / VSync on), select FPS option
+  index 2 (120 fps), and default the VSync toggle off; the config-load fallbacks change to
+  `vsync → false` and `max_fps_index → 2` to match. Existing installs keep their saved
+  `video_prefs.cfg` — this default only applies to a player's first launch.
+
+### Verified
+- Headless smoke boot exits 0 with `Loaded 201 countries / 1086 subnational regions / 174 capital
+  cities` + neighbor cache (201 entries), no SCRIPT ERROR. Note: the streamed region build needs
+  more than `--quit-after 3` frames to finish loading — a full smoke test needs `--quit-after 120`.
+
 ## [2.0.0-alpha.49] - 2026-12-08
 
 **2D Plan FPS: viewport chunk-culling + overlay reduction. Steady state 74 → 144 fps (13.46 →

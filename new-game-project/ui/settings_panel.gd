@@ -303,11 +303,11 @@ func _load_and_apply():
 	var bus_index = AudioServer.get_bus_index("Master")
 	var cfg = ConfigFile.new()
 	if cfg.load(PREFS_PATH) != OK:
-		# First launch — sensible defaults: 60 fps, VSync on, Windowed, 1920x1080, 3D labels, 80% volume, normal difficulty
-		Engine.max_fps = 60
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
-		fps_option.select(1)         # index 1 = 60
-		vsync_toggle.set_pressed_no_signal(true)
+		# First launch — sensible defaults: 120 fps, VSync off, Windowed, 1920x1080, 3D labels, 80% volume, normal difficulty
+		Engine.max_fps = 120
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		fps_option.select(2)         # index 2 = 120
+		vsync_toggle.set_pressed_no_signal(false)
 		
 		# Set size and center
 		DisplayServer.window_set_size(Vector2i(1920, 1080))
@@ -340,8 +340,8 @@ func _load_and_apply():
 		_save_prefs()
 		return
 
-	var use_vsync: bool = cfg.get_value("video", "vsync", true)
-	var fps_idx: int    = cfg.get_value("video", "max_fps_index", 1)
+	var use_vsync: bool = cfg.get_value("video", "vsync", false)
+	var fps_idx: int    = cfg.get_value("video", "max_fps_index", 2)
 	var show_labels: String = cfg.get_value("game", "show_troop_labels", "3d")
 	var saved_diff: String  = cfg.get_value("game", "difficulty", "normal")
 	var volume: float   = cfg.get_value("sound", "volume", 0.8)
