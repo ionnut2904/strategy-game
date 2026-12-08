@@ -242,6 +242,10 @@ func client_start_game(_scenario_name: String):
 	# Setup standard map scenario locally
 	GameRules.clear_rules_state()
 	GameState.clear_game_state()
+	# clear_game_state() -> restore_base_countries() erases conquest children from
+	# GameState.countries without touching their Label3D nodes; resync now so a stale
+	# key can never reach the label flush.
+	main._sync_split_map_cleanup()
 	for code in GameState.countries.keys():
 		GameState.countries[code]["owner"] = "neutral"
 		GameState.countries[code]["army_strength"] = randi_range(5, 20)
@@ -416,6 +420,9 @@ func start_game_from_lobby(_scenario_name: String):
 	# Reset all
 	GameRules.clear_rules_state()
 	GameState.clear_game_state()
+	# Same teardown as client_start_game: wipe stale conquest labels before the map
+	# reset so no orphaned key survives into the label flush.
+	main._sync_split_map_cleanup()
 	for code in GameState.countries.keys():
 		GameState.countries[code]["owner"] = "neutral"
 		GameState.countries[code]["army_strength"] = randi_range(5, 20)

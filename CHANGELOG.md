@@ -2,6 +2,39 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.46] - 2026-12-08
+
+**Fixed the stale conquest-label crash (`Invalid access to key 'CHN_ai_green'`).** A split/conquest
+country (`{target}_{attacker}`) erased from `GameState.countries` by `restore_base_countries()` —
+save load, new game, or multiplayer start — could leave its `Label3D` registered in
+`main.country_labels`, so the next label flush read the missing key and raised a `SCRIPT ERROR` at
+`_real_update_country_label`. The label updater now self-heals a stale key by dropping the
+orphaned label, and both multiplayer `clear_game_state()` sites now run `_sync_split_map_cleanup()`
+like single-player load/new-game already did.
+
+### Fixed
+- **[scenes/main.gd](new-game-project/scenes/main.gd)**: `_real_update_country_label()` (line 622)
+  now checks `GameState.countries.has(code)` after the existing `country_labels` check; a missing
+  country is routed to `remove_labels_for_deleted_country()` and the function returns before any
+  `GameState.countries[code]` read (line 630). This makes every flush path safe, including one
+  where the country is erased while a label is already dirty.
+- **[state/multiplayer_manager.gd](new-game-project/state/multiplayer_manager.gd)**:
+  `client_start_game()` (line 248) and `start_game_from_lobby()` (line 425) call
+  `main._sync_split_map_cleanup()` immediately after `GameState.clear_game_state()`, so conquest
+  children erased by `restore_base_countries()` lose their labels (and the map caches resync)
+  before the MP start rebuild, closing the root-cause gap versus single-player load/new-game.
+
+### Verified
+- `tools/diag_conquest_label_crash.gd` exits 0, prints `LABELCRASH_SURVIVED`, and the log has no
+  `SCRIPT ERROR` (before: `_real_update_country_label (res://scenes/main.gd:626)`).
+- Smoke test exit 0: `Loaded 201 countries`, `Loaded 1086 subnational regions`, `Loaded 174
+  capital cities`, no `SCRIPT ERROR`.
+- `tools/diag_split_cleanup_fix.gd` → `CHECKFIX_PASS` (no-split cleanup leaves geometry clean;
+  split state resyncs the cache); `tools/diag_split_seam.gd` → `SEAM_DONE`, area ratio 1.0, 0
+  interior edges. Both exit 0 with no `SCRIPT ERROR`.
+- Only `scenes/main.gd`, `state/multiplayer_manager.gd` and this changelog changed; no
+  conquest-lifecycle refactor.
+
 ## [2.0.0-alpha.45] - 2026-12-08
 
 **D16 leg 2b — gated authoritative regeneration (no game-code change).** The subnational dataset is

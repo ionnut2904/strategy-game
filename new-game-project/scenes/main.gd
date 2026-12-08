@@ -622,6 +622,13 @@ func update_country_label(code: String):
 func _real_update_country_label(code: String):
 	if not country_labels.has(code):
 		return
+	# Self-heal: a conquest/split country ({target}_{attacker}) can be erased from
+	# GameState.countries by restore_base_countries() (save load / new game / MP start)
+	# while its Label3D lingers in country_labels. Drop the stale label instead of
+	# reading the missing countries key (diag_conquest_label_crash.gd).
+	if not GameState.countries.has(code):
+		remove_labels_for_deleted_country(code)
+		return
 	var label = country_labels[code]
 	var c = GameState.countries[code]
 	
