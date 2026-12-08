@@ -983,6 +983,8 @@ def main() -> int:
     parser.add_argument("--deterministic", action="store_true", help="use the manifest timestamp instead of now")
     parser.add_argument("--countries", type=Path, default=COUNTRIES_PATH)
     parser.add_argument("--regions", type=Path, default=REGIONS_PATH)
+    parser.add_argument("--out-dir", type=Path, default=ASSETS,
+                        help="output directory (default: assets/); use a scratch dir for candidate datasets")
     args = parser.parse_args()
 
     if args.refresh:
@@ -1006,11 +1008,13 @@ def main() -> int:
         print("STATS|REFUSING_TO_WRITE|validation failed")
         return 1
 
-    write_json(ASSETS / "world_stats.json", stats)
-    write_json(ASSETS / "coverage_report.json", coverage)
-    write_json(ASSETS / "region_populations.json", {code: region["population"] for code, region in stats["regions"].items()})
-    write_json(ASSETS / "region_features.json", {code: {"urban_center_pop": region["urban_center_pop"], "sites": 0} for code, region in stats["regions"].items()})
-    print("STATS|WROTE|world_stats.json,coverage_report.json,region_populations.json,region_features.json")
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_json(out_dir / "world_stats.json", stats)
+    write_json(out_dir / "coverage_report.json", coverage)
+    write_json(out_dir / "region_populations.json", {code: region["population"] for code, region in stats["regions"].items()})
+    write_json(out_dir / "region_features.json", {code: {"urban_center_pop": region["urban_center_pop"], "sites": 0} for code, region in stats["regions"].items()})
+    print("STATS|WROTE|" + ",".join(str(out_dir / name) for name in ("world_stats.json", "coverage_report.json", "region_populations.json", "region_features.json")))
     return 0
 
 

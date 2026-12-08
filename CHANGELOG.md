@@ -2,6 +2,73 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.43] - 2026-12-08
+
+**D16 leg 2a — analysis only, no gameplay change.** The authoritative region/dataset assets and
+all game code are untouched; the 893-region dataset remains live and the smoke test still loads it.
+This leg ends at **Checkpoint 2**, where the human approves the criteria variant and the final
+region count.
+
+### Added
+- **Keyhole hole policy** ([parse_ne_admin1.py](new-game-project/parse_ne_admin1.py)): `--hole-mode
+  keyhole` is now the parser default (`--hole-mode drop` remains for comparison). Inner rings with
+  true area ≥ `HOLE_MIN_TRUE_AREA_DEG2 = 0.01` deg² are joined to the outer ring with a zero-width
+  slit; smaller holes are dropped into the host fill (documented fallback). A visibility-tested
+  bridge search replaces the leg-1 nearest-point bridge: 110 mapped holes → **44 keyholed / 41
+  features**, **66 sub-pixel dropped / 55 features**, **0 bridge failures**, 0 area-conservation and
+  0 hole-exclusion failures. **BEL-4 Flemish Brabant** is repaired in the default output;
+  **MOZ-4 Niassa** (holes below the 0.01 threshold) is proven by the diagnostic
+  `--hole-min-area 0` run. `--hole-report` writes an optional probe sidecar; `--check` now gates the
+  snapshot expectations (regions 4,590; holes 110; keyholed 44; sub-pixel 66; bridge failures 0).
+- **KAS display-name override**: `KAS-1` is named **"Siachen Glacier"** (`NAME_OVERRIDES`), per
+  Checkpoint 1; NE admin-1's "Kashmir" label is overridden, geometry unchanged.
+- **[tools/diag_ne_admin1_keyhole.gd](new-game-project/tools/diag_ne_admin1_keyhole.gd)**: read-only
+  headless probe for the candidate dataset — direct lon/lat triangulation, the 2D-plan pixel path
+  (`to_pixel` → 0.2 px clean → 0.15 px simplify → triangulate, with the game's 0.5 px skip), hole
+  test-point exclusion, bridge-slit presence, and a baseline run against the authoritative 893.
+  Results: 8,510 rings, **21 direct failures (0.25%)** — the same leg-1 list (20 tiny islands +
+  DNK Sermersooq), **0 keyhole-ring failures**, **44/44 enclaves excluded in both paths**, 44/44
+  slits verified; keyhole-all 110/110 holes, 108/110 pixel-path exclusion (the two known sub-pixel
+  cases: GBR-22 BMU St George's, ITA-65 Rome/Vatican). Baseline 893: 18/2,464 (0.73%).
+- **[docs/b1-d16-leg2a-analysis.md](docs/b1-d16-leg2a-analysis.md)**: keyhole implementation and
+  probe evidence, hook distributions, the criteria sweep (literal V11, high-K5 false optimum,
+  K5-off area/H1c/speck-floor family), the recommendation and the performance expectation.
+
+### Changed
+- [parse_ne_admin1.py](new-game-project/parse_ne_admin1.py): stdout is forced to UTF-8
+  (`errors="replace"`), so `--check` and the stats print never crash on Unicode region names
+  (e.g. "Araba / Álava") under a cp1252 Windows console; plain `--check` now exits 0 in any
+  console. Lead-added during Checkpoint-2 verification.
+- [generate_world_stats.py](new-game-project/generate_world_stats.py): optional `--out-dir`
+  (default `assets/` unchanged) so candidate hooks can be generated into a scratch dir; the
+  city-seeded + area-share residual logic is unchanged. Candidate run: 4,590 regions, 4,571
+  positive population, 7,332 cities (7,312 contained / 19 nearest / 1 unassigned), H1c @250k =
+  1,021 (619 @500k, 346 @1M, 227 @1.5M, 181 @2M).
+- [tools/analyze_region_merge.gd](new-game-project/tools/analyze_region_merge.gd): optional
+  `--regions/--countries/--adjacency/--capitals/--populations/--features/--out` paths plus
+  generalized `--area-floors`, `--h1c-thresholds`, `--hub-mins` (negative disables K5) and
+  `--isolated-sliver-floor`/`--isolated-keep-center`; the per-country CSV header is now dynamic.
+  With no arguments the tool keeps the alpha.41 V0–V12 variant list and default paths (the numbers
+  reflect whichever dataset is loaded).
+- `.devtool/features/d16-region-source-upgrade-2026-12-08.md`: leg-2a progress; Checkpoint 2
+  pending.
+- [ROADMAP.md](ROADMAP.md): record the D16 Checkpoint 2 interim decision (2026-12-08) — the
+  human approved sweeping the **per-country city quota** (each country's top-N cities stay
+  independent) before locking the final criteria variant and region count; the band-compliant
+  884 and policy-faithful 1,449–1,526 endpoints are documented there.
+
+### Verified
+- `python parse_ne_admin1.py --check` → exit 0, `CHECK|OK|regions=4590|projects=201/201`, keyhole
+  counts 44/41/66/0 and the KAS name validated.
+- Godot keyhole probe and keyhole-all diagnostic as above; candidate hooks `COVERAGE|PASS` with
+  exact per-country region sums.
+- Smoke test exit 0: `Loaded 201 countries`, **`Loaded 893 subnational regions`**, `Loaded 174
+  capital cities`, no `SCRIPT ERROR`; no authoritative asset modified.
+- Criteria recommendation for Checkpoint 2: **K1 + K2 + K3(8 deg²) + K6 + H1c(1.5M), K5 disabled,
+  isolated-speck (<0.01 deg²) absorption → 884 regions** (EXPECTED gate for leg 2b). Literal V11
+  (K5 ≥ 4) stays at 3,755 because 2,493 regions are hubs at admin-1 granularity; the
+  policy-faithful H1c-250k alternative is 1,449–1,526 (above the 750–900 band).
+
 ## [2.0.0-alpha.42] - 2026-12-08
 
 **D16 leg 1 — tooling + data only, no gameplay change.** The authoritative region/dataset

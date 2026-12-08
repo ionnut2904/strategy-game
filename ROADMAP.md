@@ -65,6 +65,15 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   Next: leg 2a (keyhole + KAS override + hooks + criteria sweep) ends at **Checkpoint 2** —
   the human approves the criteria variant and final count; leg 2b (gated write + save
   migration + perf gate) follows.
+- **D16 Checkpoint 2 — interim (2026-12-08):** leg 2a analysis complete and independently
+  verified (keyholes clean: 0 bridge/area/exclusion failures; hooks generated for the
+  candidate set; lead added a UTF-8 console fix to the parser). Two endpoints surfaced —
+  band-compliant **884** (H1c ≥ 1.5M) vs policy-faithful **1,449–1,526** (H1c ≥ 250k); the
+  small countries the human worried about (Baltics etc.) are *better* under 884 than today
+  (today most are collapsed to 1 region). The human chose to **sweep the per-country city
+  quota** (keep each country's top-N cities independent — the agent-endorsed better D6/D8
+  fit, protects small AND mid-size countries like Romania/Thailand) before locking the final
+  variant and count. Final count set at Checkpoint 2 after the sweep; leg 2b follows.
 
 ---
 

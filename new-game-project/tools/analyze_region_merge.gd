@@ -26,6 +26,22 @@ extends SceneTree
 ## Run from repo root (AGENTS.md §2/§4 — --path and --log-file are mandatory):
 ##   $g = 'E:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe'
 ##   & $g --headless --log-file b1_merge_analysis.log --path new-game-project -s res://tools/analyze_region_merge.gd
+##
+## Optional analysis arguments go after `--` and keep every default unchanged:
+##   --regions=<path>      candidate subnational dataset (default res://assets/world_regions_subnational.json)
+##   --countries=<path>    country polygons (default res://assets/world_regions.json)
+##   --adjacency=<path>    country neighbour graph (default res://assets/world_adjacency.json)
+##   --capitals=<path>     capital points (default res://assets/capital_cities.json)
+##   --populations=<path>  D7 hook (default res://assets/region_populations.json)
+##   --features=<path>     D8/H1c hook (default res://assets/region_features.json)
+##   --out=<path>          write the per-country CSV table to this file
+##   --area-floors=3.5,5   sweep K3/sliver-floors (deg^2) on top of the V11 structural set
+##   --h1c-thresholds=0,250000,500000
+##                         sweep generalized H1c thresholds (0 = criterion off)
+##   --hub-min=4           K5 same-country neighbour threshold for the swept variants
+## When --area-floors or --h1c-thresholds is given, the fixed V0..V12 list is replaced by
+## D16_A<floor>_H1c<threshold> variants (K1+K2+K3(A)+K5(hub)+K6+H1c(T)).  With no sweep
+## arguments the tool behaves exactly as before.
 
 const SUBNATIONAL_PATH := "res://assets/world_regions_subnational.json"
 const COUNTRIES_PATH := "res://assets/world_regions.json"
@@ -60,8 +76,24 @@ var hook_center := {}    # region code -> int   (largest Natural Earth urban cen
 var country_bbox := {}   # country code -> Rect2 (cached)
 var variant_results := {}  # variant name -> per-country count dict (for the CSV)
 
+# --- Optional D16 candidate-dataset arguments (defaults reproduce the alpha.41 run) ---
+var regions_path := SUBNATIONAL_PATH
+var countries_path := COUNTRIES_PATH
+var adjacency_path := ADJACENCY_PATH
+var capitals_path := CAPITALS_PATH
+var population_hook_path := POPULATION_HOOK_PATH
+var features_hook_path := FEATURES_HOOK_PATH
+var csv_out_path := ""
+var sweep_area_floors: Array = []
+var sweep_h1c_thresholds: Array = []
+var sweep_hub_min := HUB_MIN_BORDERS
+var sweep_hub_mins: Array = []
+var isolated_sliver_floor := 0.0        # 0 = disabled; >0 = absorb isolated empty slivers
+var isolated_keep_center := POP_CENTER_MIN
+
 func _init() -> void:
 	var t0 := Time.get_ticks_msec()
+	_parse_args()
 	var ok := _load_inputs()
 	if not ok:
 		printerr("MERGE|FATAL load failure")
@@ -79,18 +111,40 @@ func _init() -> void:
 	var t_adj := Time.get_ticks_msec()
 	print("MERGE|PHASE|adjacency_and_contacts_ms=", t_adj - t_metrics)
 
+	_report_isolated()
+	var absorbed := _apply_isolated_absorption()
+	if absorbed > 0:
+		print("MERGE|ABSORB|floor=%.4f|keep_center=%.0f|absorbed=%d|isolated_after=%d" % [
+			isolated_sliver_floor, isolated_keep_center, absorbed, _count_isolated()])
 	_report_dataset_shape()
 
 	for variant: Dictionary in _variant_list():
 		_run_variant(variant)
 
-	print("MERGE|CSV_HEADER|code,current,V0_keep_all,V1_area_ge_1,V2_area_ge_2,V3_area_ge_3.5,V4_area_ge_5,V5_area_ge_8,V6_area_ge_12,V7_largest_only,V8_core_capital_area3.5,V9_core_capital_compact,V10_geo_min_a3.5,V11_geo_a5,V11c_geo_a5_center,V12_geo_a8")
+	var variant_names: Array = variant_results.keys()
+	if not csv_out_path.is_empty():
+		var f := FileAccess.open(csv_out_path, FileAccess.WRITE)
+		if f == null:
+			printerr("MERGE|FATAL cannot write csv: ", csv_out_path)
+		else:
+			f.store_line("code,current," + ",".join(variant_names))
+			var csv_codes: Array = by_parent.keys()
+			csv_codes.sort()
+			for code: String in csv_codes:
+				var row := code + "," + str(by_parent[code].size())
+				for vname: String in variant_names:
+					row += "," + str(variant_results[vname].get(code, 0))
+				f.store_line(row)
+			f.close()
+			print("MERGE|CSV_WROTE|", csv_out_path)
+
+	print("MERGE|CSV_HEADER|code,current," + ",".join(variant_names))
 	var codes: Array = by_parent.keys()
 	codes.sort()
 	for code: String in codes:
 		var current: int = by_parent[code].size()
 		var row := code + "," + str(current)
-		for vname: String in variant_results.keys():
+		for vname: String in variant_names:
 			row += "," + str(variant_results[vname].get(code, 0))
 		print("MERGE|CSV|" + row)
 
@@ -98,13 +152,58 @@ func _init() -> void:
 	print("MERGE|DONE")
 	quit(0)
 
+# ---------------------------------------------------------------- arguments
+
+func _parse_args() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--") or not argument.contains("="):
+			continue
+		var key := argument.get_slice("=", 0)
+		var value := argument.substr(key.length() + 1)
+		match key:
+			"--regions":
+				regions_path = value
+			"--countries":
+				countries_path = value
+			"--adjacency":
+				adjacency_path = value
+			"--capitals":
+				capitals_path = value
+			"--populations":
+				population_hook_path = value
+			"--features":
+				features_hook_path = value
+			"--out":
+				csv_out_path = value
+			"--hub-min":
+				sweep_hub_min = int(value)
+			"--hub-mins":
+				sweep_hub_mins.clear()
+				for part: String in value.split(",", false):
+					sweep_hub_mins.append(int(part))
+			"--isolated-sliver-floor":
+				isolated_sliver_floor = float(value)
+			"--isolated-keep-center":
+				isolated_keep_center = float(value)
+			"--area-floors":
+				for part: String in value.split(",", false):
+					sweep_area_floors.append(float(part))
+			"--h1c-thresholds":
+				for part: String in value.split(",", false):
+					sweep_h1c_thresholds.append(float(part))
+	print("MERGE|ARGS|regions=", regions_path, "|countries=", countries_path, "|adjacency=", adjacency_path,
+		"|capitals=", capitals_path, "|populations=", population_hook_path, "|features=", features_hook_path,
+		"|out=", csv_out_path, "|area_floors=", sweep_area_floors, "|h1c=", sweep_h1c_thresholds,
+		"|hub_min=", sweep_hub_min, "|hub_mins=", sweep_hub_mins,
+		"|isolated_sliver_floor=", isolated_sliver_floor, "|isolated_keep_center=", isolated_keep_center)
+
 # ---------------------------------------------------------------- loading
 
 func _load_inputs() -> bool:
-	var raw_subs := _load_json(SUBNATIONAL_PATH)
-	var raw_countries := _load_json(COUNTRIES_PATH)
-	var raw_adj := _load_json(ADJACENCY_PATH)
-	var raw_caps := _load_json(CAPITALS_PATH)
+	var raw_subs := _load_json(regions_path)
+	var raw_countries := _load_json(countries_path)
+	var raw_adj := _load_json(adjacency_path)
+	var raw_caps := _load_json(capitals_path)
 	if raw_subs.is_empty() or raw_countries.is_empty():
 		return false
 
@@ -163,16 +262,16 @@ func _load_inputs() -> bool:
 	print("MERGE|LOAD|orphan_countries_without_regions=", orphan_countries)
 
 	# PENDING hooks — absent today, criteria self-disable.
-	if FileAccess.file_exists(POPULATION_HOOK_PATH):
-		var raw_pop := _load_json(POPULATION_HOOK_PATH)
+	if FileAccess.file_exists(population_hook_path):
+		var raw_pop := _load_json(population_hook_path)
 		for code: String in raw_pop.keys():
 			if regions.has(code):
 				hook_pop[code] = float(raw_pop[code])
 		print("MERGE|HOOK|population=PRESENT regions_with_pop=", hook_pop.size())
 	else:
 		print("MERGE|HOOK|population=ABSENT (D7 criterion inactive — pending research task)")
-	if FileAccess.file_exists(FEATURES_HOOK_PATH):
-		var raw_feat := _load_json(FEATURES_HOOK_PATH)
+	if FileAccess.file_exists(features_hook_path):
+		var raw_feat := _load_json(features_hook_path)
 		for code: String in raw_feat.keys():
 			if regions.has(code):
 				hook_sites[code] = int(raw_feat[code].get("sites", 0))
@@ -387,12 +486,76 @@ func _point_polygons_distance(pt: Vector2, polys: Array) -> float:
 				best = d
 	return best
 
+# ---------------------------------------------------------------- isolated features
+
+## D16 candidate datasets contain many island admin-1 features with no same-country
+## neighbour at all.  A non-kept connected component with no kept neighbour survives
+## as one merged region ("auto"), so those islands become one region each and put a
+## hard floor under any criteria-only count.  This report makes that floor visible.
+func _report_isolated() -> void:
+	var rows: Array = []
+	var per_country := {}
+	for code: String in regions.keys():
+		if not adj[code].is_empty():
+			continue
+		var parent: String = regions[code]["parent"]
+		per_country[parent] = per_country.get(parent, 0) + 1
+		rows.append("%s:%.4f:%d:%d" % [code, regions[code]["area"],
+			int(hook_pop.get(code, 0)), int(hook_center.get(code, 0))])
+	rows.sort()
+	var by_country: Array = []
+	for parent: String in per_country.keys():
+		by_country.append("%s:%d" % [parent, per_country[parent]])
+	by_country.sort()
+	print("MERGE|ISOLATED|count=", rows.size(), "|countries=", by_country.size(), "|by_country=", ",".join(by_country))
+	print("MERGE|ISOLATED_DETAIL|code:area_deg2:population:urban_center|", ",".join(rows))
+
+func _count_isolated() -> int:
+	var count := 0
+	for code: String in regions.keys():
+		if adj[code].is_empty():
+			count += 1
+	return count
+
+## Optional D16 min-size policy for the criteria analysis (disabled by default):
+## an isolated (zero same-country neighbour) feature below the floor that has no
+## real urban centre, is not a capital and is not a sole land border is absorbed
+## into its country's largest region (a virtual merge edge, so the territory stays
+## playable as part of that region instead of becoming its own region).
+func _apply_isolated_absorption() -> int:
+	if isolated_sliver_floor <= 0.0:
+		return 0
+	var absorbed := 0
+	for country: String in by_parent.keys():
+		var ids: Array = by_parent[country]
+		var largest := ""
+		for rid: String in ids:
+			if regions[rid]["is_largest"]:
+				largest = rid
+				break
+		if largest == "":
+			continue
+		for rid: String in ids:
+			if rid == largest or not adj[rid].is_empty():
+				continue
+			if regions[rid]["area"] >= isolated_sliver_floor:
+				continue
+			if regions[rid]["has_capital"] or sole_border.has(rid):
+				continue
+			if float(hook_center.get(rid, 0)) >= isolated_keep_center:
+				continue
+			adj[rid].append(largest)
+			adj[largest].append(rid)
+			absorbed += 1
+	return absorbed
+
 # ---------------------------------------------------------------- dataset shape report
 
 func _report_dataset_shape() -> void:
 	var areas: Array = []
 	var compacts: Array = []
 	var elongs: Array = []
+	var degrees: Array = []
 	var multi_poly := 0
 	var isolated := 0
 	var below_3_5 := 0
@@ -404,6 +567,7 @@ func _report_dataset_shape() -> void:
 		areas.append(r["area"])
 		compacts.append(r["compact"])
 		elongs.append(r["elong"])
+		degrees.append(adj[code].size())
 		if r["npoly"] > 1:
 			multi_poly += 1
 		if r["area"] < 3.5:
@@ -419,18 +583,30 @@ func _report_dataset_shape() -> void:
 	areas.sort()
 	compacts.sort()
 	elongs.sort()
+	degrees.sort()
 	counts.sort()
 	print("MERGE|SHAPE|regions_below_3.5deg2=", below_3_5, " multi_polygon_regions=", multi_poly, " zero_same_country_neighbours=", isolated)
 	print("MERGE|SHAPE|area_min=", snappedf(areas[0], 0.01), " area_p10=", snappedf(areas[areas.size() / 10], 0.01), " area_median=", snappedf(areas[areas.size() / 2], 0.01), " area_max=", snappedf(areas[-1], 0.01))
 	print("MERGE|SHAPE|compact_p50=", snappedf(compacts[compacts.size() / 2], 0.01), " compact_p90=", snappedf(compacts[compacts.size() * 9 / 10], 0.01), " compact_max=", snappedf(compacts[-1], 0.01))
 	print("MERGE|SHAPE|elong_p50=", snappedf(elongs[elongs.size() / 2], 0.01), " elong_max=", snappedf(elongs[-1], 0.01))
 	print("MERGE|SHAPE|regions_per_country_min=", counts[0], " median=", counts[counts.size() / 2], " max=", max_count, " countries_over_22=", countries_over_22)
+	print("MERGE|SHAPE|same_country_neighbours_p50=", degrees[degrees.size() / 2], " p75=", degrees[degrees.size() * 3 / 4], " p90=", degrees[degrees.size() * 9 / 10], " max=", degrees[-1])
+	var hub_counts := ""
+	for threshold: int in range(0, 11):
+		var at_or_above := 0
+		for degree: int in degrees:
+			if degree >= threshold:
+				at_or_above += 1
+		hub_counts += "%d:%d%s" % [threshold, at_or_above, "," if threshold < 10 else ""]
+	print("MERGE|SHAPE|hub_ge|", hub_counts)
 
 # ---------------------------------------------------------------- variants
 
 func _variant_list() -> Array:
 	# Every variant carries the K1 floor (largest region per country always kept) so no
-	# country can end with zero regions. V0 is the no-op sanity baseline (must equal 938).
+	# country can end with zero regions. V0 is the no-op sanity baseline.
+	if not sweep_area_floors.is_empty() or not sweep_h1c_thresholds.is_empty():
+		return _sweep_variants()
 	return [
 		{"name": "V0_keep_all", "keep_all": true},
 		{"name": "V1_area_ge_1", "area_min": 1.0},
@@ -447,6 +623,38 @@ func _variant_list() -> Array:
 		{"name": "V11c_geo_a5_center", "capital": true, "area_min": 5.0, "hub_min": HUB_MIN_BORDERS, "sole_border": true, "population_center": true},
 		{"name": "V12_geo_a8", "capital": true, "area_min": 8.0, "hub_min": HUB_MIN_BORDERS, "sole_border": true},
 	]
+
+func _sweep_variants() -> Array:
+	# D16 Leg 2a grid: V11 structural set (K1+K2+K3+K5+K6) x K3 sliver floor x
+	# K5 hub threshold x generalized H1c threshold (population >= T AND urban
+	# center >= T).  The K5 threshold is included because 4 was tuned on 938
+	# macro-regions; real admin-1 districts have far more same-country neighbours.
+	var floors: Array = sweep_area_floors if not sweep_area_floors.is_empty() else [5.0]
+	var thresholds: Array = sweep_h1c_thresholds if not sweep_h1c_thresholds.is_empty() else [0.0]
+	var hubs: Array = sweep_hub_mins if not sweep_hub_mins.is_empty() else [sweep_hub_min]
+	var variants: Array = []
+	for floor: float in floors:
+		for hub: int in hubs:
+			for threshold: float in thresholds:
+				var floor_label := _format_threshold(floor)
+				var hub_label := "off" if hub < 0 else str(hub)
+				var h1c_label := "off" if threshold <= 0.0 else _format_threshold(threshold)
+				variants.append({
+					"name": "D16_A%s_H%s_H1c%s" % [floor_label, hub_label, h1c_label],
+					"capital": true,
+					"area_min": floor,
+					"hub_min": hub,
+					"sole_border": true,
+					"population_center": threshold > 0.0,
+					"no_population_hook": threshold <= 0.0,
+					"h1c_threshold": threshold,
+				})
+	return variants
+
+func _format_threshold(value: float) -> String:
+	if is_equal_approx(value, round(value)):
+		return str(int(round(value)))
+	return str(value)
 
 func _should_keep(rid: String, cfg: Dictionary, reasons: Dictionary) -> bool:
 	var r: Dictionary = regions[rid]
@@ -466,7 +674,7 @@ func _should_keep(rid: String, cfg: Dictionary, reasons: Dictionary) -> bool:
 	if cfg.has("compact_max") and r["compact"] <= float(cfg["compact_max"]) and r["area"] >= COMPACT_AREA_FLOOR:
 		reasons["compact"] += 1
 		return true
-	if cfg.has("hub_min") and adj[rid].size() >= int(cfg["hub_min"]):
+	if cfg.has("hub_min") and int(cfg["hub_min"]) >= 0 and adj[rid].size() >= int(cfg["hub_min"]):
 		reasons["hub"] += 1
 		return true
 	if cfg.get("sole_border", false) and sole_border.has(rid):
@@ -474,11 +682,15 @@ func _should_keep(rid: String, cfg: Dictionary, reasons: Dictionary) -> bool:
 		return true
 	if cfg.get("population_center", false):
 		# H1c (adopted 2026-12-07): a region keeps its population-center status
-		# only when it actually contains an urban center, not merely area-share people.
-		if hook_pop.has(rid) and float(hook_pop[rid]) >= POP_HOOK_KEEP_MIN and int(hook_center.get(rid, 0)) >= POP_CENTER_MIN:
+		# only when it actually contains an urban center, not merely area-share
+		# people.  The D16 sweep generalizes the threshold (population AND urban
+		# center >= T); the default variant keeps the alpha.41 250k constants.
+		var threshold := float(cfg.get("h1c_threshold", POP_HOOK_KEEP_MIN))
+		var center_threshold := float(cfg.get("h1c_center_threshold", threshold))
+		if hook_pop.has(rid) and float(hook_pop[rid]) >= threshold and int(hook_center.get(rid, 0)) >= center_threshold:
 			reasons["population_center_hook"] += 1
 			return true
-	elif hook_pop.has(rid) and float(hook_pop[rid]) >= POP_HOOK_KEEP_MIN:
+	elif not cfg.get("no_population_hook", false) and hook_pop.has(rid) and float(hook_pop[rid]) >= POP_HOOK_KEEP_MIN:
 		reasons["population_hook"] += 1
 		return true
 	if hook_sites.has(rid) and int(hook_sites[rid]) > 0:
