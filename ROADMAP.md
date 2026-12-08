@@ -74,6 +74,19 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   quota** (keep each country's top-N cities independent — the agent-endorsed better D6/D8
   fit, protects small AND mid-size countries like Romania/Thailand) before locking the final
   variant and count. Final count set at Checkpoint 2 after the sweep; leg 2b follows.
+- **D16 Checkpoint 2 — FINAL (2026-12-08):** human approved **reality-first** — keep the
+  Natural Earth admin-1 reality and fold only what hurts, with two exceptions (microstates/
+  island nations stay 1 region; "too many small cities" are folded by a per-country top-N city
+  quota). Locked variant: **K1 largest + K2 capital + K3 area ≥ 8 deg² + K6 sole land border +
+  top-3 `urban_center_pop` quota, K5 off, isolated-speck absorb < 0.01 deg² → 1,086 regions**
+  (leg 2b EXPECTED gate = **1086**). Protects the named mid-size losses (ROU 4, THA 3, NOR 5)
+  and the small-country gains (14 countries at 1 region vs 93 today) while keeping large-country
+  depth (USA 46, RUS 39, IND 15). **The 750–900 band is retired as a hard constraint**: it was
+  an estimate from the old 938 dataset, and the real gate is the per-frame 120 ms chunk budget
+  (chunks stay 24, so total count does not raise the frame spike — it only lengthens the one-time
+  streaming window). Performance is expected safe by arithmetic (per-chunk flat, ~40 ms headroom)
+  and is proven in leg 2b via `render_profile`; N and the area floor are re-runnable knobs for
+  later "optimize after" iteration. Leg 2b (gated write + save migration + perf gate) follows.
 
 ---
 

@@ -2,6 +2,56 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.44] - 2026-12-08
+
+**D16 leg 2a-bis — analysis only, no gameplay change.** The authoritative region/dataset assets and
+all game code are untouched; the 893-region dataset remains live and the smoke test still loads it.
+This leg ends at **Checkpoint 2 (final)**, where the human approves the quota N, the final region
+count (the EXPECTED gate for leg 2b) and the band revision.
+
+### Added
+- **Per-country city-quota criterion** ([tools/analyze_region_merge.gd](new-game-project/tools/analyze_region_merge.gd)):
+  optional `--quota-top-n=N` / `--quota-top-ns=2,3,4,5,6` family. A region is kept if K1 (largest) OR
+  K2 (capital) OR K3 (true area ≥ floor) OR K6 (sole land border) OR QUOTA (its `urban_center_pop`
+  ranks in the country's top N). The quota **replaces** the global H1c population threshold; K5 stays
+  off and the isolated-speck absorb (< 0.01 deg²) stays on. Documented decisions: ranking is per parent
+  country over `urban_center_pop > 0`; the capital is ranked like any other region (K2 keeps it
+  independently, so a capital outside the top N is the N+1 case); ties are broken deterministically by
+  `(urban_center_pop desc, true area desc, region code asc)`; zero-centre regions are never
+  quota-eligible. Defaults are unchanged — no quota arguments reproduce the alpha.41 V0–V12 run
+  exactly (authoritative 893: V0 893, V11c 888, V12 889).
+- **[docs/b1-d16-leg2a-quota.md](docs/b1-d16-leg2a-quota.md)**: the quota sweep, per-country effects,
+  distribution, recommendation, performance expectation and the leg-2b implementation contract.
+  [docs/b1-d16-leg2a-analysis.md](docs/b1-d16-leg2a-analysis.md) gained a short addendum pointing to it.
+- Scratch artifacts at the repo root (untracked): `d16_leg2a_quota_grid.csv` / `.txt` (15 variants),
+  `d16_leg2a_quota_a8q3.csv` / `.txt` (focused recommended variant), `d16_leg2a_quota_default.txt`,
+  `d16_leg2a_quota.log`, `d16_leg2a_quota_check.log`.
+
+### Changed
+- `tools/analyze_region_merge.gd` gained the quota ranking/sweep (`MERGE|QUOTA_RANK`, `MERGE|QUOTA`,
+  `quota` reason) with no change to the default variant list or paths.
+- `.devtool/features/d16-region-source-upgrade-2026-12-08.md`: leg-2a-bis progress; Checkpoint 2
+  final pending.
+
+### Verified
+- `python parse_ne_admin1.py --check` → exit 0, `NEADMIN1|CHECK|OK|regions=4590|projects=201/201`,
+  keyhole 44/41/66/0 and the KAS override validated.
+- Quota sweep (candidate hooks, absorb 0.01, K5 off): A8 totals **N=2 960, N=3 1,086, N=4 1,196,
+  N=5 1,312, N=6 1,421**; A12 **881**, 1,010, 1,126, 1,246, 1,361; A5 1,085–1,518. Decision set
+  (ROU/THA/BGR/PRT/SRB/LTU/LVA/EST): 884 = 2/2/2/4/3/1/2/3; Q2 = 3/2/3/5/4/2/3/4; Q3 =
+  4/3/4/6/5/3/4/5. The only band-compliant variant is A12/N=2 = 881; it leaves Thailand at 2 and
+  Norway at 4.
+- **Recommendation for Checkpoint 2:** **N=3 at A8 → 1,086 regions** (EXPECTED gate 1086), with the
+  band revised from 900 to ~1,100 — the smallest N that protects all three named mid-size losses
+  (ROU 4, THA 3, NOR 5) and keeps the small-country gains. Band-compliant fallback: A12/N=2 = 881.
+- Default-tool regression run unchanged (V0 893, V11c 888, V12 889); smoke test exit 0:
+  `Loaded 201 countries`, **`Loaded 893 subnational regions`**, `Loaded 174 capital cities`, no
+  `SCRIPT ERROR`; no authoritative asset modified.
+- **Checkpoint 2 (final) approved 2026-12-08:** reality-first — **A8 / N=3 → 1,086 regions**
+  (EXPECTED=1086 for leg 2b). The 750–900 band is retired as a hard constraint (it was an estimate
+  from the old 938 dataset; the real gate is the per-frame 120 ms chunk budget, which total count
+  does not raise). See ROADMAP "D16 Checkpoint 2 — FINAL".
+
 ## [2.0.0-alpha.43] - 2026-12-08
 
 **D16 leg 2a — analysis only, no gameplay change.** The authoritative region/dataset assets and

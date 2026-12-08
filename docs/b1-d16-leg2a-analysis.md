@@ -16,6 +16,12 @@ loads it.
 `hooks_candidate/` (world_stats, coverage, region hooks), `_scratch_keyhole_all.json` (diagnostic
 keyhole-every-hole variant).
 
+**Leg 2a-bis addendum (2026-12-08):** the per-country city-quota sweep requested at the
+Checkpoint 2 interim review is in [b1-d16-leg2a-quota.md](b1-d16-leg2a-quota.md). Its
+recommendation (N=3 at A8 → 1,086, with the band-compliant A12/N=2 → 881 fallback) supersedes
+§4.4/§5 for the final Checkpoint 2 decision; the numbers below remain the leg-2a 884-variant
+evidence base.
+
 ---
 
 ## 0. Bottom line for Checkpoint 2

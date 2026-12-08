@@ -39,9 +39,28 @@ extends SceneTree
 ##   --h1c-thresholds=0,250000,500000
 ##                         sweep generalized H1c thresholds (0 = criterion off)
 ##   --hub-min=4           K5 same-country neighbour threshold for the swept variants
+##   --quota-top-n=3       per-country city quota: keep each country's top N regions by
+##                         urban_center_pop (K1+K2+K3(A)+K6+QUOTA, K5 off).  Replaces H1c.
+##   --quota-top-ns=2,3,4  sweep the quota axis (comma list); the quota is OFF by default.
 ## When --area-floors or --h1c-thresholds is given, the fixed V0..V12 list is replaced by
 ## D16_A<floor>_H1c<threshold> variants (K1+K2+K3(A)+K5(hub)+K6+H1c(T)).  With no sweep
 ## arguments the tool behaves exactly as before.
+##
+## Quota semantics (recorded for Checkpoint 2):
+##   * Ranking is per parent country over regions with urban_center_pop > 0 (2,779 of
+##     4,590 in the D16 candidate hooks); urban_center_pop = 0 regions are never
+##     quota-eligible and stay reachable only through the structural criteria.
+##   * The capital region is ranked like any other.  K2 keeps it independently, so when
+##     the capital is outside the top N the country can end with N+1 regions (capital +
+##     the N quota slots); when the capital is inside the top N it consumes a
+##     slot and the country has at most N.  This keeps the quota data-driven (no special
+##     promotion of a low-population capital) while never dropping a capital.
+##   * Ties at the cutoff are broken deterministically by (urban_center_pop desc, true
+##     area desc, region code asc), so a quota keeps at most N regions per country rather
+##     than "all tied".  MERGE|QUOTA reports how many cutoff-tied regions this excludes.
+##   * Quota variants always run K5 off (the D16 Checkpoint 2 sweep), retain the
+##     isolated-speck absorb, and use QUOTA_AREA_FLOOR (8 deg^2) unless --area-floors
+##     gives explicit K3 floors.
 
 const SUBNATIONAL_PATH := "res://assets/world_regions_subnational.json"
 const COUNTRIES_PATH := "res://assets/world_regions.json"
@@ -58,6 +77,7 @@ const COMPACT_MAX := 3.0          # perimeter/sqrt(4*pi*area); 1.0 = perfect cir
 const HUB_MIN_BORDERS := 4        # distinct same-country neighbours that mark a strategic junction
 const POP_HOOK_KEEP_MIN := 250000.0  # future (D7): keep a region once population >= this
 const POP_CENTER_MIN := 250000.0     # H1c: region must also contain a real urban center >= this
+const QUOTA_AREA_FLOOR := 8.0        # default K3 floor for the quota family (A8, Checkpoint 2)
 const INTERESTING_MAX := 2        # countries ending at <= this many regions are "collapsed"
 const COLLAPSE_CURRENT_MIN := 4   # only report collapses of countries that had >= this many
 const COLLAPSE_PRINT_CAP := 40    # max collapse rows printed per variant
@@ -73,6 +93,9 @@ var sole_border := {}    # region code -> true (only region land-touching some n
 var hook_pop := {}       # region code -> float (empty while D7 data pending)
 var hook_sites := {}     # region code -> int   (empty while D8 data pending)
 var hook_center := {}    # region code -> int   (largest Natural Earth urban center, H1c)
+var quota_rank := {}     # region code -> 1-based urban-center rank within its parent (quota)
+var quota_order := {}    # country code -> Array[String] ranked positive-center region ids
+var quota_positive_countries := 0  # countries with at least one region carrying an urban centre
 var country_bbox := {}   # country code -> Rect2 (cached)
 var variant_results := {}  # variant name -> per-country count dict (for the CSV)
 
@@ -88,6 +111,7 @@ var sweep_area_floors: Array = []
 var sweep_h1c_thresholds: Array = []
 var sweep_hub_min := HUB_MIN_BORDERS
 var sweep_hub_mins: Array = []
+var sweep_quota_top_ns: Array = []      # empty = per-country city quota OFF (default)
 var isolated_sliver_floor := 0.0        # 0 = disabled; >0 = absorb isolated empty slivers
 var isolated_keep_center := POP_CENTER_MIN
 
@@ -108,6 +132,7 @@ func _init() -> void:
 	_compute_adjacency()
 	_compute_sole_border()
 	_compute_capitals()
+	_compute_quota_ranks()
 	var t_adj := Time.get_ticks_msec()
 	print("MERGE|PHASE|adjacency_and_contacts_ms=", t_adj - t_metrics)
 
@@ -191,10 +216,19 @@ func _parse_args() -> void:
 			"--h1c-thresholds":
 				for part: String in value.split(",", false):
 					sweep_h1c_thresholds.append(float(part))
+			"--quota-top-n":
+				sweep_quota_top_ns.clear()
+				if int(value) > 0:
+					sweep_quota_top_ns.append(int(value))
+			"--quota-top-ns":
+				sweep_quota_top_ns.clear()
+				for part: String in value.split(",", false):
+					if int(part) > 0:
+						sweep_quota_top_ns.append(int(part))
 	print("MERGE|ARGS|regions=", regions_path, "|countries=", countries_path, "|adjacency=", adjacency_path,
 		"|capitals=", capitals_path, "|populations=", population_hook_path, "|features=", features_hook_path,
 		"|out=", csv_out_path, "|area_floors=", sweep_area_floors, "|h1c=", sweep_h1c_thresholds,
-		"|hub_min=", sweep_hub_min, "|hub_mins=", sweep_hub_mins,
+		"|hub_min=", sweep_hub_min, "|hub_mins=", sweep_hub_mins, "|quota_top_ns=", sweep_quota_top_ns,
 		"|isolated_sliver_floor=", isolated_sliver_floor, "|isolated_keep_center=", isolated_keep_center)
 
 # ---------------------------------------------------------------- loading
@@ -486,6 +520,44 @@ func _point_polygons_distance(pt: Vector2, polys: Array) -> float:
 				best = d
 	return best
 
+# ---------------------------------------------------------------- quota ranking
+
+## Per-country city quota (D16 Checkpoint 2): rank each country's regions by the largest
+## assigned Natural Earth urban centre, descending.  Only regions with urban_center_pop > 0
+## are eligible — a region with no real urban centre is not a "city region" and must survive
+## on structural criteria alone.  Ties are deterministic (urban_center_pop, true area, code)
+## so the quota is a hard top-N rather than an all-tied expansion.
+func _compute_quota_ranks() -> void:
+	var positive := 0
+	var zero := 0
+	var countries := 0
+	for country: String in by_parent.keys():
+		var eligible: Array = []
+		for rid: String in by_parent[country]:
+			if int(hook_center.get(rid, 0)) > 0:
+				eligible.append(rid)
+			else:
+				zero += 1
+		eligible.sort_custom(func(a: String, b: String) -> bool:
+			var ca := int(hook_center.get(a, 0))
+			var cb := int(hook_center.get(b, 0))
+			if ca != cb:
+				return ca > cb
+			var aa := float(regions[a]["area"])
+			var ab := float(regions[b]["area"])
+			if not is_equal_approx(aa, ab):
+				return aa > ab
+			return a < b)
+		quota_order[country] = eligible
+		positive += eligible.size()
+		if not eligible.is_empty():
+			countries += 1
+		for i: int in eligible.size():
+			quota_rank[eligible[i]] = i + 1
+	quota_positive_countries = countries
+	print("MERGE|QUOTA_RANK|positive_center_regions=", positive, "|zero_center_regions=", zero,
+		"|countries_with_positive_center=", countries, "|countries=", by_parent.size())
+
 # ---------------------------------------------------------------- isolated features
 
 ## D16 candidate datasets contain many island admin-1 features with no same-country
@@ -605,6 +677,8 @@ func _report_dataset_shape() -> void:
 func _variant_list() -> Array:
 	# Every variant carries the K1 floor (largest region per country always kept) so no
 	# country can end with zero regions. V0 is the no-op sanity baseline.
+	if not sweep_quota_top_ns.is_empty():
+		return _quota_sweep_variants()
 	if not sweep_area_floors.is_empty() or not sweep_h1c_thresholds.is_empty():
 		return _sweep_variants()
 	return [
@@ -651,6 +725,59 @@ func _sweep_variants() -> Array:
 				})
 	return variants
 
+func _quota_sweep_variants() -> Array:
+	# D16 Leg 2a-bis: K1+K2+K3(A)+K6 + per-country top-N urban-center quota, K5 OFF.
+	# The quota replaces the global H1c threshold (no population-based fallback), so
+	# small and mid-size countries keep city depth even when no city reaches a global
+	# threshold.  A8 is the default floor; --area-floors can sweep A5/A12.
+	var floors: Array = sweep_area_floors if not sweep_area_floors.is_empty() else [QUOTA_AREA_FLOOR]
+	var variants: Array = []
+	for floor: float in floors:
+		for top_n: int in sweep_quota_top_ns:
+			variants.append({
+				"name": "D16_A%s_Q%d" % [_format_threshold(floor), top_n],
+				"capital": true,
+				"area_min": floor,
+				"hub_min": -1,  # K5 explicitly off — anti-correlated with country size (leg 2a)
+				"sole_border": true,
+				"quota_top_n": top_n,
+				"no_population_hook": true,
+			})
+	return variants
+
+func _quota_stats(top_n: int) -> Dictionary:
+	# Diagnostics for the documented quota decisions: how often K2 keeps a capital outside
+	# the top-N (the N+1 case), and how many cutoff-tied regions the deterministic
+	# tie-break excludes (the alternative is keep-all-tied).
+	var capital_outside := 0
+	var tie_excluded := 0
+	var tie_countries := 0
+	for country: String in by_parent.keys():
+		var order: Array = quota_order.get(country, [])
+		var has_cap := false
+		var cap_center := 0
+		var cap_rank := 0
+		for rid: String in by_parent[country]:
+			if regions[rid]["has_capital"]:
+				has_cap = true
+				cap_center = int(hook_center.get(rid, 0))
+				cap_rank = int(quota_rank.get(rid, 0))
+				break
+		# Only countries that actually have a capital entry can have a capital outside the
+		# quota; countries without a capital (no capital_cities row) are not counted.
+		if has_cap and not order.is_empty() and (cap_center <= 0 or cap_rank <= 0 or cap_rank > top_n):
+			capital_outside += 1
+		if order.size() > top_n:
+			var cutoff := int(hook_center.get(order[top_n - 1], 0))
+			var extra := 0
+			for i: int in range(top_n, order.size()):
+				if int(hook_center.get(order[i], 0)) == cutoff:
+					extra += 1
+			if extra > 0:
+				tie_countries += 1
+				tie_excluded += extra
+	return {"capital_outside": capital_outside, "tie_excluded": tie_excluded, "tie_countries": tie_countries}
+
 func _format_threshold(value: float) -> String:
 	if is_equal_approx(value, round(value)):
 		return str(int(round(value)))
@@ -680,6 +807,12 @@ func _should_keep(rid: String, cfg: Dictionary, reasons: Dictionary) -> bool:
 	if cfg.get("sole_border", false) and sole_border.has(rid):
 		reasons["sole_border"] += 1
 		return true
+	if cfg.has("quota_top_n"):
+		# Per-country city quota (D16 leg 2a-bis).  quota_rank only exists for regions
+		# with urban_center_pop > 0, so zero-center regions never pass this test.
+		if int(quota_rank.get(rid, 0)) > 0 and int(quota_rank[rid]) <= int(cfg["quota_top_n"]):
+			reasons["quota"] += 1
+			return true
 	if cfg.get("population_center", false):
 		# H1c (adopted 2026-12-07): a region keeps its population-center status
 		# only when it actually contains an urban center, not merely area-share
@@ -701,7 +834,7 @@ func _should_keep(rid: String, cfg: Dictionary, reasons: Dictionary) -> bool:
 func _run_variant(variant: Dictionary) -> void:
 	var t0 := Time.get_ticks_msec()
 	var name: String = variant["name"]
-	var reasons := {"largest": 0, "capital": 0, "area": 0, "compact": 0, "hub": 0, "sole_border": 0, "population_hook": 0, "population_center_hook": 0, "site_hook": 0}
+	var reasons := {"largest": 0, "capital": 0, "area": 0, "compact": 0, "hub": 0, "sole_border": 0, "quota": 0, "population_hook": 0, "population_center_hook": 0, "site_hook": 0}
 	var per_country := {}
 	var total := 0
 	var auto_kept_components := 0
@@ -766,7 +899,13 @@ func _run_variant(variant: Dictionary) -> void:
 		"|eq1=", eq1, "|eq2=", eq2, "|lt3=", lt3, "|auto_kept_components=", auto_kept_components, "|ms=", dt)
 	print("MERGE|REASONS|", name, "|largest=", reasons["largest"], "|capital=", reasons["capital"], "|area=", reasons["area"],
 		"|compact=", reasons["compact"], "|hub=", reasons["hub"], "|sole_border=", reasons["sole_border"],
+		"|quota=", reasons["quota"],
 		"|population_hook=", reasons["population_hook"], "|population_center_hook=", reasons["population_center_hook"], "|site_hook=", reasons["site_hook"])
+	if variant.has("quota_top_n"):
+		var qs := _quota_stats(int(variant["quota_top_n"]))
+		print("MERGE|QUOTA|", name, "|top_n=", variant["quota_top_n"],
+			"|countries_eligible=", quota_positive_countries, "|capital_outside_quota=", qs["capital_outside"],
+			"|tie_excluded=", qs["tie_excluded"], "|tie_countries=", qs["tie_countries"])
 	collapsed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["current"]) > int(b["current"]))
 	var shown := mini(COLLAPSE_PRINT_CAP, collapsed.size())
 	print("MERGE|COLLAPSE|", name, "|count=", collapsed.size())
