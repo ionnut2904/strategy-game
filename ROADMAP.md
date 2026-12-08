@@ -101,6 +101,22 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   to the gate; full globe frustum culling not worth it for a one-time build); keep the NE dataset
   as-is; re-run `diag_d16_chunk_budget.gd` + `render_profile` to confirm every frame < 120 ms with
   headroom. Decimation stays a later asset-size option, not a gate prerequisite.
+- **Region granularity refinement decided (2026-12-08):** play-testing surfaced over-detailed regions
+  (UK = 20 regions incl. London boroughs at 0.0069 deg² + overseas territories as separate provinces;
+  France similar). Region count already scales with country size (RUS 39 / CAN 11 / USA 46 / SVN 3),
+  so a per-country cap is wrong — the problem is uneven value density (tiny specks beside huge regions
+  within one country). Research (`docs/research/region_granularity_research.md`) confirms the Paradox
+  answer is **value normalization + rollup + importance-weighted capacity, not a count cap**.
+  **Decision (human): a value-normalized merge leg right after leg 2c**, tightly scoped — score each
+  region (population + area + strategic position), merge the lowest-value sub-threshold specks into
+  coherent neighbors (contiguous only, never across significant water, into the highest-value/largest
+  neighbor, compactness-capped), tag overseas territories as exclaves with logistics penalties (kept
+  geographically separate — no player-facing cluster bucket yet), normalize region size. **Deferred to
+  B2:** the Cluster/District + Front rollup layers + importance-scored building slots. Guardrails:
+  pragmatic border-respect (adjacency + no water-crossing + shape cap, not a terrain dataset); don't
+  lump distant islands; timebox so it yields the polygon reduction + a clean dataset via
+  `region_id_map` without delaying B2. Perf note: the merge's benefit is concentrated in dense areas
+  (internal borders dropped) — it does NOT fix the heavy-region gate (leg 2c does).
 
 ---
 
