@@ -1,6 +1,6 @@
 # Roadmap — Strategic World Conquest
 
-Last updated: 2026-12-08 · Current version: **2.0.0-alpha.47**
+Last updated: 2026-12-08 · Current version: **2.0.0-alpha.48**
 
 > **New session? Read this file first.** It is the authoritative plan and supersedes
 > `game_plan.md` / `game_plan_v2.md` (historical context). The locked decisions (D1–D14)
@@ -125,6 +125,18 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   lump distant islands; timebox so it yields the polygon reduction + a clean dataset via
   `region_id_map` without delaying B2. Perf note: the merge's benefit is concentrated in dense areas
   (internal borders dropped) — it does NOT fix the heavy-region gate (leg 2c does).
+- **Region granularity: merge-leg superseded by a proper rework (2026-12-08):** the value-normalized
+  merge leg (leg 2d) was attempted, but diagnosis (`docs/region-rework-diagnosis.md`) traced the real
+  defect **upstream** — leg 2b's kept criteria (`area ≥ 8 deg²` floor + longest-shared-border component
+  collapse) discarded the NE admin-1 detail (source has TUR=81/ESP=52/ROU=42/FRA=121/GBR=280 features;
+  the dataset kept 5/6/3/19/19), creating giant misnamed blobs (Konya = whole Turkey, Badajoz = whole
+  Spain, Cluj = whole Romania, Rhône = metro France, Highland = whole UK). The merge leg is merge-only
+  (cannot split blobs) and its guardrails preserved the London borough specks; it shaved 1,086→1,009
+  without fixing the blobs. **Decision (human): a proper region rework supersedes leg 2d** — regenerate
+  from the ~4,590-candidate NE admin-1 source with corrected kept criteria (preserve admin-1 detail) +
+  true value-equalization INCLUDING blob splitting/size normalization + a metro rule (London → 1–3
+  coherent metro regions, not protected specks). The 1,009 dataset is NOT shipped (stashed to
+  `stash@{0}`; clean baseline `84fb13c` = 1,086; deeper recovery: `pre-leg2b-893` tag).
 
 ---
 
