@@ -79,3 +79,15 @@ $RECYCLE.BIN/
 *.vsix
 .vscode
 .devtool
+
+# Local probe/tooling scratch — throwaway run artifacts (keep repo root + git status clean).
+# *.log is already ignored globally above; these cover the rest of the probe outputs.
+__pycache__/
+*.tmp
+.acl-recovery/
+.appdata/
+/*.csv
+/*.txt
+/*.png
+/*.err
+/*.out
