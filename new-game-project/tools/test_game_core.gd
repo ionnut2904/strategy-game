@@ -2,7 +2,7 @@ extends SceneTree
 ## Core game-logic test suite — the "most important parts" not yet covered by a probe.
 ##
 ## Sections:
-##   1. Loading / data structure — 201 countries, 893 subnational regions, 174 capitals,
+##   1. Loading / data structure — 201 countries, 1086 subnational regions, 174 capitals,
 ##      5 factions, every country's required fields + valid owner, subnational parent index.
 ##   2. Adjacency graph — neighbor cache loaded (201), get_neighbors returns only known
 ##      country codes and never the country itself, are_neighbors agrees with membership.
@@ -20,6 +20,9 @@ extends SceneTree
 ##
 ## Run: godot --headless --path new-game-project --log-file out.log -s res://tools/test_game_core.gd
 ## Prints TESTCORE_PASS or TESTCORE_FAIL (exit 0 / 1).
+
+# D16 Checkpoint 2 locked region count (authoritative dataset + hooks).
+const EXPECTED_REGIONS := 1086
 
 var _frames := 0
 var _failures := 0
@@ -73,7 +76,7 @@ func _test_loading() -> void:
 	var capitals: Dictionary = _gs.get("capital_cities")
 	var factions: Dictionary = _gs.get("FACTIONS")
 	_check("201 countries loaded", countries.size() == 201)
-	_check("893 subnational regions loaded", regions.size() == 893)
+	_check("1086 subnational regions loaded", regions.size() == EXPECTED_REGIONS)
 	_check("174 capital cities loaded", capitals.size() == 174)
 	_check("5 factions defined", factions.size() == 5)
 	_check("factions are player/neutral/ai_red/ai_green/ai_yellow",

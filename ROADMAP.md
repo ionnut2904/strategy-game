@@ -87,6 +87,20 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   streaming window). Performance is expected safe by arithmetic (per-chunk flat, ~40 ms headroom)
   and is proven in leg 2b via `render_profile`; N and the area floor are re-runnable knobs for
   later "optimize after" iteration. Leg 2b (gated write + save migration + perf gate) follows.
+- **D16 leg 2b outcome + leg 2c decision (2026-12-08):** leg 2b wrote the authoritative
+  **1,086-region** reality-first dataset (independently verified: smoke loads 1,086 exit 0, save
+  migration green — old saves remap to live regions + legacy defaults, economy/seam/2D-cache/
+  keyhole/core probes green). **But the pixel-path (globe) 120 ms gate FAILS**: Natural Earth
+  carries 3.21× the points of the old dataset (898,987 vs 280,118) in 1.09× as many regions, so a
+  24-region chunk averages ~19.9k points (~63 ms) and **CAN-5 alone (38,303 pts) costs ~155 ms** —
+  max chunk ~305–328 ms vs the 120 ms gate (vector path passes but sits at 93–105 ms, near the
+  gate). The N/area-floor knobs cannot fix it (reducing the count *raises* points/chunk). **Decision
+  (human): leg 2c = geometry-budget streaming, budget-cap only** — cap each frame at ~25k points
+  (~80–97 ms, with margin for the measured 3.2–3.9 µs/point variance) and continue a heavy region's
+  remaining rings across frames (`map_2d.gd` + `vector_map_2d.gd`); **no view-priority** (orthogonal
+  to the gate; full globe frustum culling not worth it for a one-time build); keep the NE dataset
+  as-is; re-run `diag_d16_chunk_budget.gd` + `render_profile` to confirm every frame < 120 ms with
+  headroom. Decimation stays a later asset-size option, not a gate prerequisite.
 
 ---
 

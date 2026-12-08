@@ -2,9 +2,10 @@ extends SceneTree
 ## Verifies the chunked map_2d subnational pixel build (RENDER_PROFILE.md sources 2-3).
 ##
 ## Kicks off the build, then drives _sub_scaled_process_chunk() manually (exactly as _process
-## would, one chunk per frame) and checks: the build starts, completes, populates all 893
-## regions' pick caches, builds the subdivision border mesh, and keeps each chunk's work bounded
-## (~SUBNATIONAL_SCALED_CHUNK regions) instead of one ~1 s synchronous freeze.
+## would, one chunk per frame) and checks: the build starts, completes, populates all 1086
+## regions' pick caches (D16 locked count; the check itself is dataset-driven), builds the
+## subdivision border mesh, and keeps each chunk's work bounded (~SUBNATIONAL_SCALED_CHUNK
+## regions) instead of one synchronous freeze.
 ##
 ## Run: godot --headless --path new-game-project --log-file out.log -s res://tools/diag_subnational_scaled_verify.gd
 ## Prints SUBSCL_VERIFY_PASS / SUBSCL_VERIFY_FAIL (exit 0 / 1).

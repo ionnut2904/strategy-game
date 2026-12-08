@@ -2,6 +2,82 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.45] - 2026-12-08
+
+**D16 leg 2b — gated authoritative regeneration (no game-code change).** The subnational dataset is
+now the locked reality-first variant: **1,086 Natural Earth admin-1-derived regions** (K1 largest +
+K2 capital + K3 true area ≥ 8 deg² + K6 sole land border + per-country top-3 `urban_center_pop`
+quota; K5 removed; isolated-speck absorb < 0.01 deg² as a real merge). Save migration and every
+functional probe are green. The **120 ms per-frame gate FAILS on the 3D-globe pixel path** (max
+305.8–317.8 ms; five 24-region chunks over budget) while the 2D-plan vector path passes (max
+93.6–105.2 ms). The cause is source geometry weight — 3.21× the points of the old dataset, and one
+source ring (CAN-5, 38,303 points) is 143.6 ms by itself — not the region count. **Human decision
+pending (compress now vs accept); B2 should not start until then.** Details and the measured
+options: [docs/b1-d16-leg2b.md](docs/b1-d16-leg2b.md) §6.
+
+### Added
+- **[tools/diag_d16_chunk_budget.gd](new-game-project/tools/diag_d16_chunk_budget.gd)**: the 120 ms
+  per-chunk gate probe. Boots the real scene, drives both chunked subnational builders one chunk per
+  call as `_process` does (chunk size read from the game scripts), and reports chunk count,
+  total/avg/per-chunk max, the slowest chunks with their ring/point weight, and the heaviest single
+  regions. Exits 1 when any chunk exceeds 120 ms.
+- **[docs/b1-d16-leg2b.md](docs/b1-d16-leg2b.md)**: leg report — writes, save migration, probe suite,
+  performance gate failure and the measured fix options.
+
+### Changed
+- **[tools/regenerate_regions_v11.gd](new-game-project/tools/regenerate_regions_v11.gd)**: implements
+  the locked D16 variant for real. K1 largest / K2 capital (nearest fallback) / K3 corrected area ≥
+  `AREA_FLOOR_DEG2 = 8.0` / K6 sole border / per-country top-`QUOTA_TOP_N = 3` urban-centre quota
+  (positive centres only, deterministic `(center desc, area desc, code asc)` ties, capital ranked
+  like any other); **K5 removed**; isolated-speck absorb (`SPECK_ABSORB_AREA_DEG2 = 0.01`,
+  `SPECK_KEEP_CENTER_MIN = 250000`, not capital/sole-border/kept) is a **real merge** — the speck's
+  rings are appended to the country's largest region. The gated run requires the **4,590-key
+  candidate hooks** (a missing/short hook is fatal; no silent 893-key fallback) and hard-gates the
+  write on `EXPECTED` (default **1086**), exiting non-zero if the count or the write fails.
+  `region_id_map.json` now also crosswalks the 162 ids that only the pre-swap 893 dataset had
+  (parent-scoped centre containment + nearest fallback) so old saves keep their building levels.
+- **Authoritative assets regenerated** (via `WRITE=1 EXPECTED=1086`):
+  `world_regions_subnational.json` — **893 → 1,086** regions (5,476 rings, 898,987 points, 38.4 MB);
+  `region_id_map.json` — 938 → **4,752** entries (1,086 identity + 3,504 merged-away + 162
+  pre-swap-only); `world_stats.json`, `coverage_report.json`, `region_populations.json`,
+  `region_features.json` — all re-keyed to the **1,086**-region set (`COVERAGE|PASS`; 1,082 regions
+  with population, 546 H1c @250k, zero-population ATA-1/KAS-1/PLW-13/TWN-21).
+- `tools/diag_b1_economy.gd` and `tools/test_game_core.gd` now assert 1,086 regions (named
+  `EXPECTED_REGIONS`); `tools/render_profile.gd` and the two `diag_subnational_*_verify.gd` labels
+  were updated to the new count.
+
+### Verified
+- Dry-run then `WRITE=1 EXPECTED=1086`: `regions=1086|match=true`. `kept=950` (largest 201, capital
+  160, area 243, sole border 51, quota 295), `auto_components=136`, `speck_absorbed=114`,
+  `crosswalk_previous_ids=162`. Distribution **14 / 15 / 89 / 54 / 18 / 11** (1, 2, 3–4, 5–7, 8–12,
+  13+), max 46; decision set **ROU 4, THA 3, NOR 5, USA 46** — identical to the Checkpoint 2
+  prediction (leg 2a-bis §2.2–2.3).
+- `cd new-game-project; python parse_ne_admin1.py --check` → exit 0,
+  `NEADMIN1|CHECK|OK|regions=4590|projects=201/201`.
+- Smoke test exit 0: `Loaded 201 countries`, **`Loaded 1086 subnational regions`**, `Loaded 174
+  capital cities`, `Neighbor cache loaded ... 201 entries`, no `SCRIPT ERROR`.
+- `B1ECON_PASS failures=0` (region sums == country population; `update_faction_incomes` 0.082 ms) ·
+  `SAVEMIG_PASS failures=0` (removed id remapped to **AFG-2**, legacy manpower/home defaults) ·
+  split-seam area ratio **1.0** with 0 interior edges · `V2DCACHE_PASS` (cold 437 ms / warm 52 ms) ·
+  `TESTCORE_PASS failures=0` · keyhole probe on the authoritative set: 5,476 rings, **20 direct
+  failures (0.37%, the known tiny-island + DNK-8 class)**, 0 keyhole-ring failures, 13/13 surviving
+  enclaves excluded in both lon/lat and pixel paths.
+- **120 ms gate: FAIL (pixel).** 46 chunks of 24 regions. 2D-plan vector: max **93.6–105.2 ms**
+  (PASS, 15–26 ms headroom), avg 21.6–22.9 ms. 3D-globe pixel: max **305.8–317.8 ms**, avg 62.5–63.5;
+  five chunks over budget — 6 `BWA-1` 305.8, 34 `RUS-58` 229.1, 1 `ARG-15` 158.1, 7 `CHE-17` 145.6,
+  33 `QAT-1` 132.5 ms (chunk 11 `DEU-12` is borderline, 108.9–122.8). Heaviest single region:
+  **CAN-5 — 38,303 points, 143.6 ms alone** (a source ring, unchanged by merging). Root cause:
+  3.21× source points (898,987 vs 280,118) in 1.09× as many regions, so a 24-region chunk now carries
+  ~19.9k points (~63 ms) instead of ~7.5k (~24 ms). `render_profile`: U10 46-chunk build 2,881 ms
+  total, U11 pick 4 µs, U18 435 ms (`U19` cold 437/warm 54 ms), C08 2.7 ms.
+- **Knob note:** lowering N or raising the area floor reduces the region count, so it *raises*
+  points per 24-region chunk and leaves CAN-5 untouched — it cannot fix this gate. The recommended
+  fix is a render-side per-frame geometry budget with ring-level continuation (game code) and/or
+  decimation of the heavy source rings; see the leg report §6.5.
+- `git status`: only the six authoritative assets, the D16 tools above, this changelog and the kanban
+  card changed. No game code (`scenes/`, `state/`, `ui/`, `utils/`), no `new-game-project-v1.0-backup/`,
+  no ROADMAP edit. The old 893 dataset remains recoverable from git.
+
 ## [2.0.0-alpha.44] - 2026-12-08
 
 **D16 leg 2a-bis — analysis only, no gameplay change.** The authoritative region/dataset assets and

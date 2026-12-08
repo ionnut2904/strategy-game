@@ -3,8 +3,8 @@ extends SceneTree
 ## diag_b1_economy.gd — Milestone B1 data + economy verification (headless).
 ##
 ## Checks:
-##   1. world_stats coverage: 201 countries / 893 regions; every region belongs
-##      to a country and country population equals the sum of its regions.
+##   1. world_stats coverage: 201 countries / 1086 regions (D16 locked count); every
+##      region belongs to a country and country population equals the sum of its regions.
 ##   2. D8 inequality: scripted faction ownership produces materially different
 ##      coal/iron/oil incomes from real endowments.
 ##   3. D7 manpower: mobilize debits money + manpower, refuses at zero pool.
@@ -16,6 +16,9 @@ extends SceneTree
 ##   $g = 'E:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe'
 ##   & $g --headless --log-file b1_econ.log --path new-game-project -s res://tools/diag_b1_economy.gd
 ## Prints B1ECON_PASS / B1ECON_FAIL (exit 0 / 1).
+
+# D16 Checkpoint 2 locked region count (the dataset + world_stats hooks are keyed to it).
+const EXPECTED_REGIONS := 1086
 
 var _frames := 0
 var _failures := 0
@@ -75,9 +78,9 @@ func _test_coverage() -> void:
 	var country_stats: Dictionary = _gs.get("country_stats")
 	var region_stats: Dictionary = _gs.get("region_stats")
 	_check("201 countries loaded", countries.size() == 201)
-	_check("893 regions loaded", regions.size() == 893)
+	_check("1086 regions loaded", regions.size() == EXPECTED_REGIONS)
 	_check("world_stats has 201 countries", country_stats.size() == 201)
-	_check("world_stats has 893 regions", region_stats.size() == 893)
+	_check("world_stats has 1086 regions", region_stats.size() == EXPECTED_REGIONS)
 
 	var missing_pop := 0
 	for code in countries.keys():
