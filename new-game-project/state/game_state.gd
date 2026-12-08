@@ -53,6 +53,9 @@ var subnational_regions = {}
 # dataset change restreams region polygons while country ownership changes (split/merge) never
 # invalidate them — region polygons do not depend on ownership (alpha.48).
 var subnational_dataset_revision: int = 0
+## Bumped whenever regional building levels change. The 2D Plan overlay uses it to rebuild its
+## dense region-with-buildings list instead of rescanning all 1,086 regions every redraw.
+var buildings_revision: int = 0
 # Parent country -> [region codes] index, used to aggregate regional buildings up to countries
 var subnational_by_parent = {}
 
@@ -459,6 +462,7 @@ func increment_region_building(region_code: String, building: String) -> bool:
 
 func mark_buildings_dirty() -> void:
 	_country_building_cache_dirty = true
+	buildings_revision += 1
 
 # Rebuilds country aggregates from regional building levels.
 # fortification/industrial/logistics are summed; radar keeps both the sum and the max

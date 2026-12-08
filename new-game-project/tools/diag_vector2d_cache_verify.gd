@@ -112,10 +112,23 @@ func _run() -> void:
 
 func _snapshot() -> Dictionary:
 	var fill_mi = _vm.get("_fill_mesh_instance")
-	var border_mi = _vm.get("_country_borders_mesh_instance")
 	var out := {}
 	out["fill"] = _surface_arrays(fill_mi)
-	out["border"] = _surface_arrays(border_mi)
+	# Country borders are chunked (FPS work): snapshot every chunk mesh in a deterministic
+	# key order so warm/cold assemblies can still be compared byte-identically.
+	var chunks: Dictionary = _vm.get("_country_border_chunks")
+	var chunk_keys: Array = chunks.keys()
+	chunk_keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y)
+	var border_arrays: Array = []
+	var key_names: Array = []
+	for key: Vector2i in chunk_keys:
+		key_names.append(str(key))
+		border_arrays.append(_surface_arrays(chunks[key]))
+	out["border_keys"] = key_names
+	out["border"] = border_arrays
 	out["pick_count"] = (_vm.get("country_merc_polys") as Dictionary).size()
 	return out
 
@@ -128,6 +141,9 @@ func _snapshots_equal(a: Dictionary, b: Dictionary) -> bool:
 	print("SNAPDBG keys_a=", a.keys(), " keys_b=", b.keys())
 	if int(a.get("pick_count", -1)) != int(b.get("pick_count", -2)):
 		print("  pick_count differs: ", a.get("pick_count"), " vs ", b.get("pick_count"))
+		return false
+	if a.get("border_keys", []) != b.get("border_keys", []):
+		print("  border chunk keys differ: ", a.get("border_keys"), " vs ", b.get("border_keys"))
 		return false
 	for part in ["fill", "border"]:
 		var aa: Array = a[part]

@@ -27,6 +27,23 @@ const SUBNATIONAL_FRAME_POINT_BUDGET: int = 22000
 ## Legacy regions-per-frame chunk, superseded by SUBNATIONAL_FRAME_POINT_BUDGET. Retained because
 ## tools/render_profile read and report it; the actual per-frame limiter is the point budget.
 const SUBNATIONAL_BUILD_CHUNK: int = 24
+## Viewport chunk-culling of the batched border meshes (2026-12-08 FPS work). Ribbon segments
+## are self-contained 4-vert quads, so each segment is clipped at chunk boundaries and assigned
+## to exactly one chunk; each chunk is a MeshInstance2D toggled visible against the visible
+## world rect. The sub mesh carries 7.5x the country-border vertices, hence the finer cell.
+const SUBNATIONAL_BORDER_CHUNK_SIZE: float = 2000.0
+const COUNTRY_BORDER_CHUNK_SIZE: float = 4000.0
+## Extra world-space margin on the cull rect for the screen-constant ribbon half-width and the
+## shader end cap at MIN_ZOOM (2.4 / 0.055 ~= 44 world units), plus slack for the rect edges.
+const BORDER_CHUNK_CULL_PAD: float = 128.0
+## Below this zoom the subnational border mesh is hidden entirely (LOD-lite): its lines are
+## screen-constant ~1.5 px and collapse into sub-pixel noise at world view, where the mesh is
+## pure vertex load. Design threshold pending lead sign-off; one constant to tune.
+const SUBNATIONAL_MIN_VISIBLE_ZOOM: float = 0.5
+## The screen-space text overlay only redraws after the camera moved this many screen pixels
+## or the zoom changed by this fraction. Sub-pixel redraws only burn CPU (measured 3-6 ms).
+const OVERLAY_REDRAW_MIN_PX: float = 3.0
+const OVERLAY_REDRAW_ZOOM_REL: float = 0.002
 
 var is_active: bool = false
 var _transitioning_out: bool = false
@@ -59,6 +76,7 @@ var _fill_shader: Shader = null
 var _border_shader: Shader = null
 var _country_border_mat: ShaderMaterial = null
 var _sub_border_mat: ShaderMaterial = null
+var _low_zoom_region_mat: ShaderMaterial = null
 var _hover_border_mat: ShaderMaterial = null
 var _hover_sub_border_mat: ShaderMaterial = null
 var _select_border_mat: ShaderMaterial = null
@@ -87,6 +105,26 @@ var sub_merc_center: Dictionary = {}
 var sub_by_parent: Dictionary = {}
 var _sub_tri_cache: Dictionary = {}
 var _sub_border_meshes: Dictionary = {}
+## Low-zoom region overlay: when the full chunk layer is LOD-hidden, these per-country region
+## border meshes are shown for the player's faction plus Shift-pinned foreign countries. They
+## let the player see buildable regions at world view without drawing all 1,086 regions.
+## Session state: the Regions HUD button toggles `show_owned_regions_at_low_zoom` (default on);
+## opening the Regional Construction Hub force-enables the owned set (build mode).
+var show_owned_regions_at_low_zoom: bool = true
+var _pinned_region_countries: Dictionary = {}
+var _low_zoom_region_root: Node2D = null
+var _low_zoom_region_meshes: Dictionary = {} # country code -> MeshInstance2D
+## Chunked border meshes (see *_BORDER_CHUNK_SIZE): chunk key -> MeshInstance2D child of the
+## parent border node. The parent owns no mesh; its visible flag gates all chunk children.
+var _country_border_chunks: Dictionary = {}
+var _sub_border_chunks: Dictionary = {}
+var _country_chunk_keys: Array[Vector2i] = []
+var _sub_chunk_keys: Array[Vector2i] = []
+## Last visible rect the chunk visibility pass ran for; a still camera then does no work.
+var _last_chunk_view_rect: Rect2 = Rect2()
+var _last_chunk_zoom: float = -1.0
+## Sub-region label spatial index (filled in _commit_subnational_region): chunk key -> codes.
+var _sub_label_chunks: Dictionary = {}
 
 # Precomputed capital Mercator coords
 var _capital_merc_cache: Dictionary = {}
@@ -113,10 +151,9 @@ var _sub_dataset_revision_seen: int = -1
 var _sub_building: bool = false
 var _sub_queue: Array = []
 var _sub_queue_idx: int = 0
-var _sub_build_verts := PackedVector2Array()
-var _sub_build_uvs := PackedVector2Array()
-var _sub_build_cols := PackedColorArray()
-var _sub_build_indices := PackedInt32Array()
+## Streamed sub build accumulator: chunk key -> {verts, uvs, cols, indices} with chunk-local
+## indices. Finalized into one ArrayMesh per chunk; never kept as a second full-world mesh.
+var _sub_chunk_accum: Dictionary = {}
 ## Ring cursor for the region currently streaming: geometry rings first, then their border
 ## ribbons. Both phases obey the per-frame point budget and resume on the next frame.
 var _sub_ring_idx: int = 0
@@ -267,6 +304,15 @@ void fragment() {
 	_country_borders_mesh_instance.material = _country_border_mat
 	add_child(_country_borders_mesh_instance)
 
+	# Low-zoom owned/pinned region overlay. Only used while the full subnational chunk layer is
+	# hidden by the LOD gate; a country's whole region set is one draw (built lazily and cached).
+	_low_zoom_region_mat = _create_border_material(1.0, Color(0.55, 0.65, 0.78, 0.90))
+	_low_zoom_region_root = Node2D.new()
+	_low_zoom_region_root.name = "LowZoomRegionBorders"
+	_low_zoom_region_root.z_index = 2
+	_low_zoom_region_root.visible = false
+	add_child(_low_zoom_region_root)
+
 	# z_index = 3: Hovered & selected country/subnational highlights (GPU border meshes + fill cache)
 	_highlights_root = Node2D.new()
 	_highlights_root.name = "VectorHighlightsRoot"
@@ -396,10 +442,8 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 	var fill_uvs := PackedVector2Array()
 	var fill_indices := PackedInt32Array()
 
-	var border_verts := PackedVector2Array()
-	var border_uvs := PackedVector2Array()
-	var border_cols := PackedColorArray()
-	var border_indices := PackedInt32Array()
+	# Per-chunk country border accumulator (chunk key -> arrays with chunk-local indices).
+	var country_chunk_accum: Dictionary = {}
 
 	var next_palette_id: int = 0
 
@@ -430,17 +474,11 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 		for idx: int in fi:
 			fill_indices.append(fill_base + idx)
 
-		# Assemble outer borders + wraps into the unified CountryBordersMesh.
-		var bv: PackedVector2Array = entry["border_verts"]
-		var buv: PackedVector2Array = entry["border_uvs"]
-		var bc: PackedColorArray = entry["border_cols"]
-		var bi: PackedInt32Array = entry["border_indices"]
-		var border_base := border_verts.size()
-		border_verts.append_array(bv)
-		border_uvs.append_array(buv)
-		border_cols.append_array(bc)
-		for idx: int in bi:
-			border_indices.append(border_base + idx)
+		# Assemble outer borders + wraps into the per-chunk country border meshes. Each
+		# country's already-partitioned chunk arrays are appended (rebasing local indices).
+		var border_chunks: Dictionary = entry["border_chunks"]
+		for chunk_key: Vector2i in border_chunks.keys():
+			_append_chunk_arrays(country_chunk_accum, chunk_key, border_chunks[chunk_key])
 
 	# Drop cached chunks for countries that no longer exist (merge-back removes children).
 	for code in _country_geo_cache.keys():
@@ -459,18 +497,7 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 	else:
 		_fill_mesh_instance.mesh = null
 
-	if border_verts.size() >= 3 and border_indices.size() >= 3:
-		var c_border_mesh := ArrayMesh.new()
-		var cb_arrays := []
-		cb_arrays.resize(Mesh.ARRAY_MAX)
-		cb_arrays[Mesh.ARRAY_VERTEX] = border_verts
-		cb_arrays[Mesh.ARRAY_TEX_UV] = border_uvs
-		cb_arrays[Mesh.ARRAY_COLOR] = border_cols
-		cb_arrays[Mesh.ARRAY_INDEX] = border_indices
-		c_border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cb_arrays)
-		_country_borders_mesh_instance.mesh = c_border_mesh
-	else:
-		_country_borders_mesh_instance.mesh = null
+	_finalize_country_border_chunks(country_chunk_accum)
 
 	# Precompute capital Mercator coordinates
 	for code: String in GameState.capital_cities.keys():
@@ -570,13 +597,13 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 			for idx: int in c_indices:
 				fill_indices.append(base_v + idx)
 
-	var border_verts := PackedVector2Array()
-	var border_uvs := PackedVector2Array()
-	var border_cols := PackedColorArray()
-	var border_indices := PackedInt32Array()
+	# Partition this country's border ribbons (wrap copies included) into the border chunk
+	# grid while emitting them; each segment is clipped at chunk boundaries and belongs to
+	# exactly one chunk, so the chunk meshes are seam-free with no overdraw.
+	var border_chunks: Dictionary = {}
 	for offset_x: float in wrap_offsets:
 		for cp: PackedVector2Array in closed_polys:
-			_append_ribbon_polyline(cp, offset_x, border_verts, border_uvs, border_cols, border_indices)
+			_append_ribbon_polyline_chunked(cp, offset_x, COUNTRY_BORDER_CHUNK_SIZE, border_chunks)
 
 	# Deep copy of the source polygons for exact change detection on future rebuilds.
 	var polys_copy: Array = []
@@ -595,10 +622,7 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 		"fill_verts": fill_verts,
 		"fill_uvs": fill_uvs,
 		"fill_indices": fill_indices,
-		"border_verts": border_verts,
-		"border_uvs": border_uvs,
-		"border_cols": border_cols,
-		"border_indices": border_indices,
+		"border_chunks": border_chunks,
 	}
 	_country_geo_cache[code] = entry
 	return entry
@@ -626,11 +650,17 @@ func _reset_subnational_geometry() -> void:
 	_sub_tri_cache.clear()
 	_sub_border_meshes.clear()
 	_sub_wrap_offsets.clear()
+	_sub_label_chunks.clear()
 	_subnational_built = false
 	_sub_building = false
 	_sub_queue.clear()
 	_sub_queue_idx = 0
 	_reset_sub_region_cursor()
+	_sub_chunk_accum.clear()
+	_clear_chunk_instances(_sub_border_chunks)
+	_sub_chunk_keys.clear()
+	_clear_chunk_instances(_low_zoom_region_meshes)
+	_low_zoom_region_root.visible = false
 	_sub_borders_mesh_instance.mesh = null
 	_sub_borders_mesh_instance.visible = false
 
@@ -646,10 +676,7 @@ func _ensure_subnational_built() -> void:
 	_sub_queue = GameState.subnational_regions.keys()
 	_sub_queue_idx = 0
 	_reset_sub_region_cursor()
-	_sub_build_verts = PackedVector2Array()
-	_sub_build_uvs = PackedVector2Array()
-	_sub_build_cols = PackedColorArray()
-	_sub_build_indices = PackedInt32Array()
+	_sub_chunk_accum.clear()
 
 ## Clears the in-flight region's ring/ribbon cursor and accumulated geometry. Called when a
 ## build starts and when build_vector_geometry() cancels one mid-stream, so no half-built
@@ -707,8 +734,8 @@ func _sub_process_chunk() -> void:
 				var ring_points := closed.size()
 				if frame_points > 0 and frame_points + ring_points > SUBNATIONAL_FRAME_POINT_BUDGET:
 					break
-				_append_ribbon_polyline(closed, offset_x, _sub_build_verts, _sub_build_uvs,
-					_sub_build_cols, _sub_build_indices)
+				_append_ribbon_polyline_chunked(closed, offset_x,
+					SUBNATIONAL_BORDER_CHUNK_SIZE, _sub_chunk_accum)
 				_sub_ribbon_ring_idx += 1
 				frame_points += ring_points
 				frame_rings += 1
@@ -748,8 +775,8 @@ func _build_subnational_region(code: String) -> void:
 	_begin_subnational_ribbons()
 	for offset_x: float in _sub_pending_wrap_offsets:
 		for cp: PackedVector2Array in _sub_pending_closed:
-			_append_ribbon_polyline(cp, offset_x, _sub_build_verts, _sub_build_uvs,
-				_sub_build_cols, _sub_build_indices)
+			_append_ribbon_polyline_chunked(cp, offset_x,
+				SUBNATIONAL_BORDER_CHUNK_SIZE, _sub_chunk_accum)
 	_commit_subnational_region(code, r_data)
 	_reset_sub_region_cursor()
 
@@ -802,6 +829,11 @@ func _commit_subnational_region(code: String, r_data: Dictionary) -> void:
 	var center_ll: Vector2 = r_data["center_2d"]
 	sub_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
 	_sub_wrap_offsets[code] = _sub_pending_wrap_offsets
+	# Spatial index for the text overlay: only buckets near the viewport are walked per redraw.
+	var label_key := _chunk_key(sub_merc_center[code], SUBNATIONAL_BORDER_CHUNK_SIZE)
+	if not _sub_label_chunks.has(label_key):
+		_sub_label_chunks[label_key] = []
+	_sub_label_chunks[label_key].append(code)
 
 	var parent_code: String = r_data.get("parent_country", "")
 	if parent_code != "":
@@ -824,22 +856,25 @@ func _reindex_sub_by_parent() -> void:
 		sub_by_parent[parent_code].append(code)
 
 func _finalize_subnational_mesh() -> void:
-	if _sub_build_verts.size() >= 3 and _sub_build_indices.size() >= 3:
-		var s_border_mesh := ArrayMesh.new()
-		var sb_arrays := []
-		sb_arrays.resize(Mesh.ARRAY_MAX)
-		sb_arrays[Mesh.ARRAY_VERTEX] = _sub_build_verts
-		sb_arrays[Mesh.ARRAY_TEX_UV] = _sub_build_uvs
-		sb_arrays[Mesh.ARRAY_COLOR] = _sub_build_cols
-		sb_arrays[Mesh.ARRAY_INDEX] = _sub_build_indices
-		s_border_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sb_arrays)
-		_sub_borders_mesh_instance.mesh = s_border_mesh
-	else:
-		_sub_borders_mesh_instance.mesh = null
+	_clear_chunk_instances(_sub_border_chunks)
+	_sub_chunk_keys.clear()
+	for key: Vector2i in _sub_chunk_accum.keys():
+		var data: Dictionary = _sub_chunk_accum[key]
+		var chunk_indices: PackedInt32Array = data["indices"]
+		if chunk_indices.is_empty():
+			continue
+		var mi := _create_chunk_mesh_instance(data, _sub_border_mat,
+			"SubBorder_%d_%d" % [key.x, key.y])
+		_sub_borders_mesh_instance.add_child(mi)
+		_sub_border_chunks[key] = mi
+		_sub_chunk_keys.append(key)
+	_sub_chunk_accum.clear()
+	_sub_borders_mesh_instance.mesh = null
 	# A finished build must never stay hidden: visibility otherwise changes only on a zoom
 	# change (_update_zoom_shader_uniforms), so a still camera let a completed build render
-	# nothing until the next zoom/hover (alpha.48).
-	_sub_borders_mesh_instance.visible = (_map_2d != null and bool(_map_2d.get("show_subdivisions")))
+	# nothing until the next zoom/hover (alpha.48). The chunk children are then culled by
+	# the next visibility pass, which this calls directly.
+	_apply_border_visibility(camera_2d.zoom.x if camera_2d != null else 1.0)
 
 func _convert_poly_to_mercator(sub_poly: PackedVector2Array) -> Dictionary:
 	var merc := PackedVector2Array()
@@ -913,12 +948,15 @@ func enter_mode(center_lon_lat: Vector2, initial_zoom: float = 1.6, start_zoom: 
 	_last_grid_rect = Rect2()
 	_last_border_zoom = -1.0
 	_last_overlay_zoom = -1.0
+	_last_chunk_zoom = -1.0
+	_last_chunk_view_rect = Rect2()
 	_colors_dirty = true
 	_grid_dirty = true
 	_highlights_dirty = true
 
 	_refresh_colors()
 	_update_zoom_shader_uniforms(init_z)
+	_update_low_zoom_region_overlay(init_z)
 	_static_borders_node.queue_redraw()
 	_sync_highlight_meshes(init_z)
 	_highlight_node.queue_redraw()
@@ -974,6 +1012,25 @@ func mark_state_dirty() -> void:
 func mark_highlights_dirty() -> void:
 	_colors_dirty = true
 	_highlights_dirty = true
+
+## Regions HUD toggle: keep showing the player's regions when the full subnational layer is
+## LOD-hidden. Safe to call at any time; only active in the 2D Plan.
+func set_show_owned_regions_at_low_zoom(enabled: bool) -> void:
+	show_owned_regions_at_low_zoom = enabled
+	if is_active and camera_2d != null:
+		_update_low_zoom_region_overlay(camera_2d.zoom.x)
+
+## Shift+click pin toggle for a foreign country's low-zoom regions. Returns the new pinned state.
+func toggle_pinned_region_country(code: String) -> bool:
+	if code == "" or not GameState.countries.has(code):
+		return false
+	if _pinned_region_countries.has(code):
+		_pinned_region_countries.erase(code)
+	else:
+		_pinned_region_countries[code] = true
+	if is_active and camera_2d != null:
+		_update_low_zoom_region_overlay(camera_2d.zoom.x)
+	return _pinned_region_countries.has(code)
 
 func get_center_lon_lat() -> Vector2:
 	if camera_2d:
@@ -1062,6 +1119,14 @@ func _process(delta: float) -> void:
 		_last_border_zoom = cur_z
 		_update_zoom_shader_uniforms(cur_z)
 
+	# Viewport chunk culling of the batched border meshes (see *_BORDER_CHUNK_SIZE). No-op
+	# on a still camera: the last cull rect/zoom comparison short-circuits.
+	_update_border_chunk_visibility()
+
+	# Owned/pinned country regions when the full subnational layer is LOD-hidden. Recomputes the
+	# owned set each frame (cheap) so conquests and the build hub need no extra wiring.
+	_update_low_zoom_region_overlay(cur_z)
+
 	# Only redraw culled lat/lon graticule when camera pans out of cached rect or zoom crosses threshold
 	var view_rect := _get_visible_world_rect(120.0)
 	var zoom_rel_diff := absf(cur_z - _last_grid_zoom) / maxf(0.01, _last_grid_zoom)
@@ -1086,8 +1151,13 @@ func _process(delta: float) -> void:
 			mi.visible = false
 		_combat_node.queue_redraw()
 
-	# Screen-space text overlay updates when camera moved/zoomed
-	if absf(cur_z - _last_overlay_zoom) > 0.001 or camera_2d.position.distance_squared_to(_last_overlay_pos) > 1.0:
+	# Screen-space text overlay updates when the camera moved/zoomed enough to matter.
+	# Sub-pixel redraws only burn CPU: the overlay `_draw()` re-checks all visible labels.
+	var overlay_px_moved := camera_2d.position.distance_to(_last_overlay_pos) * cur_z
+	var overlay_zoom_rel := absf(cur_z - _last_overlay_zoom) / maxf(0.01, _last_overlay_zoom)
+	if _last_overlay_zoom < 0.0 \
+		or overlay_px_moved > OVERLAY_REDRAW_MIN_PX \
+		or overlay_zoom_rel > OVERLAY_REDRAW_ZOOM_REL:
 		_last_overlay_zoom = cur_z
 		_last_overlay_pos = camera_2d.position
 		if _overlay_control:
@@ -1097,21 +1167,19 @@ func _update_zoom_shader_uniforms(zoom: float) -> void:
 	var inv_z := 1.0 / maxf(0.01, zoom)
 	_country_border_mat.set_shader_parameter("half_width_world", 1.15 * inv_z)
 
-	var sub_alpha := 0.0
-	if _map_2d and bool(_map_2d.get("show_subdivisions")):
-		sub_alpha = 0.74
-
-	if sub_alpha > 0.01:
+	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var sub_alpha := 0.74 if show_sub else 0.0
+	if show_sub:
+		# Build even when the LOD gate currently hides the mesh, so zooming in is instant.
 		_ensure_subnational_built()
-		_sub_borders_mesh_instance.visible = true
 		_sub_border_mat.set_shader_parameter("half_width_world", 0.78 * inv_z)
 		_sub_border_mat.set_shader_parameter("line_color", Color(0.12, 0.15, 0.21, sub_alpha))
-	else:
-		_sub_borders_mesh_instance.visible = false
 
 	_hover_sub_border_mat.set_shader_parameter("half_width_world", 1.35 * inv_z)
 	_hover_border_mat.set_shader_parameter("half_width_world", 1.75 * inv_z)
 	_select_border_mat.set_shader_parameter("half_width_world", 2.40 * inv_z)
+	_low_zoom_region_mat.set_shader_parameter("half_width_world", 1.0 * inv_z)
+	_apply_border_visibility(zoom)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
@@ -1135,6 +1203,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not _dragging:
 			var world_pos := _screen_to_world(mb.position)
 			var c_code := get_country_at_mercator(world_pos)
+			# Shift+click pins/unpins a country's regions in the zoomed-out overlay.
+			if mb.shift_pressed and c_code != "":
+				var pinned := toggle_pinned_region_country(c_code)
+				var hud_node = _main_node.get("hud") if _main_node != null else null
+				if hud_node != null and hud_node.has_method("set_status_text"):
+					var cname := String(GameState.countries.get(c_code, {}).get("name", c_code))
+					hud_node.set_status_text(
+						("Regions pinned: " if pinned else "Regions unpinned: ") + cname)
+				get_viewport().set_input_as_handled()
+				return
 			if _main_node and _main_node.has_method("select_country"):
 				# When subdivision borders are on, target the clicked subnational region for building
 				var click_sub_code := ""
@@ -1340,7 +1418,8 @@ func _draw_static_borders() -> void:
 			lat_g += grid_step
 
 func _sync_highlight_meshes(zoom: float) -> void:
-	var sub_visible := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var sub_visible := _map_2d != null and bool(_map_2d.get("show_subdivisions")) \
+		and zoom >= SUBNATIONAL_MIN_VISIBLE_ZOOM
 	var hovered_sub: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else _last_hover_sub
 	if hovered_sub != "" and sub_merc_closed.has(hovered_sub) and sub_visible:
 		_hover_sub_border_mi.mesh = _get_or_build_sub_border_mesh(hovered_sub)
@@ -1437,7 +1516,8 @@ func _draw_highlights() -> void:
 		return
 
 	var zoom := maxf(0.01, camera_2d.zoom.x)
-	var sub_visible := (_map_2d != null and bool(_map_2d.get("show_subdivisions"))) or zoom >= 1.5
+	var sub_visible := ((_map_2d != null and bool(_map_2d.get("show_subdivisions")))
+		and zoom >= SUBNATIONAL_MIN_VISIBLE_ZOOM) or zoom >= 1.5
 
 	# Draw translucent hovered subnational fill via cached triangulated arrays
 	var hovered_sub: String = str(_map_2d.get("hovered_subnational_id")) if _map_2d else _last_hover_sub
@@ -1600,6 +1680,406 @@ func _append_ribbon_polyline(closed_poly: PackedVector2Array, offset_x: float, o
 		out_indices.append(base_v + 3)
 		base_v += 4
 
+## Chunk key of a Mercator-space point for the given cell size.
+func _chunk_key(pos: Vector2, cell_size: float) -> Vector2i:
+	return Vector2i(floori(pos.x / cell_size), floori(pos.y / cell_size))
+
+## Returns (creating on first use) the packed-array bucket for one chunk.
+func _chunk_bucket(accum: Dictionary, key: Vector2i) -> Dictionary:
+	var bucket: Dictionary = accum.get(key, {})
+	if bucket.is_empty():
+		bucket = {
+			"verts": PackedVector2Array(),
+			"uvs": PackedVector2Array(),
+			"cols": PackedColorArray(),
+			"indices": PackedInt32Array(),
+		}
+		accum[key] = bucket
+	return bucket
+
+## Appends a cached per-country chunk into the global accumulator, rebasing its local indices.
+func _append_chunk_arrays(accum: Dictionary, key: Vector2i, src: Dictionary) -> void:
+	var dst := _chunk_bucket(accum, key)
+	var dst_verts: PackedVector2Array = dst["verts"]
+	var base: int = dst_verts.size()
+	dst_verts.append_array(src["verts"])
+	dst["verts"] = dst_verts
+	var dst_uvs: PackedVector2Array = dst["uvs"]
+	dst_uvs.append_array(src["uvs"])
+	dst["uvs"] = dst_uvs
+	var dst_cols: PackedColorArray = dst["cols"]
+	dst_cols.append_array(src["cols"])
+	dst["cols"] = dst_cols
+	var src_indices: PackedInt32Array = src["indices"]
+	var dst_indices: PackedInt32Array = dst["indices"]
+	if base == 0:
+		dst_indices.append_array(src_indices)
+	else:
+		for idx: int in src_indices:
+			dst_indices.append(base + idx)
+	dst["indices"] = dst_indices
+
+## Emits one border polyline's segments into the chunk accumulator. The common case (a segment
+## wholly inside one cell) appends to run-local packed arrays; the dictionary is touched only
+## when the target chunk changes. Crossing segments are flushed and clipped at the grid lines.
+func _append_ribbon_polyline_chunked(closed_poly: PackedVector2Array, offset_x: float,
+		cell_size: float, accum: Dictionary) -> void:
+	if closed_poly.size() < 2:
+		return
+	var c0 := Color(0.0, 0.0, 0.0, 1.0)
+	var c1 := Color(0.0, 1.0, 0.0, 1.0)
+	var c2 := Color(1.0, 1.0, 0.0, 1.0)
+	var c3 := Color(1.0, 0.0, 0.0, 1.0)
+	var run_key := Vector2i(2147483647, 2147483647)
+	var run_verts := PackedVector2Array()
+	var run_uvs := PackedVector2Array()
+	var run_cols := PackedColorArray()
+	var run_indices := PackedInt32Array()
+	for i in range(closed_poly.size() - 1):
+		var p0 := closed_poly[i]
+		var p1 := closed_poly[i + 1]
+		var a := Vector2(p0.x + offset_x, p0.y)
+		var b := Vector2(p1.x + offset_x, p1.y)
+		var seg := b - a
+		var len_sq := seg.length_squared()
+		if len_sq < 0.0001:
+			continue
+		var dir_norm := seg / sqrt(len_sq)
+		var cx := floori(a.x / cell_size)
+		var cy := floori(a.y / cell_size)
+		if cx == floori(b.x / cell_size) and cy == floori(b.y / cell_size):
+			var key := Vector2i(cx, cy)
+			if key != run_key:
+				_flush_chunk_run(accum, run_key, run_verts, run_uvs, run_cols, run_indices)
+				run_key = key
+				run_verts = PackedVector2Array()
+				run_uvs = PackedVector2Array()
+				run_cols = PackedColorArray()
+				run_indices = PackedInt32Array()
+			var base_v := run_verts.size()
+			run_verts.append(a)
+			run_verts.append(a)
+			run_verts.append(b)
+			run_verts.append(b)
+			run_uvs.append(dir_norm)
+			run_uvs.append(dir_norm)
+			run_uvs.append(dir_norm)
+			run_uvs.append(dir_norm)
+			run_cols.append(c0)
+			run_cols.append(c1)
+			run_cols.append(c2)
+			run_cols.append(c3)
+			run_indices.append(base_v)
+			run_indices.append(base_v + 1)
+			run_indices.append(base_v + 2)
+			run_indices.append(base_v)
+			run_indices.append(base_v + 2)
+			run_indices.append(base_v + 3)
+		else:
+			_flush_chunk_run(accum, run_key, run_verts, run_uvs, run_cols, run_indices)
+			run_key = Vector2i(2147483647, 2147483647)
+			run_verts = PackedVector2Array()
+			run_uvs = PackedVector2Array()
+			run_cols = PackedColorArray()
+			run_indices = PackedInt32Array()
+			_emit_ribbon_segment_chunked(a, b, cell_size, accum)
+	_flush_chunk_run(accum, run_key, run_verts, run_uvs, run_cols, run_indices)
+
+## Writes one run of quads (same chunk) into the chunk accumulator, rebasing its local indices.
+func _flush_chunk_run(accum: Dictionary, key: Vector2i, run_verts: PackedVector2Array,
+		run_uvs: PackedVector2Array, run_cols: PackedColorArray,
+		run_indices: PackedInt32Array) -> void:
+	if run_indices.is_empty():
+		return
+	var bucket := _chunk_bucket(accum, key)
+	var base_v: int = (bucket["verts"] as PackedVector2Array).size()
+	var all_verts: PackedVector2Array = bucket["verts"]
+	all_verts.append_array(run_verts)
+	bucket["verts"] = all_verts
+	var all_uvs: PackedVector2Array = bucket["uvs"]
+	all_uvs.append_array(run_uvs)
+	bucket["uvs"] = all_uvs
+	var all_cols: PackedColorArray = bucket["cols"]
+	all_cols.append_array(run_cols)
+	bucket["cols"] = all_cols
+	var all_indices: PackedInt32Array = bucket["indices"]
+	for idx: int in run_indices:
+		all_indices.append(base_v + idx)
+	bucket["indices"] = all_indices
+
+## Splits a ribbon segment that crosses chunk grid lines and appends each clipped piece to the
+## chunk containing its midpoint. The common single-cell case is handled by the run fast path.
+func _emit_ribbon_segment_chunked(a: Vector2, b: Vector2, cell_size: float,
+		accum: Dictionary) -> void:
+	var seg := b - a
+	var len_sq := seg.length_squared()
+	if len_sq < 0.0001:
+		return
+	var dir_norm := seg / sqrt(len_sq)
+	var ts := PackedFloat32Array([0.0, 1.0])
+	if absf(seg.x) > 0.0001 and floori(a.x / cell_size) != floori(b.x / cell_size):
+		var x_min := minf(a.x, b.x)
+		var x_max := maxf(a.x, b.x)
+		var kx := floori(x_min / cell_size) + 1
+		while float(kx) * cell_size < x_max:
+			var tx := (float(kx) * cell_size - a.x) / seg.x
+			if tx > 0.0001 and tx < 0.9999:
+				ts.append(tx)
+			kx += 1
+	if absf(seg.y) > 0.0001 and floori(a.y / cell_size) != floori(b.y / cell_size):
+		var y_min := minf(a.y, b.y)
+		var y_max := maxf(a.y, b.y)
+		var ky := floori(y_min / cell_size) + 1
+		while float(ky) * cell_size < y_max:
+			var ty := (float(ky) * cell_size - a.y) / seg.y
+			if ty > 0.0001 and ty < 0.9999:
+				ts.append(ty)
+			ky += 1
+	ts.sort()
+	var unique := PackedFloat32Array()
+	var last_t := -1.0
+	for t: float in ts:
+		if t - last_t > 0.0001:
+			unique.append(t)
+			last_t = t
+	for i in range(unique.size() - 1):
+		var t0 := unique[i]
+		var t1 := unique[i + 1]
+		var q0 := a.lerp(b, t0)
+		var q1 := a.lerp(b, t1)
+		var key := Vector2i(
+			floori((q0.x + q1.x) * 0.5 / cell_size),
+			floori((q0.y + q1.y) * 0.5 / cell_size))
+		var start_r := 0.5 if t0 > 0.0001 else 0.0
+		var end_r := 0.5 if t1 < 0.9999 else 1.0
+		var c0 := Color(start_r, 0.0, 0.0, 1.0)
+		var c1 := Color(start_r, 1.0, 0.0, 1.0)
+		var c2 := Color(end_r, 1.0, 0.0, 1.0)
+		var c3 := Color(end_r, 0.0, 0.0, 1.0)
+		var bucket := _chunk_bucket(accum, key)
+		var base_v: int = (bucket["verts"] as PackedVector2Array).size()
+		var verts: PackedVector2Array = bucket["verts"]
+		verts.append(q0)
+		verts.append(q0)
+		verts.append(q1)
+		verts.append(q1)
+		bucket["verts"] = verts
+		var uvs: PackedVector2Array = bucket["uvs"]
+		for _i in range(4):
+			uvs.append(dir_norm)
+		bucket["uvs"] = uvs
+		var cols: PackedColorArray = bucket["cols"]
+		cols.append(c0)
+		cols.append(c1)
+		cols.append(c2)
+		cols.append(c3)
+		bucket["cols"] = cols
+		var indices: PackedInt32Array = bucket["indices"]
+		indices.append(base_v)
+		indices.append(base_v + 1)
+		indices.append(base_v + 2)
+		indices.append(base_v)
+		indices.append(base_v + 2)
+		indices.append(base_v + 3)
+		bucket["indices"] = indices
+
+func _create_chunk_mesh_instance(data: Dictionary, material: Material,
+		node_name: String) -> MeshInstance2D:
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = data["verts"]
+	arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
+	arrays[Mesh.ARRAY_COLOR] = data["cols"]
+	arrays[Mesh.ARRAY_INDEX] = data["indices"]
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance2D.new()
+	mi.name = node_name
+	mi.material = material
+	mi.mesh = mesh
+	mi.visible = false
+	return mi
+
+func _clear_chunk_instances(chunks: Dictionary) -> void:
+	for key in chunks.keys():
+		var mi = chunks[key]
+		if is_instance_valid(mi):
+			# Free immediately: a conquest rebuild must not draw the old + new chunk meshes
+			# in the same frame (double alpha), and a restream must not leave stale nodes.
+			mi.free()
+	chunks.clear()
+
+## Builds the country border chunk MeshInstance2Ds from the assembled accumulator.
+func _finalize_country_border_chunks(accum: Dictionary) -> void:
+	_clear_chunk_instances(_country_border_chunks)
+	_country_chunk_keys.clear()
+	for key in accum.keys():
+		var data: Dictionary = accum[key]
+		var chunk_indices: PackedInt32Array = data["indices"]
+		if chunk_indices.is_empty():
+			continue
+		var mi := _create_chunk_mesh_instance(data, _country_border_mat,
+			"CountryBorder_%d_%d" % [key.x, key.y])
+		_country_borders_mesh_instance.add_child(mi)
+		_country_border_chunks[key] = mi
+		_country_chunk_keys.append(key)
+	_country_borders_mesh_instance.mesh = null
+	if is_active:
+		_update_border_chunk_visibility(true)
+
+## Applies the subnational LOD gate and updates both chunk layers for the current view.
+func _apply_border_visibility(zoom: float) -> void:
+	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var sub_on := show_sub and zoom >= SUBNATIONAL_MIN_VISIBLE_ZOOM \
+		and not _sub_border_chunks.is_empty()
+	var sub_was_visible := _sub_borders_mesh_instance.visible
+	_sub_borders_mesh_instance.visible = sub_on
+	# Crossing the LOD threshold changes what hovered-sub outlines/fills may draw; resync.
+	if sub_was_visible != sub_on:
+		_highlights_dirty = true
+	_country_borders_mesh_instance.visible = true
+	_update_border_chunk_visibility(true)
+
+## Toggles each chunk MeshInstance2D against the visible world rect. Skips the whole pass when
+## neither the camera rect nor the zoom changed (idle frames pay nothing).
+func _update_border_chunk_visibility(force: bool = false) -> void:
+	if camera_2d == null:
+		return
+	var zoom := camera_2d.zoom.x
+	var view_rect := _get_visible_world_rect(BORDER_CHUNK_CULL_PAD)
+	if not force and is_equal_approx(zoom, _last_chunk_zoom) and view_rect == _last_chunk_view_rect:
+		return
+	_last_chunk_zoom = zoom
+	_last_chunk_view_rect = view_rect
+	_update_chunk_visibility(_country_border_chunks, _country_chunk_keys,
+		COUNTRY_BORDER_CHUNK_SIZE, view_rect)
+	if _sub_borders_mesh_instance.visible:
+		_update_chunk_visibility(_sub_border_chunks, _sub_chunk_keys,
+			SUBNATIONAL_BORDER_CHUNK_SIZE, view_rect)
+
+func _update_chunk_visibility(chunks: Dictionary, keys: Array[Vector2i],
+		cell_size: float, view_rect: Rect2) -> void:
+	var cell_vec := Vector2(cell_size, cell_size)
+	for key: Vector2i in keys:
+		var mi: MeshInstance2D = chunks.get(key)
+		if mi == null:
+			continue
+		var cell_rect := Rect2(Vector2(key.x, key.y) * cell_size, cell_vec)
+		mi.visible = view_rect.intersects(cell_rect)
+
+## Region codes whose label centres fall in chunks overlapping the view rect (plus the two
+## horizontal wrap copies), so the overlay walks a handful of regions instead of all 1,086.
+func _get_sub_label_codes_in_rect(view_rect: Rect2) -> Array:
+	var codes: Array = []
+	var seen: Dictionary = {}
+	var cell := SUBNATIONAL_BORDER_CHUNK_SIZE
+	for shift: float in [0.0, -WORLD_WIDTH, WORLD_WIDTH]:
+		var shifted := Rect2(view_rect.position + Vector2(shift, 0.0), view_rect.size)
+		var min_key := _chunk_key(shifted.position, cell)
+		var max_key := _chunk_key(shifted.end - Vector2(0.001, 0.001), cell)
+		for cx in range(min_key.x, max_key.x + 1):
+			for cy in range(min_key.y, max_key.y + 1):
+				var bucket: Array = _sub_label_chunks.get(Vector2i(cx, cy), [])
+				for code: String in bucket:
+					if not seen.has(code):
+						seen[code] = true
+						codes.append(code)
+	return codes
+
+## True while the Regional Construction Hub is open (the game's build mode).
+func _is_build_mode_active() -> bool:
+	if _main_node == null:
+		return false
+	var hud_node = _main_node.get("hud")
+	return hud_node != null and hud_node.has_method("is_buildings_menu_visible") \
+		and bool(hud_node.is_buildings_menu_visible())
+
+## Shows per-country region borders for the player's faction and Shift-pinned countries while
+## the full subnational chunk layer is LOD-hidden. The owned set is recomputed each frame so
+## conquests and build-hub state need no extra signal wiring; meshes are built lazily and cached.
+func _update_low_zoom_region_overlay(zoom: float) -> void:
+	if _low_zoom_region_root == null:
+		return
+	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
+	var build_mode := _is_build_mode_active()
+	var low_zoom := zoom < SUBNATIONAL_MIN_VISIBLE_ZOOM
+	var reveal := low_zoom and show_sub and _subnational_built \
+		and (show_owned_regions_at_low_zoom or build_mode or not _pinned_region_countries.is_empty())
+	if not reveal:
+		if _low_zoom_region_root.visible:
+			_low_zoom_region_root.visible = false
+			for code in _low_zoom_region_meshes.keys():
+				var hidden_mi: MeshInstance2D = _low_zoom_region_meshes[code]
+				if is_instance_valid(hidden_mi):
+					hidden_mi.visible = false
+		return
+	_low_zoom_region_root.visible = true
+	var wanted: Dictionary = {}
+	if show_owned_regions_at_low_zoom or build_mode:
+		var player_faction := MultiplayerManager.local_faction
+		for code: String in GameState.countries.keys():
+			if String(GameState.countries[code].get("owner", "")) == player_faction:
+				wanted[code] = true
+	for code in _pinned_region_countries.keys():
+		if GameState.countries.has(code):
+			wanted[code] = true
+		else:
+			_pinned_region_countries.erase(code)
+	for code in _low_zoom_region_meshes.keys():
+		var mi: MeshInstance2D = _low_zoom_region_meshes[code]
+		if not is_instance_valid(mi):
+			_low_zoom_region_meshes.erase(code)
+			continue
+		mi.visible = wanted.has(code)
+	for code in wanted.keys():
+		var mi := _ensure_low_zoom_region_mi(code)
+		if mi != null:
+			mi.visible = true
+
+## Builds/returns the cached per-country region-border overlay mesh.
+func _ensure_low_zoom_region_mi(code: String) -> MeshInstance2D:
+	var existing: MeshInstance2D = _low_zoom_region_meshes.get(code)
+	if existing != null and is_instance_valid(existing):
+		return existing
+	var mesh := _build_country_region_border_mesh(code)
+	if mesh == null:
+		return null
+	var mi := MeshInstance2D.new()
+	mi.name = "LowZoomRegions_" + code
+	mi.material = _low_zoom_region_mat
+	mi.mesh = mesh
+	mi.visible = false
+	_low_zoom_region_root.add_child(mi)
+	_low_zoom_region_meshes[code] = mi
+	return mi
+
+## Merges every region of one country (wrap copies included) into one ArrayMesh. One draw per
+## country keeps the low-zoom overlay cheap; region polygons are static so the mesh is cached.
+func _build_country_region_border_mesh(code: String) -> ArrayMesh:
+	var regions: Array = sub_by_parent.get(code, [])
+	if regions.is_empty():
+		return null
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+	for region_code: String in regions:
+		var offsets: Array = _sub_wrap_offsets.get(region_code, [0.0])
+		for offset_x: float in offsets:
+			for closed: PackedVector2Array in sub_merc_closed.get(region_code, []):
+				_append_ribbon_polyline(closed, offset_x, verts, uvs, cols, indices)
+	if verts.size() < 3 or indices.is_empty():
+		return null
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
 class _VectorPlanTextOverlay extends Control:
 	var _owner_map: VectorMap2D
 	var _troop_cache: Dictionary = {} # code -> { "txt": String, "sz": Vector2 }
@@ -1607,6 +2087,10 @@ class _VectorPlanTextOverlay extends Control:
 	var _sub_cache: Dictionary = {} # sub_code -> { "name": String, "sz": Vector2 }
 	var _pill_cache: Dictionary = {} # zoom_str -> Vector2
 	var _building_icon_cache: Dictionary = {} # sub_code -> { "txt": String, "sz": Vector2 }
+	## Dense list of regions that currently have at least one facility, rebuilt only when
+	## GameState.buildings_revision changes (instead of rescanning all 1,086 regions per draw).
+	var _built_regions: Array = []
+	var _built_regions_revision: int = -1
 	var _sb_troop: StyleBoxFlat
 	var _sb_cap: StyleBoxFlat
 	var _sb_cap_active: StyleBoxFlat
@@ -1627,6 +2111,8 @@ class _VectorPlanTextOverlay extends Control:
 		_sub_cache.clear()
 		_pill_cache.clear()
 		_building_icon_cache.clear()
+		_built_regions.clear()
+		_built_regions_revision = -1
 
 	# Builds the emoji string for a region's constructed facilities (order: fort, ind, radar, logistics).
 	func _building_icon_string(sub_code: String) -> String:
@@ -1667,7 +2153,8 @@ class _VectorPlanTextOverlay extends Control:
 		var show_sub_names: bool = _owner_map._map_2d != null and bool(_owner_map._map_2d.get("show_subdivisions")) and zoom >= 1.2
 		if show_sub_names:
 			var sub_font_size := UITheme.FONT_SMALL
-			for sub_code: String in _owner_map.sub_merc_center.keys():
+			# Only regions whose label-centre chunk overlaps the viewport (plus wrap copies).
+			for sub_code: String in _owner_map._get_sub_label_codes_in_rect(view_rect):
 				var sub_info: Dictionary = GameState.subnational_regions.get(sub_code, {})
 				var parent_c: String = sub_info.get("parent_country", "")
 				if not visible_dict.is_empty() and parent_c != "" and not visible_dict.has(parent_c):
@@ -1705,7 +2192,15 @@ class _VectorPlanTextOverlay extends Control:
 		# subdivision modes (Borders on/off), culled by view rect and fog of war.
 		var building_font_size := UITheme.FONT_BODY
 		var building_ascent := font.get_ascent(building_font_size)
-		for sub_code: String in GameState.subnational_regions.keys():
+		if _built_regions_revision != int(GameState.buildings_revision):
+			_built_regions_revision = int(GameState.buildings_revision)
+			_built_regions.clear()
+			for region_code in GameState.subnational_regions.keys():
+				var rb: Dictionary = GameState.get_region_buildings(region_code)
+				if rb.get("fortification", 0.0) > 0.0 or rb.get("industrial", 0.0) > 0.0 \
+					or rb.get("radar", 0.0) > 0.0 or rb.get("logistics", 0.0) > 0.0:
+					_built_regions.append(region_code)
+		for sub_code: String in _built_regions:
 			var icon_txt := _building_icon_string(sub_code)
 			if icon_txt == "":
 				continue

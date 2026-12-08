@@ -2,6 +2,55 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.49] - 2026-12-08
+
+**2D Plan FPS: viewport chunk-culling + overlay reduction. Steady state 74 → 144 fps (13.46 →
+6.94 ms) on the test machine; the 60 fps/VSync defaults were deliberately left unchanged.** The
+profiling in `docs/2d-fps-profiling.md` blamed one un-culled 5.13M-vert subnational border mesh
+(86% of per-frame vertices) and a 3–6 ms overlay redraw. Both are fixed render-side; the region
+dataset and conquest mechanic are untouched.
+
+### Changed
+- **[scenes/vector_map_2d.gd](new-game-project/scenes/vector_map_2d.gd)**: the batched
+  `SubdivisionBordersMesh` (5.14M verts) and `CountryBordersMesh` (688k) are split into Mercator
+  chunk `MeshInstance2D`s (2,000/4,000 world-unit cells) and per-frame visibility-culled against
+  the padded visible world rect. Ribbon segments are clipped at cell boundaries and each belongs to
+  exactly one cell (interior split ends get a zero shader cap), so chunking is seam-free with no
+  overdraw; wrap copies at ±36000 are chunked identically. The streamed region build now
+  accumulates per-chunk arrays and finalizes one mesh per chunk. Visible subnational vertices drop
+  to **2.4–3.3%** of the layer at country zoom; frame primitives fall ~3.09M → ~0.21–0.33M.
+- **LOD-lite + owned-region overlay**: `SUBNATIONAL_MIN_VISIBLE_ZOOM = 0.5` hides the full
+  subnational chunk layer at world view (it still streams while hidden). Buildable regions remain
+  visible via a per-country region-border overlay that shows only countries owned by the local
+  faction at any zoom (one cached mesh/draw per country, built lazily). A new **Regions** HUD slot
+  (2D Plan only, default ON) toggles it; opening the Regional Construction Hub force-enables the
+  owned set (build mode); **Shift+left-click** pins/unpins a foreign country's regions for the
+  zoomed-out view (session-only). Hover sub fills/borders follow the LOD gate; overlay at 0.12×
+  adds ~15k verts and holds the 144 fps cap.
+- **Overlay `_draw()`**: sub-region names are spatially bucketed by chunk (only the viewport
+  buckets + wrap copies are walked), the region-with-facilities list is dense and rebuilt only on
+  a new `GameState.buildings_revision`, and redraw thresholds rise to 3 px / 0.2% zoom. Headless
+  `_draw()` cost **1.83–2.10 ms → 0.52–0.59 ms**.
+- **[state/game_state.gd](new-game-project/state/game_state.gd)**: new `buildings_revision`
+  counter bumped by `mark_buildings_dirty()`, used by the dense overlay building list.
+- **[tools/diag_vector2d_cache_verify.gd](new-game-project/tools/diag_vector2d_cache_verify.gd)**
+  and **[tools/diag_2d_sub_conquest_visible.gd](new-game-project/tools/diag_2d_sub_conquest_visible.gd)**:
+  updated to snapshot/assert the chunked border meshes instead of the removed single mesh.
+
+### Verified
+- Live game (real window, D3D12, RTX 4080 SUPER, 1600×900): country/world idle and pan, plus a
+  dateline stage, all **6.94 ms / 144 fps** (present cap), CPU process 0.007–0.028 ms, 115–136
+  draw calls. Before: 13.46 ms / 74 fps.
+- `diag_d16_chunk_budget.gd` **CHUNKBUDGET_PASS** (vector max 81.2 ms; gate 120), `V2DCACHE_PASS`,
+  `SUBCONQ_PASS` (32/32), `SEAM_DONE`, `diag_low_zoom_regions.gd` **LOWZOOM_PASS** (19/19), smoke
+  exit 0. Live owned-region overlay stage at 0.12×: 6.94 ms / 144 fps.
+- Driver diagnostic: OpenGL3 ran the same scene at the 144 fps cap even before culling, and hiding
+  only the subnational mesh on D3D12 reproduced the cap — the gap was the mesh, not a fixed D3D12
+  2D-path cost. No renderer change made.
+- **Not changed**: FPS-cap/VSync defaults remain an open decision (`ui/settings_panel.gd` untouched);
+  no dataset/region-rework edits. Report:
+  `docs/2d-fps-optimization-results.md`.
+
 ## [2.0.0-alpha.48] - 2026-12-08
 
 **Fixed the disappearing 2D Plan subnational regions (structural orchestration fix).** Region

@@ -80,7 +80,7 @@ func _run() -> void:
 		"|regions=", (_vm.get("sub_merc_polys") as Dictionary).size(),
 		"|visible=", _sub_visible())
 
-	var mesh_before: ArrayMesh = _vm.get("_sub_borders_mesh_instance").get("mesh")
+	var mesh_before := _chunk_signature()
 	var regions_before := (_vm.get("sub_merc_polys") as Dictionary).size()
 	var index_before := _index_signature()
 	var countries_before: int = (_gs.get("countries") as Dictionary).size()
@@ -99,8 +99,8 @@ func _run() -> void:
 	_expect(not bool(_vm.get("_sub_building")), "conquest did NOT restart the sub stream")
 	_expect(int((_vm.get("sub_merc_polys") as Dictionary).size()) == regions_before,
 		"conquest kept every committed region cache")
-	_expect(_vm.get("_sub_borders_mesh_instance").get("mesh") == mesh_before,
-		"conquest kept the built sub border mesh")
+	_expect(_chunk_signature() == mesh_before,
+		"conquest kept the built sub border chunk meshes")
 	_expect(_sub_visible(), "sub layer still visible after the conquest")
 	_expect(_index_signature() == index_before,
 		"sub_by_parent re-indexed to the same static parent map")
@@ -118,8 +118,8 @@ func _run() -> void:
 		"merge did NOT restart the sub stream")
 	_expect(int((_vm.get("sub_merc_polys") as Dictionary).size()) == regions_before,
 		"merge kept every committed region cache")
-	_expect(_vm.get("_sub_borders_mesh_instance").get("mesh") == mesh_before,
-		"merge kept the built sub border mesh")
+	_expect(_chunk_signature() == mesh_before,
+		"merge kept the built sub border chunk meshes")
 	_expect(_sub_visible(), "sub layer still visible after the merge")
 	_expect(_index_signature() == index_before, "sub_by_parent still matches the static parent map")
 
@@ -154,8 +154,8 @@ func _run() -> void:
 		"dataset change invalidated the built sub layer")
 	_expect((_vm.get("sub_merc_polys") as Dictionary).is_empty(),
 		"dataset change dropped the committed region caches")
-	_expect(_vm.get("_sub_borders_mesh_instance").get("mesh") == null,
-		"dataset change dropped the sub border mesh")
+	_expect((_vm.get("_sub_border_chunks") as Dictionary).is_empty(),
+		"dataset change dropped the sub border chunk meshes")
 	_expect(bool(_vm.get("_sub_building")),
 		"dataset change restarted the stream while the 2D Plan is active")
 	_vm.call("_update_zoom_shader_uniforms", 1.0)
@@ -176,17 +176,45 @@ func _drive_vector(limit: int) -> int:
 
 
 func _vector_complete(region_total: int) -> bool:
+	var chunks: Dictionary = _vm.get("_sub_border_chunks")
 	return bool(_vm.get("_subnational_built")) \
 		and not bool(_vm.get("_sub_building")) \
 		and (_vm.get("sub_merc_polys") as Dictionary).size() == region_total \
 		and (_vm.get("sub_merc_closed") as Dictionary).size() == region_total \
 		and (_vm.get("sub_by_parent") as Dictionary).size() > 0 \
-		and (_vm.get("_sub_borders_mesh_instance").get("mesh") != null)
+		and not chunks.is_empty()
 
 
 func _sub_visible() -> bool:
 	var mi: Node = _vm.get("_sub_borders_mesh_instance")
-	return mi != null and mi.get("mesh") != null and bool(mi.get("visible"))
+	if mi == null or not bool(mi.get("visible")):
+		return false
+	var chunks: Dictionary = _vm.get("_sub_border_chunks")
+	for key in chunks.keys():
+		var chunk_mi: MeshInstance2D = chunks[key]
+		if chunk_mi.visible:
+			return true
+	return false
+
+
+## Identity + geometry signature of the committed sub border chunk meshes. Used to prove a
+## conquest/merge leaves the built layer untouched (same nodes, same vertices).
+func _chunk_signature() -> String:
+	var chunks: Dictionary = _vm.get("_sub_border_chunks")
+	var keys: Array = chunks.keys()
+	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y)
+	var parts: Array = []
+	for key: Vector2i in keys:
+		var mi: MeshInstance2D = chunks[key]
+		var verts := 0
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var arr: Array = mi.mesh.surface_get_arrays(0)
+			verts = (arr[Mesh.ARRAY_VERTEX] as PackedVector2Array).size()
+		parts.append(str(key) + ":" + str(mi.get_instance_id()) + ":" + str(verts))
+	return "|".join(parts)
 
 
 func _index_signature() -> String:

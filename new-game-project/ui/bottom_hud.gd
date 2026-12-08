@@ -23,8 +23,9 @@ var status_pill: PanelContainer
 var status_label: Label
 var main_action_button: Button
 
-# Action slots array (indexed 0..5: Blitz, Buildings, Map, Capitals, Labels, 2D Plan)
-# Note: subdivision borders have no toggle; they are enabled exclusively in 2D Plan mode.
+# Action slots array (indexed 0..6: Blitz, Buildings, Map, Capitals, Labels, 2D Plan, Regions)
+# Note: subdivision borders are enabled exclusively in 2D Plan mode; the Regions slot is hidden
+# outside the 2D Plan and controls the owned/pinned low-zoom region overlay.
 var slots: Array[Button] = []
 
 func _ready() -> void:
@@ -124,6 +125,7 @@ func _setup_slots() -> void:
 	var slots_def := [
 		{"idx": 0, "group": "left", "emoji": "⚡", "label": "Blitz", "tooltip": "Toggle Blitzkrieg Coordinated Attack Mode"},
 		{"idx": 1, "group": "right", "emoji": "🏗️", "label": "Buildings", "tooltip": "Open Construction & Regional Upgrades Hub"},
+		{"idx": 6, "group": "right", "emoji": "🔳", "label": "Regions", "tooltip": "2D Plan: show your faction's regions when zoomed out. Shift+click a country to pin/unpin its regions in the zoomed-out view."},
 		{"idx": 2, "group": "right", "emoji": "🗺️", "label": "Map", "tooltip": "Toggle the tactical minimap"},
 		{"idx": 3, "group": "right", "emoji": "★", "label": "Capitals", "tooltip": "Show capital cities on the map"},
 		{"idx": 4, "group": "left", "emoji": "🏷️", "label": "Labels", "tooltip": "Cycle troop label mode (3D / 2D / Off)"},
@@ -325,6 +327,14 @@ func _on_slot_pressed(index: int) -> void:
 			if main and main.has_method("toggle_2d_plan_mode"):
 				main.toggle_2d_plan_mode()
 			_update_toggle_visuals()
+		6:
+			var main := get_node_or_null("/root/Main")
+			if main:
+				var vm = main.get("vector_map_2d")
+				if vm and vm.has_method("set_show_owned_regions_at_low_zoom"):
+					vm.call("set_show_owned_regions_at_low_zoom",
+						not bool(vm.get("show_owned_regions_at_low_zoom")))
+					_update_toggle_visuals()
 
 func _on_main_action_button_pressed() -> void:
 	var hud := get_parent()
@@ -379,6 +389,14 @@ func _update_toggle_visuals() -> void:
 		var auto_toggle := slots[5].get_node_or_null("VBox/IconRow/AutoToggle") as AutoScrollToggle
 		if auto_toggle:
 			auto_toggle.sync_from_state()
+
+	# Regions slot is a 2D-Plan-only layer toggle (owned/pinned region overlay when zoomed out).
+	if slots.size() > 6:
+		var in_2d: bool = main != null and main.has_method("is_2d_plan_active") and main.is_2d_plan_active()
+		slots[6].visible = in_2d
+		if in_2d:
+			var vm = main.get("vector_map_2d")
+			_set_button_active(slots[6], vm != null and bool(vm.get("show_owned_regions_at_low_zoom")))
 
 	_update_map_button_visual()
 	_update_buildings_button_visual()
