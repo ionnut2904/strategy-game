@@ -205,14 +205,20 @@ func _vector_cursor_clean() -> bool:
 
 func _vector_complete() -> bool:
 	var n: int = (_gs.get("subnational_regions") as Dictionary).size()
+	var chunks: Dictionary = _vm.get("_sub_border_chunks")
+	if chunks.is_empty():
+		return false
+	for key in chunks.keys():
+		var chunk_mi: MeshInstance2D = chunks[key]
+		if chunk_mi == null or chunk_mi.mesh == null:
+			return false
 	return bool(_vm.get("_subnational_built")) \
 		and (_vm.get("sub_merc_polys") as Dictionary).size() == n \
 		and (_vm.get("sub_merc_closed") as Dictionary).size() == n \
 		and (_vm.get("sub_merc_bounds") as Dictionary).size() == n \
 		and (_vm.get("sub_merc_center") as Dictionary).size() == n \
 		and (_vm.get("_sub_wrap_offsets") as Dictionary).size() == n \
-		and (_vm.get("sub_by_parent") as Dictionary).size() > 0 \
-		and _vm.get("_sub_borders_mesh_instance").get("mesh") != null
+		and (_vm.get("sub_by_parent") as Dictionary).size() > 0
 
 
 func _vector_signature() -> String:
@@ -224,11 +230,27 @@ func _vector_signature() -> String:
 		_vm.get("sub_merc_center"),
 		_vm.get("_sub_wrap_offsets"),
 		_vm.get("sub_by_parent"),
-		_vm.get("_sub_build_verts"),
-		_vm.get("_sub_build_uvs"),
-		_vm.get("_sub_build_cols"),
-		_vm.get("_sub_build_indices"),
+		_sub_chunk_signature(),
 	])
+
+
+## Deterministic identity + geometry of the chunked sub border meshes (alpha.49 split the
+## single SubdivisionBordersMesh into per-cell MeshInstance2D children).
+func _sub_chunk_signature() -> Array:
+	var chunks: Dictionary = _vm.get("_sub_border_chunks")
+	var keys: Array = chunks.keys()
+	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y)
+	var out: Array = []
+	for key: Vector2i in keys:
+		var mi: MeshInstance2D = chunks[key]
+		var arrays: Array = []
+		if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			arrays = mi.mesh.surface_get_arrays(0)
+		out.append([key, arrays])
+	return out
 
 
 # ── Helpers ──

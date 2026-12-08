@@ -2,25 +2,58 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
-## [2.0.0-alpha.50] - 2026-12-08
+## [2.0.0-alpha.51] - 2026-12-09
 
-**FPS cap default raised for new players: first-launch default 60 fps + VSync on → 120 fps + VSync
-off, with matching config-load fallbacks.** Player-facing quality-of-life only — the region dataset
-and conquest mechanic are untouched. Caveat: on a 60 Hz monitor the *visible* frame rate is still
-capped at 60 by the display hardware; this raises the engine's render cap (lower latency, more
-headroom, ready for a faster panel), not what a 60 Hz screen can display.
+**Fixed the split-child merge crash (`Invalid access to property or key 'TWN_ai_red'` at
+`operations_rule.gd:35`).** A partial conquest creates `{country}_{attacker}`; AI operations
+launched from that child store source rows with only `{code, force}` (no path), so the rules tick
+reads `GameState.countries[src["code"]]` in its fallback branch. When the parent was later fully
+conquered by the same faction, `map_2d.merge_back_split_countries()` erased the child — and every
+in-flight operation still naming it crashed on the next tick. The merge now remaps operation
+references into the parent before the key disappears, and the rules tick defensively cancels/drops
+operations that still hit a missing key.
 
-### Changed
-- **[ui/settings_panel.gd](new-game-project/ui/settings_panel.gd)**: first-launch defaults now set
-  `Engine.max_fps = 120` + `DisplayServer.VSYNC_DISABLED` (were 60 / VSync on), select FPS option
-  index 2 (120 fps), and default the VSync toggle off; the config-load fallbacks change to
-  `vsync → false` and `max_fps_index → 2` to match. Existing installs keep their saved
-  `video_prefs.cfg` — this default only applies to a player's first launch.
+### Fixed
+- **[state/game_rules.gd](new-game-project/state/game_rules.gd)**:
+  `remap_active_operation_country(old_code, new_code)` rewrites every active operation's
+  `target_code`, source `code`, source `path` entries and staged `waiting_for_sources` from the
+  merged child to its parent; duplicate source rows (parent + child both present) are merged so
+  force accounting stays correct.
+- **[scenes/map_2d.gd](new-game-project/scenes/map_2d.gd)**: `merge_back_split_countries()` calls
+  the remap for each erased child **before** `GameState.countries.erase(code)`, so no operation can
+  observe a missing key.
+- **[state/rules/operations_rule.gd](new-game-project/state/rules/operations_rule.gd)**: the
+  `execute()` source loop now treats a missing source/path node as an interrupted source (the
+  existing cancellation path), an operation whose target key is gone is dropped before resolution
+  or visualization, and `resolve_operation()` returns `{}` for a missing target when called
+  directly (compatibility wrapper). This turns any future stale key into a clean cancellation
+  instead of a `SCRIPT ERROR`.
+- **[tools/diag_split_merge_operations.gd](new-game-project/tools/diag_split_merge_operations.gd)**
+  (new regression probe): builds source/path/target/staged-waiting operation shapes around a real
+  `TWN_ai_red` split, merges it back, runs the full rules pipeline, exercises the defensive
+  unknown-source/unknown-target paths, and resolves a real conquest through
+  `main.process_game_loop()`.
+- **[tools/diag_d16_stream_interrupt.gd](new-game-project/tools/diag_d16_stream_interrupt.gd)**:
+  repaired for the alpha.49 chunked border meshes — completeness/signature now check the
+  `_sub_border_chunks` MeshInstance2D children instead of the removed single
+  `_sub_borders_mesh_instance.mesh` (the probe was failing at HEAD for that reason, unrelated to
+  this crash).
 
 ### Verified
-- Headless smoke boot exits 0 with `Loaded 201 countries / 1086 subnational regions / 174 capital
-  cities` + neighbor cache (201 entries), no SCRIPT ERROR. Note: the streamed region build needs
-  more than `--quit-after 3` frames to finish loading — a full smoke test needs `--quit-after 120`.
+- Before the fix the probe reproduced the live crash exactly: `SPLITOPS_FAIL` 9/12,
+  `SCRIPT ERROR: Invalid access to property or key 'TWN_ai_red' at operations_rule.gd:35`.
+  After: `SPLITOPS_PASS checks=18 failures=0`, no `SCRIPT ERROR`; all four operation shapes
+  remapped (`source/path/target/waiting` → `TWN`), defensive ops canceled/dropped, and the
+  end-to-end conquest merged `TWN_ai_green` with `TWN` changing owner to `ai_green`.
+- High-tick stress run (800 game-loop ticks at 0.25 s = 200 s simulated, all factions at war):
+  **17 splits, 5 merges, max 12 concurrent operations**, zero missing references, zero
+  `SCRIPT ERROR` (throwaway probe removed afterward).
+- Regression suite green: smoke exit 0 (`Loaded 1086 subnational regions`, no `SCRIPT ERROR`);
+  `diag_split_seam.gd` area ratio 1.0 / 0 interior edges; `diag_diplomacy.gd`
+  `DIPLPASS failures=0`; `test_game_core.gd` `TESTCORE_PASS failures=0`;
+  `diag_b1_economy.gd` `B1ECON_PASS failures=0`; `diag_2d_sub_conquest_visible.gd`
+  `SUBCONQ_PASS` (merge path unaffected); `diag_d16_stream_interrupt.gd` `STREAMINT_PASS`
+  (pixel 43/43, vector 105/105, byte-identical rebuilt chunk signatures).
 
 ## [2.0.0-alpha.49] - 2026-12-08
 

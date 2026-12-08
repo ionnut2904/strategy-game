@@ -2404,6 +2404,10 @@ func merge_back_split_countries(parent_code: String, faction_owner: String):
 		_local_pos_cache[parent_code] = Vector3(-sin(p_lon) * cos(p_lat), sin(p_lat), -cos(p_lon) * cos(p_lat))
 		
 		for code in to_delete:
+			# Active operations can name this child as source, path node, target or staged
+			# waiting source. Follow the merged territory into the parent BEFORE the key
+			# disappears, or the next rules tick reads an erased country (alpha.51).
+			GameRules.remap_active_operation_country(code, parent_code)
 			GameState.countries.erase(code)
 			_local_pos_cache.erase(code)
 			if hovered_country_id == code:

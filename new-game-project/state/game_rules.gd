@@ -247,6 +247,58 @@ func clear_rules_state():
 		if diplo:
 			diplo.reset_runtime_state()
 
+## Rewrites active-operation references from a country code that is about to be erased (a split
+## child merged back into its parent). Operations launched from a child store only {code, force}
+## sources on the AI path, and paths/targets/staged waiting entries can name it too, so every
+## reference must follow the territory into the parent — otherwise the next rules tick reads a
+## deleted GameState.countries key (alpha.51: 'TWN_ai_red' at operations_rule.gd:35).
+func remap_active_operation_country(old_code: String, new_code: String) -> void:
+	if old_code == new_code:
+		return
+	for op in active_operations:
+		if String(op.get("target_code", "")) == old_code:
+			op["target_code"] = new_code
+
+		var sources: Array = op.get("sources", [])
+		for src in sources:
+			if String(src.get("code", "")) == old_code:
+				src["code"] = new_code
+			var path: Array = src.get("path", [])
+			for i in range(path.size()):
+				if String(path[i]) == old_code:
+					path[i] = new_code
+		_dedupe_operation_sources(op)
+
+		var waiting: Array = op.get("waiting_for_sources", [])
+		if not waiting.is_empty():
+			var remapped_waiting: Array = []
+			for code in waiting:
+				var mapped := new_code if String(code) == old_code else String(code)
+				if not remapped_waiting.has(mapped):
+					remapped_waiting.append(mapped)
+			op["waiting_for_sources"] = remapped_waiting
+
+## Merges source rows made identical by remap_active_operation_country() (the parent and its
+## child can both be sources of a joint attack) so force accounting does not see duplicates.
+func _dedupe_operation_sources(op: Dictionary) -> void:
+	var sources: Array = op.get("sources", [])
+	if sources.size() < 2:
+		return
+	var by_code := {}
+	var deduped: Array = []
+	for src in sources:
+		var code := String(src.get("code", ""))
+		if not by_code.has(code):
+			by_code[code] = src
+			deduped.append(src)
+			continue
+		var existing: Dictionary = by_code[code]
+		existing["force"] = int(existing.get("force", 0)) + int(src.get("force", 0))
+		if not existing.has("path") and src.has("path"):
+			existing["path"] = src["path"]
+	if deduped.size() != sources.size():
+		op["sources"] = deduped
+
 func are_neighbors(code1: String, code2: String) -> bool:
 	return code2 in get_neighbors(code1)
 

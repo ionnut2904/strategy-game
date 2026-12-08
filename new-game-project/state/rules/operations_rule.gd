@@ -12,6 +12,10 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 	var countries = context.get_countries()
 	
 	for op in operations:
+		# Defensive: an erased target (a split child merged away before its references were
+		# remapped) must never reach resolution or visualization with a stale key.
+		if not countries.has(String(op.get("target_code", ""))):
+			continue
 		# Check for invasion interruption (source conquered by enemy)
 		var active_sources = []
 		var new_total_force = 0
@@ -20,6 +24,9 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 			var path_valid = true
 			if src.has("path") and src["path"].size() > 1:
 				for node_code in src["path"]:
+					if not countries.has(node_code):
+						path_valid = false
+						break
 					# If it's a reinforcement, all nodes in path must remain owned by the attacker
 					if op["is_reinforcement"]:
 						if countries[node_code]["owner"] != op["attacker_faction"]:
@@ -31,8 +38,9 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 							path_valid = false
 							break
 			else:
-				# Fallback: check source owner
-				if countries[src["code"]]["owner"] != op["attacker_faction"]:
+				# Fallback: check source owner (the source itself may be an erased split child)
+				if not countries.has(src["code"]) \
+					or countries[src["code"]]["owner"] != op["attacker_faction"]:
 					path_valid = false
 
 			if path_valid:
@@ -96,6 +104,9 @@ func execute(context: RuleDataContext, delta: float, tick_result: Dictionary) ->
 
 func resolve_operation(op: Dictionary, context: RuleDataContext) -> Dictionary:
 	var countries = context.get_countries()
+	# Defensive: direct callers (GameRules.resolve_operation) bypass the execute() guard.
+	if not countries.has(String(op.get("target_code", ""))):
+		return {}
 	var target = countries[op["target_code"]]
 	var current_owner = target["owner"]
 	var is_reinforcement = (current_owner == op["attacker_faction"])
