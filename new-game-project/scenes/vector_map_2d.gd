@@ -104,6 +104,10 @@ var _sub_wrap_offsets: Dictionary = {}
 # Lazy geometry & dirty state tracking
 var _geometry_dirty: bool = true
 var _subnational_built: bool = false
+## Static region dataset revision the committed sub caches were built from. A change means the
+## polygons themselves were reloaded (dataset load / regeneration), the only event allowed to
+## tear down and restream the sub layer; conquests only rebuild countries (alpha.48).
+var _sub_dataset_revision_seen: int = -1
 ## Streamed subnational build state (see SUBNATIONAL_FRAME_POINT_BUDGET). The static
 ## 1,086-region border mesh streams across frames instead of building in one synchronous freeze.
 var _sub_building: bool = false
@@ -339,10 +343,27 @@ func mark_geometry_dirty() -> void:
 		_ensure_geometry_built()
 
 func _ensure_geometry_built() -> void:
-	if _geometry_dirty or _built_country_count != GameState.countries.size():
+	# Only a changed region dataset may tear down the static sub layer. Conquest/split/merge
+	# changes country ownership + country polygons, not region polygons, so those rebuild the
+	# country fills and keep the committed sub caches + built mesh (alpha.48).
+	if _sub_dataset_revision_seen != int(GameState.subnational_dataset_revision):
 		build_vector_geometry()
+		# A live 2D Plan must not be left blank after a dataset reload: restart the stream
+		# immediately. At startup is_active is still false here; the zoom sync starts it.
+		if is_active and _map_2d != null and bool(_map_2d.get("show_subdivisions")):
+			_ensure_subnational_built()
+	elif _geometry_dirty or _built_country_count != GameState.countries.size():
+		_rebuild_country_geometry()
 
 func build_vector_geometry() -> void:
+	_rebuild_vector_geometry(true)
+
+## Country-only rebuild used by the conquest path (mark_geometry_dirty). The static subnational
+## stream, its committed pick caches and the finished border mesh are left untouched.
+func _rebuild_country_geometry() -> void:
+	_rebuild_vector_geometry(false)
+
+func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 	_geometry_dirty = false
 	_built_country_count = GameState.countries.size()
 	_last_pick_country = ""
@@ -359,23 +380,14 @@ func build_vector_geometry() -> void:
 	_country_border_meshes.clear()
 	_country_wrap_offsets.clear()
 
-	sub_merc_polys.clear()
-	sub_merc_closed.clear()
-	sub_merc_bounds.clear()
-	_sub_total_bounds.clear()
-	sub_merc_center.clear()
-	sub_by_parent.clear()
-	_sub_tri_cache.clear()
-	_sub_border_meshes.clear()
-	_sub_wrap_offsets.clear()
-	_subnational_built = false
-	_sub_building = false
-	_sub_queue.clear()
-	_sub_queue_idx = 0
-	_reset_sub_region_cursor()
-	_sub_borders_mesh_instance.mesh = null
-	_sub_borders_mesh_instance.visible = false
 	_capital_merc_cache.clear()
+
+	if rebuild_subnational:
+		_reset_subnational_geometry()
+	else:
+		# Region polygons are static: keep the committed caches/mesh and only re-derive the
+		# parent -> region pick index from them (cheap; no stream restart).
+		_reindex_sub_by_parent()
 
 	if _overlay_control and _overlay_control.has_method("clear_text_caches"):
 		_overlay_control.clear_text_caches()
@@ -600,7 +612,33 @@ func _polys_content_match(stored: Array, current: Array) -> bool:
 			return false
 	return true
 
+## Drops the static subnational layer so it can be restreamed from a changed dataset. Called
+## only when GameState.subnational_dataset_revision changed (dataset load / regeneration), never
+## from a conquest (alpha.48).
+func _reset_subnational_geometry() -> void:
+	_sub_dataset_revision_seen = int(GameState.subnational_dataset_revision)
+	sub_merc_polys.clear()
+	sub_merc_closed.clear()
+	sub_merc_bounds.clear()
+	_sub_total_bounds.clear()
+	sub_merc_center.clear()
+	sub_by_parent.clear()
+	_sub_tri_cache.clear()
+	_sub_border_meshes.clear()
+	_sub_wrap_offsets.clear()
+	_subnational_built = false
+	_sub_building = false
+	_sub_queue.clear()
+	_sub_queue_idx = 0
+	_reset_sub_region_cursor()
+	_sub_borders_mesh_instance.mesh = null
+	_sub_borders_mesh_instance.visible = false
+
 func _ensure_subnational_built() -> void:
+	# Never stream stale polygons after a dataset reload; this is the only place the layer is
+	# invalidated lazily (a full build_vector_geometry() already did it eagerly).
+	if _sub_dataset_revision_seen != int(GameState.subnational_dataset_revision):
+		_reset_subnational_geometry()
 	if _subnational_built or _sub_building:
 		return
 	# Kick off the streamed build; _process drives _sub_process_chunk() each frame until done.
@@ -771,6 +809,20 @@ func _commit_subnational_region(code: String, r_data: Dictionary) -> void:
 			sub_by_parent[parent_code] = []
 		sub_by_parent[parent_code].append(code)
 
+## Rebuilds the parent-country -> region pick index from the committed region caches. Region
+## polygons do not depend on country ownership, so a split/merge/conquest only re-indexes this
+## cheap dictionary (one pass over the committed set) instead of restreaming the geometry.
+func _reindex_sub_by_parent() -> void:
+	sub_by_parent.clear()
+	for code: String in sub_merc_polys.keys():
+		var r_data: Dictionary = GameState.subnational_regions.get(code, {})
+		var parent_code: String = String(r_data.get("parent_country", ""))
+		if parent_code == "":
+			continue
+		if not sub_by_parent.has(parent_code):
+			sub_by_parent[parent_code] = []
+		sub_by_parent[parent_code].append(code)
+
 func _finalize_subnational_mesh() -> void:
 	if _sub_build_verts.size() >= 3 and _sub_build_indices.size() >= 3:
 		var s_border_mesh := ArrayMesh.new()
@@ -784,6 +836,10 @@ func _finalize_subnational_mesh() -> void:
 		_sub_borders_mesh_instance.mesh = s_border_mesh
 	else:
 		_sub_borders_mesh_instance.mesh = null
+	# A finished build must never stay hidden: visibility otherwise changes only on a zoom
+	# change (_update_zoom_shader_uniforms), so a still camera let a completed build render
+	# nothing until the next zoom/hover (alpha.48).
+	_sub_borders_mesh_instance.visible = (_map_2d != null and bool(_map_2d.get("show_subdivisions")))
 
 func _convert_poly_to_mercator(sub_poly: PackedVector2Array) -> Dictionary:
 	var merc := PackedVector2Array()

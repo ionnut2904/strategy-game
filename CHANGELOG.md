@@ -2,6 +2,60 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.48] - 2026-12-08
+
+**Fixed the disappearing 2D Plan subnational regions (structural orchestration fix).** Region
+polygons derive from the static `GameState.subnational_regions` dataset, not country ownership, but
+every conquest/split/merge ran `vector_map_2d.build_vector_geometry()`, which cancelled the
+in-flight 105-call region stream, cleared every committed sub cache, nulled the border mesh and hid
+it. Restart had no zoom-independent trigger (only hover/pick), and
+`_finalize_subnational_mesh()` never set `visible = true`, so after a still-camera conquest the
+fills/borders stayed invisible until a zoom or hover — while hover outlines still drew because they
+read the pick caches. The leg-2c streamer was not at fault; the larger 1,086-region dataset merely
+widened the race. Region geometry is now rebuilt only when the dataset actually changes.
+
+### Fixed
+- **[scenes/vector_map_2d.gd](new-game-project/scenes/vector_map_2d.gd)**: `mark_geometry_dirty()`
+  / `_ensure_geometry_built()` now split the rebuild. A conquest/split/merge rebuilds country
+  fills + country borders only (`_rebuild_country_geometry()`), preserving the committed region
+  caches, the built mesh and its visibility; `sub_by_parent` is re-indexed cheaply in one pass over
+  the committed set. The full teardown was extracted to `_reset_subnational_geometry()` and runs
+  only when `GameState.subnational_dataset_revision` changes; `_ensure_subnational_built()` applies
+  the same lazy revision check. A live 2D Plan restarts a dataset-changed stream immediately.
+  `_finalize_subnational_mesh()` now sets
+  `_sub_borders_mesh_instance.visible = (_map_2d != null and bool(_map_2d.get("show_subdivisions")))`,
+  so a completed build can never stay hidden.
+- **[state/game_state.gd](new-game-project/state/game_state.gd)**: new
+  `subnational_dataset_revision`, bumped by `load_subnational_regions()`. A dataset load /
+  regeneration still restreams the region layer; country ownership changes never invalidate it.
+- **[tools/diag_2d_sub_conquest_visible.gd](new-game-project/tools/diag_2d_sub_conquest_visible.gd)**
+  (new regression probe, replaces the throwaway `tmp_diag_2d_sub_cancel_visible.gd` which was
+  removed): 32 assertions covering the built+visible stream, conquest/merge preservation (caches,
+  mesh, visibility, `sub_by_parent`, rebuilt country fills), a conquest during an in-flight stream,
+  and the dataset-reload restream.
+- **Pixel-path audit only (no change)**: `map_2d.scale_polygons()` has the same `_sub_scaled_*`
+  reset, but it is reached only on startup / load / new-game (not per conquest) and its SubViewport
+  layer is not the 2D Plan renderer, so the flaw is not reachable there.
+
+### Verified
+- `tools/diag_2d_sub_conquest_visible.gd` → `SUBCONQ_PASS checks=32 failures=0`: baseline 105
+  calls / 1,086 regions / visible; conquest (`BLR`) keeps 1,086 regions, the same mesh and
+  visibility, `sub_by_parent` unchanged and country fills rebuilt; merge-back preserves the layer;
+  a mid-stream conquest keeps the 39 committed regions and finishes visible; dataset reload
+  (revision 1→2) drops + restreams the layer (105 calls) and ends visible.
+- Before the fix the throwaway repro showed the exact reported state: baseline
+  `built=true visible=true regions=1086` → conquest-style rebuild `built=false visible=false
+  regions=0` → hover restarted and completed `built=true regions=1086 visible=false` → only a zoom
+  sync set `visible=true`.
+- `tools/diag_vector2d_cache_verify.gd` → `V2DCACHE_PASS` (warm == cold byte-identical; cold
+  618.7 ms / warm 69.2 ms / conquest-path 68.9 ms). `tools/diag_split_seam.gd` → `SEAM_DONE`,
+  area ratio 1.0, 0 interior/tolerant seam edges. `tools/diag_d16_stream_interrupt.gd` →
+  `STREAMINT_PASS` (pixel 43/43, vector 105/105, byte-identical rebuilt signatures). Smoke test
+  exit 0, `Loaded 1086 subnational regions`, no `SCRIPT ERROR`.
+- 120 ms gate `CHUNKBUDGET_PASS` on an idle machine: vector max **57.2 ms**, pixel max **97.5 ms**
+  (the same 43/105-frame streams). `render_profile` → `PROFILE_DONE` (U18 446.1 ms, U19 53.7 ms,
+  U10 2,893.0 ms); no per-frame cost added.
+
 ## [2.0.0-alpha.47] - 2026-12-08
 
 **D16 leg 2c — geometry-budget streaming; the 120 ms per-frame gate now PASSES on both chunked

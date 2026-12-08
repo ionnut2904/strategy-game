@@ -49,6 +49,10 @@ var faction_manpower_max = {
 var capital_cities = {}
 # Subnational regions: code -> { id, name, parent_country, polygons, bounds, center_2d, buildings }
 var subnational_regions = {}
+# Bumped whenever the static region dataset is (re)loaded. Geometry caches key off this so a
+# dataset change restreams region polygons while country ownership changes (split/merge) never
+# invalidate them — region polygons do not depend on ownership (alpha.48).
+var subnational_dataset_revision: int = 0
 # Parent country -> [region codes] index, used to aggregate regional buildings up to countries
 var subnational_by_parent = {}
 
@@ -364,6 +368,8 @@ func load_subnational_regions():
 		return
 		
 	var data = json.get_data()
+	# Signal geometry consumers that the static region polygons were replaced.
+	subnational_dataset_revision += 1
 	for code in data.keys():
 		var region_info = data[code]
 		var polygons = []
