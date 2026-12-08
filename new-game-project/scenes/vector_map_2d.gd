@@ -19,8 +19,13 @@ const MAX_ZOOM: float = 40.0
 const ZOOM_FACTOR: float = 1.18
 const PAN_KEY_SPEED: float = 750.0 # Screen pixels per second
 const PALETTE_SIZE: int = 512
-## Regions processed per frame when streaming the subnational border build (RENDER_PROFILE.md
-## source 2): spreads the 938-region build over frames instead of one ~1.1-1.6 s freeze.
+## Source-geometry points processed per frame when streaming the subnational border build
+## (RENDER_PROFILE.md source 2). The fixed region chunk below is superseded: the point budget
+## bounds each frame and a region's remaining rings continue next frame. The same budget is used
+## as the pixel path's, so one number describes the per-frame invariant for both builders.
+const SUBNATIONAL_FRAME_POINT_BUDGET: int = 22000
+## Legacy regions-per-frame chunk, superseded by SUBNATIONAL_FRAME_POINT_BUDGET. Retained because
+## tools/render_profile read and report it; the actual per-frame limiter is the point budget.
 const SUBNATIONAL_BUILD_CHUNK: int = 24
 
 var is_active: bool = false
@@ -99,8 +104,8 @@ var _sub_wrap_offsets: Dictionary = {}
 # Lazy geometry & dirty state tracking
 var _geometry_dirty: bool = true
 var _subnational_built: bool = false
-## Chunked subnational build state (see SUBNATIONAL_BUILD_CHUNK). The static 938-region
-## border mesh streams across frames instead of building in one synchronous freeze.
+## Streamed subnational build state (see SUBNATIONAL_FRAME_POINT_BUDGET). The static
+## 1,086-region border mesh streams across frames instead of building in one synchronous freeze.
 var _sub_building: bool = false
 var _sub_queue: Array = []
 var _sub_queue_idx: int = 0
@@ -108,6 +113,25 @@ var _sub_build_verts := PackedVector2Array()
 var _sub_build_uvs := PackedVector2Array()
 var _sub_build_cols := PackedColorArray()
 var _sub_build_indices := PackedInt32Array()
+## Ring cursor for the region currently streaming: geometry rings first, then their border
+## ribbons. Both phases obey the per-frame point budget and resume on the next frame.
+var _sub_ring_idx: int = 0
+var _sub_ribbons_started: bool = false
+var _sub_ribbon_offset_idx: int = 0
+var _sub_ribbon_ring_idx: int = 0
+## Geometry accumulated for the in-flight region, committed atomically once its ribbons are
+## built so a cancelled build can never leave a half-populated pick cache behind.
+var _sub_pending_merc: Array = []
+var _sub_pending_closed: Array = []
+var _sub_pending_bounds: Array = []
+var _sub_pending_min_lon: float = 999.0
+var _sub_pending_max_lon: float = -999.0
+var _sub_pending_total: Rect2 = Rect2()
+var _sub_pending_has_total: bool = false
+var _sub_pending_wrap_offsets: Array = []
+## Points/rings consumed by the most recent streamed call (read by the gate harness).
+var _sub_last_frame_points: int = 0
+var _sub_last_frame_rings: int = 0
 var _built_country_count: int = -1
 var _colors_dirty: bool = true
 var _grid_dirty: bool = true
@@ -348,6 +372,7 @@ func build_vector_geometry() -> void:
 	_sub_building = false
 	_sub_queue.clear()
 	_sub_queue_idx = 0
+	_reset_sub_region_cursor()
 	_sub_borders_mesh_instance.mesh = null
 	_sub_borders_mesh_instance.visible = false
 	_capital_merc_cache.clear()
@@ -578,88 +603,167 @@ func _polys_content_match(stored: Array, current: Array) -> bool:
 func _ensure_subnational_built() -> void:
 	if _subnational_built or _sub_building:
 		return
-	# Kick off the chunked build; _process drives _sub_process_chunk() each frame until done.
+	# Kick off the streamed build; _process drives _sub_process_chunk() each frame until done.
 	_sub_building = true
 	_sub_queue = GameState.subnational_regions.keys()
 	_sub_queue_idx = 0
+	_reset_sub_region_cursor()
 	_sub_build_verts = PackedVector2Array()
 	_sub_build_uvs = PackedVector2Array()
 	_sub_build_cols = PackedColorArray()
 	_sub_build_indices = PackedInt32Array()
 
-## Processes up to SUBNATIONAL_BUILD_CHUNK regions per call (driven from _process), appending
-## to the persistent build arrays. Finalizes the border mesh once the queue is drained.
+## Clears the in-flight region's ring/ribbon cursor and accumulated geometry. Called when a
+## build starts and when build_vector_geometry() cancels one mid-stream, so no half-built
+## region can leak into the next build.
+func _reset_sub_region_cursor() -> void:
+	_sub_ring_idx = 0
+	_sub_ribbons_started = false
+	_sub_ribbon_offset_idx = 0
+	_sub_ribbon_ring_idx = 0
+	_sub_pending_merc = []
+	_sub_pending_closed = []
+	_sub_pending_bounds = []
+	_sub_pending_min_lon = 999.0
+	_sub_pending_max_lon = -999.0
+	_sub_pending_total = Rect2()
+	_sub_pending_has_total = false
+	_sub_pending_wrap_offsets = []
+
+## Processes subnational geometry until SUBNATIONAL_FRAME_POINT_BUDGET source points have been
+## consumed, then yields; the region/ring cursor resumes on the next frame. Converts rings to
+## Mercator space first, then emits their border ribbons (both phases share the budget), and
+## finalizes the border mesh once the queue is drained.
 func _sub_process_chunk() -> void:
 	if not _sub_building:
 		return
-	var processed := 0
-	while _sub_queue_idx < _sub_queue.size() and processed < SUBNATIONAL_BUILD_CHUNK:
+	var frame_points := 0
+	var frame_rings := 0
+	while _sub_queue_idx < _sub_queue.size():
 		var code: String = _sub_queue[_sub_queue_idx]
-		_build_subnational_region(code)
+		var r_data: Dictionary = GameState.subnational_regions[code]
+		var rings: Array = r_data["polygons"]
+
+		# Phase 1: Mercator-convert the region's source rings, one whole ring per work unit.
+		while not _sub_ribbons_started and _sub_ring_idx < rings.size():
+			var ring: PackedVector2Array = rings[_sub_ring_idx]
+			var ring_points := ring.size()
+			if frame_points > 0 and frame_points + ring_points > SUBNATIONAL_FRAME_POINT_BUDGET:
+				break
+			_append_subnational_mercator_ring(code, ring)
+			_sub_ring_idx += 1
+			frame_points += ring_points
+			frame_rings += 1
+			if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+				break
+		if not _sub_ribbons_started:
+			if _sub_ring_idx < rings.size():
+				break
+			_begin_subnational_ribbons()
+
+		# Phase 2: emit border ribbon triangles, one ring x wrap-offset per work unit.
+		while _sub_ribbon_offset_idx < _sub_pending_wrap_offsets.size():
+			var offset_x: float = _sub_pending_wrap_offsets[_sub_ribbon_offset_idx]
+			while _sub_ribbon_ring_idx < _sub_pending_closed.size():
+				var closed: PackedVector2Array = _sub_pending_closed[_sub_ribbon_ring_idx]
+				var ring_points := closed.size()
+				if frame_points > 0 and frame_points + ring_points > SUBNATIONAL_FRAME_POINT_BUDGET:
+					break
+				_append_ribbon_polyline(closed, offset_x, _sub_build_verts, _sub_build_uvs,
+					_sub_build_cols, _sub_build_indices)
+				_sub_ribbon_ring_idx += 1
+				frame_points += ring_points
+				frame_rings += 1
+				if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+					break
+			if _sub_ribbon_ring_idx < _sub_pending_closed.size():
+				break
+			_sub_ribbon_offset_idx += 1
+			_sub_ribbon_ring_idx = 0
+			if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+				break
+		if _sub_ribbon_offset_idx < _sub_pending_wrap_offsets.size():
+			break
+		_commit_subnational_region(code, r_data)
 		_sub_queue_idx += 1
-		processed += 1
+		_reset_sub_region_cursor()
+		if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+			break
 	if _sub_queue_idx >= _sub_queue.size():
 		_finalize_subnational_mesh()
 		_sub_building = false
 		_subnational_built = true
+	_sub_last_frame_points = frame_points
+	_sub_last_frame_rings = frame_rings
 
-## Builds one subnational region: Mercator-converts its polygons, fills the pick/render caches,
-## and appends its border ribbon to the persistent build arrays. Extracted verbatim from the
-## old monolithic _ensure_subnational_built loop body.
+## Builds one subnational region in a single call: Mercator conversion plus ribbons, then the
+## pick/render caches. Kept for whole-region callers/diagnostics; the streaming path above uses
+## the ring helpers so a heavy region can span frames.
 func _build_subnational_region(code: String) -> void:
+	# One-shot diagnostics only; the streamed path owns the accumulators while a build runs.
+	if _sub_building:
+		return
 	var r_data: Dictionary = GameState.subnational_regions[code]
-	var merc_polys: Array = []
-	var closed_polys: Array = []
-	var bounds_list: Array = []
-	var min_lon := 999.0
-	var max_lon := -999.0
-	var sub_total := Rect2()
-	var has_sub_total := false
-
+	_reset_sub_region_cursor()
 	for raw_poly: PackedVector2Array in r_data["polygons"]:
-		var split_list := _split_at_meridian(raw_poly, code)
-		for sub_poly: PackedVector2Array in split_list:
-			if sub_poly.size() < 3:
-				continue
-			var conv := _convert_poly_to_mercator(sub_poly)
-			var poly_min_lon: float = conv["min_lon"]
-			var poly_max_lon: float = conv["max_lon"]
-			if poly_min_lon < min_lon: min_lon = poly_min_lon
-			if poly_max_lon > max_lon: max_lon = poly_max_lon
-			var merc: PackedVector2Array = conv["merc"]
-			if merc.size() < 3:
-				continue
-			var b: Rect2 = conv["bounds"]
-			if b.size.x < 0.01 or b.size.y < 0.01:
-				continue
-			if not has_sub_total:
-				sub_total = b
-				has_sub_total = true
-			else:
-				sub_total = sub_total.merge(b)
-			merc_polys.append(merc)
-			var closed := PackedVector2Array(merc)
-			closed.append(merc[0])
-			closed_polys.append(closed)
-			bounds_list.append(b)
+		_append_subnational_mercator_ring(code, raw_poly)
+	_begin_subnational_ribbons()
+	for offset_x: float in _sub_pending_wrap_offsets:
+		for cp: PackedVector2Array in _sub_pending_closed:
+			_append_ribbon_polyline(cp, offset_x, _sub_build_verts, _sub_build_uvs,
+				_sub_build_cols, _sub_build_indices)
+	_commit_subnational_region(code, r_data)
+	_reset_sub_region_cursor()
 
-	sub_merc_polys[code] = merc_polys
-	sub_merc_closed[code] = closed_polys
-	sub_merc_bounds[code] = bounds_list
-	_sub_total_bounds[code] = sub_total
+## Mercator-converts one source ring, accumulating the region's pick arrays and bounds/centre
+## inputs. Ring-level so a heavy region can span frames.
+func _append_subnational_mercator_ring(code: String, raw_poly: PackedVector2Array) -> void:
+	var split_list := _split_at_meridian(raw_poly, code)
+	for sub_poly: PackedVector2Array in split_list:
+		if sub_poly.size() < 3:
+			continue
+		var conv := _convert_poly_to_mercator(sub_poly)
+		var poly_min_lon: float = conv["min_lon"]
+		var poly_max_lon: float = conv["max_lon"]
+		if poly_min_lon < _sub_pending_min_lon: _sub_pending_min_lon = poly_min_lon
+		if poly_max_lon > _sub_pending_max_lon: _sub_pending_max_lon = poly_max_lon
+		var merc: PackedVector2Array = conv["merc"]
+		if merc.size() < 3:
+			continue
+		var b: Rect2 = conv["bounds"]
+		if b.size.x < 0.01 or b.size.y < 0.01:
+			continue
+		if not _sub_pending_has_total:
+			_sub_pending_total = b
+			_sub_pending_has_total = true
+		else:
+			_sub_pending_total = _sub_pending_total.merge(b)
+		_sub_pending_merc.append(merc)
+		var closed := PackedVector2Array(merc)
+		closed.append(merc[0])
+		_sub_pending_closed.append(closed)
+		_sub_pending_bounds.append(b)
+
+## Computes the region's edge-wrap copies from its finished rings and switches the cursor to
+## ribbon emission.
+func _begin_subnational_ribbons() -> void:
+	var wrap_offsets: Array = [0.0]
+	if _sub_pending_min_lon < -WRAP_BAND_LON:
+		wrap_offsets.append(WORLD_WIDTH)
+	if _sub_pending_max_lon > WRAP_BAND_LON:
+		wrap_offsets.append(-WORLD_WIDTH)
+	_sub_pending_wrap_offsets = wrap_offsets
+	_sub_ribbons_started = true
+
+## Commits one region's Mercator pick/render caches and registers it under its parent country.
+func _commit_subnational_region(code: String, r_data: Dictionary) -> void:
+	sub_merc_polys[code] = _sub_pending_merc
+	sub_merc_closed[code] = _sub_pending_closed
+	sub_merc_bounds[code] = _sub_pending_bounds
+	_sub_total_bounds[code] = _sub_pending_total
 	var center_ll: Vector2 = r_data["center_2d"]
 	sub_merc_center[code] = lon_lat_to_mercator(center_ll.x, center_ll.y)
-
-	var wrap_offsets: Array = [0.0]
-	if min_lon < -WRAP_BAND_LON:
-		wrap_offsets.append(WORLD_WIDTH)
-	if max_lon > WRAP_BAND_LON:
-		wrap_offsets.append(-WORLD_WIDTH)
-	_sub_wrap_offsets[code] = wrap_offsets
-
-	for offset_x: float in wrap_offsets:
-		for cp: PackedVector2Array in closed_polys:
-			_append_ribbon_polyline(cp, offset_x, _sub_build_verts, _sub_build_uvs, _sub_build_cols, _sub_build_indices)
+	_sub_wrap_offsets[code] = _sub_pending_wrap_offsets
 
 	var parent_code: String = r_data.get("parent_country", "")
 	if parent_code != "":

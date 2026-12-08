@@ -60,14 +60,25 @@ var subnational_polygons_bounds = {}
 var subnational_polygons_closed = {}
 var subnational_by_parent = {}
 var _subnational_scaled_ready: bool = false
-## Chunked subnational pixel-build state (see SUBNATIONAL_SCALED_CHUNK). Streams the 938-region
-## pick cache + border mesh across frames instead of one ~1 s synchronous freeze.
+## Streamed subnational pixel-build state (see SUBNATIONAL_FRAME_POINT_BUDGET). Streams the
+## 1,086-region pick cache + border mesh across frames instead of one ~1 s synchronous freeze.
 var _sub_scaled_building: bool = false
 var _sub_scaled_queue: Array = []
 var _sub_scaled_queue_idx: int = 0
 var _sub_scaled_verts := PackedVector2Array()
 var _sub_scaled_uvs := PackedVector2Array()
 var _sub_scaled_indices := PackedInt32Array()
+## Ring cursor for the region currently streaming (ring-level continuation): a region heavier
+## than one frame's point budget finishes its remaining rings on later frames.
+var _sub_scaled_ring_idx: int = 0
+## Scaled geometry accumulated for the in-flight region, committed atomically when its last ring
+## is processed so a cancelled build can never leave a half-populated pick cache behind.
+var _sub_scaled_pending_polys: Array = []
+var _sub_scaled_pending_bounds: Array = []
+var _sub_scaled_pending_closed: Array = []
+## Points/rings consumed by the most recent streamed call (read by the gate harness).
+var _sub_scaled_last_frame_points: int = 0
+var _sub_scaled_last_frame_rings: int = 0
 
 var highlight_node: Node2D
 var _last_query_pixel: Vector2 = Vector2(-9999, -9999)
@@ -80,9 +91,14 @@ var active_flashes = {}
 var update_timer: float = 0.0
 const UPDATE_FPS: float = 60.0
 const UPDATE_INTERVAL: float = 1.0 / UPDATE_FPS
-## Regions processed per frame when streaming the subnational pixel build (RENDER_PROFILE.md
-## sources 2-3): spreads the 938-region pick-cache + border-mesh build over frames instead of
-## one ~1 s synchronous freeze on 2D entry / first subnational hover.
+## Source-geometry points processed per frame when streaming the subnational pixel build
+## (RENDER_PROFILE.md sources 2-3). The fixed region chunk below cannot bound a frame once one
+## Natural Earth region costs more than the gate by itself (CAN-5: 38,303 points ~144 ms); the
+## point budget bounds the frame instead, and a heavy region's remaining rings continue next
+## frame. 22k points ~= 75-94 ms at the measured 3.4-4.2 us/point (120 ms gate, real margin).
+const SUBNATIONAL_FRAME_POINT_BUDGET: int = 22000
+## Legacy regions-per-frame chunk, superseded by SUBNATIONAL_FRAME_POINT_BUDGET. Retained because
+## tools/render_profile read and report it; the actual per-frame limiter is the point budget.
 const SUBNATIONAL_SCALED_CHUNK: int = 24
 var _last_under_attack_countries = []
 var attack_renderers: Array[Node2D] = []
@@ -879,6 +895,7 @@ func scale_polygons():
 	_sub_scaled_building = false
 	_sub_scaled_queue.clear()
 	_sub_scaled_queue_idx = 0
+	_sub_scaled_reset_region_cursor()
 	subnational_polygons_scaled.clear()
 	subnational_polygons_bounds.clear()
 	subnational_polygons_closed.clear()
@@ -1046,10 +1063,11 @@ func _update_palette_colors() -> void:
 func _ensure_subnational_scaled() -> void:
 	if _subnational_scaled_ready or _sub_scaled_building:
 		return
-	# Kick off the chunked build; _process drives _sub_scaled_process_chunk() each frame until done.
+	# Kick off the streamed build; _process drives _sub_scaled_process_chunk() each frame until done.
 	_sub_scaled_building = true
 	_sub_scaled_queue = GameState.subnational_regions.keys()
 	_sub_scaled_queue_idx = 0
+	_sub_scaled_reset_region_cursor()
 	_sub_scaled_verts = PackedVector2Array()
 	_sub_scaled_uvs = PackedVector2Array()
 	_sub_scaled_indices = PackedInt32Array()
@@ -1058,67 +1076,124 @@ func _ensure_subnational_scaled() -> void:
 	subnational_polygons_closed.clear()
 	subnational_by_parent.clear()
 	# map_2d self-pauses when idle (set_process(false) at _ready; re-paused by the
-	# no-flashes/no-operations check in _process). Force processing so the chunked build
-	# streams to completion; the _process self-pause skips pausing while _sub_scaled_building,
-	# then resumes pausing once the build finishes. Without this the build stalls after one chunk.
+	# no-flashes/no-operations check in _process). Force processing so the streamed build
+	# runs to completion; the _process self-pause skips pausing while _sub_scaled_building,
+	# then resumes pausing once the build finishes. Without this the build stalls after one frame.
 	set_process(true)
 
-## Processes up to SUBNATIONAL_SCALED_CHUNK regions per call (driven from _process), filling the
-## pick caches and appending each region's border ribbons to the persistent build arrays.
-## Finalizes the border mesh once the queue is drained.
+## Clears the in-flight region's ring cursor and accumulated scaled geometry. Called when a
+## build starts and when scale_polygons() cancels one mid-stream, so no half-built region can
+## leak into the next build.
+func _sub_scaled_reset_region_cursor() -> void:
+	_sub_scaled_ring_idx = 0
+	_sub_scaled_pending_polys = []
+	_sub_scaled_pending_bounds = []
+	_sub_scaled_pending_closed = []
+
+## Processes subnational pixel geometry until SUBNATIONAL_FRAME_POINT_BUDGET source points have
+## been consumed, then yields; the region/ring cursor resumes on the next frame. Fills the pick
+## caches and appends each ring's border ribbons to the persistent build arrays, then finalizes
+## the border mesh once the queue is drained.
 func _sub_scaled_process_chunk() -> void:
 	if not _sub_scaled_building:
 		return
-	var processed := 0
-	while _sub_scaled_queue_idx < _sub_scaled_queue.size() and processed < SUBNATIONAL_SCALED_CHUNK:
+	var frame_points := 0
+	var frame_rings := 0
+	while _sub_scaled_queue_idx < _sub_scaled_queue.size():
 		var code: String = _sub_scaled_queue[_sub_scaled_queue_idx]
-		_build_subnational_scaled_region(code)
+		var rings: Array = GameState.subnational_regions[code]["polygons"]
+		while _sub_scaled_ring_idx < rings.size():
+			var ring: PackedVector2Array = rings[_sub_scaled_ring_idx]
+			var ring_points := ring.size()
+			# Fit whole rings: stop before a ring that would overshoot the budget. A lone ring
+			# heavier than the whole budget still runs (it cannot be split further) so the build
+			# always makes progress, but no second ring is ever stacked on top of it.
+			if frame_points > 0 and frame_points + ring_points > SUBNATIONAL_FRAME_POINT_BUDGET:
+				break
+			_append_subnational_scaled_ring(code, ring, _sub_scaled_pending_polys,
+				_sub_scaled_pending_bounds, _sub_scaled_pending_closed)
+			_sub_scaled_ring_idx += 1
+			frame_points += ring_points
+			frame_rings += 1
+			if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+				break
+		if _sub_scaled_ring_idx < rings.size():
+			break
+		_store_subnational_scaled_region(code, _sub_scaled_pending_polys,
+			_sub_scaled_pending_bounds, _sub_scaled_pending_closed)
 		_sub_scaled_queue_idx += 1
-		processed += 1
+		_sub_scaled_reset_region_cursor()
+		if frame_points >= SUBNATIONAL_FRAME_POINT_BUDGET:
+			break
 	if _sub_scaled_queue_idx >= _sub_scaled_queue.size():
 		_finalize_subnational_scaled_mesh()
 		_sub_scaled_building = false
 		_subnational_scaled_ready = true
+	_sub_scaled_last_frame_points = frame_points
+	_sub_scaled_last_frame_rings = frame_rings
 
 ## Builds one subnational region's pixel-space pick cache and appends its border ribbons to the
-## persistent build arrays. Extracted verbatim from the old monolithic _ensure_subnational_scaled.
+## persistent build arrays. Kept for whole-region callers/diagnostics; the streaming path above
+## feeds the same ring helper so a heavy region can span frames.
 func _build_subnational_scaled_region(code: String) -> void:
-	var scaled_polys = []
-	var scaled_bounds = []
-	var closed_polys = []
+	# One-shot diagnostics only; the streamed path owns the accumulators while a build runs.
+	if _sub_scaled_building:
+		return
+	var scaled_polys: Array = []
+	var scaled_bounds: Array = []
+	var closed_polys: Array = []
 	for poly in GameState.subnational_regions[code]["polygons"]:
-		var split_polys = split_polygon_at_meridian(poly, code)
-		for sub_poly in split_polys:
-			if sub_poly.size() < 3:
-				continue
-			var cleaned_poly = clean_polygon(sub_poly)
-			if cleaned_poly.size() < 3:
-				continue
-			var scaled_poly = PackedVector2Array()
-			for pt in cleaned_poly:
-				scaled_poly.append(to_pixel(pt))
-			scaled_poly = clean_pixel_polygon(scaled_poly)
-			if scaled_poly.size() >= 3:
-				var simplified = simplify_polyline(scaled_poly, 0.15)
-				if simplified.size() >= 3:
-					scaled_poly = simplified
-			if scaled_poly.size() < 3:
-				continue
-			var min_pt = scaled_poly[0]
-			var max_pt = scaled_poly[0]
-			for pt in scaled_poly:
-				if pt.x < min_pt.x: min_pt.x = pt.x
-				elif pt.x > max_pt.x: max_pt.x = pt.x
-				if pt.y < min_pt.y: min_pt.y = pt.y
-				elif pt.y > max_pt.y: max_pt.y = pt.y
-			var bounds_size = max_pt - min_pt
-			if bounds_size.x < 0.5 or bounds_size.y < 0.5:
-				continue
-			scaled_polys.append(scaled_poly)
-			var closed_loop = PackedVector2Array(scaled_poly)
-			closed_loop.append(scaled_poly[0])
-			closed_polys.append(closed_loop)
-			scaled_bounds.append(Rect2(min_pt, bounds_size))
+		_append_subnational_scaled_ring(code, poly, scaled_polys, scaled_bounds, closed_polys)
+	_store_subnational_scaled_region(code, scaled_polys, scaled_bounds, closed_polys)
+
+## Converts one source ring to pixel space, appends its scaled polys/bounds/closed loops to the
+## per-region accumulators, and appends its border ribbons to the persistent build arrays.
+## Extracted from the old monolithic _build_subnational_scaled_region, now ring-granular.
+func _append_subnational_scaled_ring(code: String, poly: PackedVector2Array, out_polys: Array,
+		out_bounds: Array, out_closed: Array) -> void:
+	var ring_closed: Array = []
+	var split_polys = split_polygon_at_meridian(poly, code)
+	for sub_poly in split_polys:
+		if sub_poly.size() < 3:
+			continue
+		var cleaned_poly = clean_polygon(sub_poly)
+		if cleaned_poly.size() < 3:
+			continue
+		var scaled_poly = PackedVector2Array()
+		for pt in cleaned_poly:
+			scaled_poly.append(to_pixel(pt))
+		scaled_poly = clean_pixel_polygon(scaled_poly)
+		if scaled_poly.size() >= 3:
+			var simplified = simplify_polyline(scaled_poly, 0.15)
+			if simplified.size() >= 3:
+				scaled_poly = simplified
+		if scaled_poly.size() < 3:
+			continue
+		var min_pt = scaled_poly[0]
+		var max_pt = scaled_poly[0]
+		for pt in scaled_poly:
+			if pt.x < min_pt.x: min_pt.x = pt.x
+			elif pt.x > max_pt.x: max_pt.x = pt.x
+			if pt.y < min_pt.y: min_pt.y = pt.y
+			elif pt.y > max_pt.y: max_pt.y = pt.y
+		var bounds_size = max_pt - min_pt
+		if bounds_size.x < 0.5 or bounds_size.y < 0.5:
+			continue
+		out_polys.append(scaled_poly)
+		var closed_loop = PackedVector2Array(scaled_poly)
+		closed_loop.append(scaled_poly[0])
+		out_closed.append(closed_loop)
+		out_bounds.append(Rect2(min_pt, bounds_size))
+		ring_closed.append(closed_loop)
+	# Append this ring's border ribbons to the persistent build arrays; the batched mesh is
+	# assembled once in _finalize_subnational_scaled_mesh (RENDER_PROFILE.md sources 2-3).
+	var s_hw: float = 1.10 * LINE_SCALE
+	for closed_poly in ring_closed:
+		_build_polyline_ribbon_into(closed_poly, s_hw, _sub_scaled_verts, _sub_scaled_uvs, _sub_scaled_indices, 0.5)
+
+## Commits one region's scaled pick/render caches and registers it under its parent country.
+func _store_subnational_scaled_region(code: String, scaled_polys: Array, scaled_bounds: Array,
+		closed_polys: Array) -> void:
 	subnational_polygons_scaled[code] = scaled_polys
 	subnational_polygons_bounds[code] = scaled_bounds
 	subnational_polygons_closed[code] = closed_polys
@@ -1127,11 +1202,6 @@ func _build_subnational_scaled_region(code: String) -> void:
 		if not subnational_by_parent.has(parent_code):
 			subnational_by_parent[parent_code] = []
 		subnational_by_parent[parent_code].append(code)
-	# Append this region's border ribbons to the persistent build arrays; the batched mesh is
-	# assembled once in _finalize_subnational_scaled_mesh (RENDER_PROFILE.md sources 2-3).
-	var s_hw: float = 1.10 * LINE_SCALE
-	for closed_poly in closed_polys:
-		_build_polyline_ribbon_into(closed_poly, s_hw, _sub_scaled_verts, _sub_scaled_uvs, _sub_scaled_indices, 0.5)
 
 func _finalize_subnational_scaled_mesh() -> void:
 	if not _subdivision_mesh_instance:

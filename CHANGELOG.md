@@ -2,6 +2,61 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.47] - 2026-12-08
+
+**D16 leg 2c — geometry-budget streaming; the 120 ms per-frame gate now PASSES on both chunked
+subnational builders with the Natural Earth dataset unchanged.** The fixed 24-region chunk was
+replaced by a per-frame source-point budget (`SUBNATIONAL_FRAME_POINT_BUDGET = 22000`) with
+ring-level continuation, so a heavy region's remaining rings (and, on the 2D-plan path, its ribbon
+phase) resume on the next frame instead of forcing one stall. The 22k budget isolates the heavy
+ATA-1 rings into ~22k-point frames (max frame 21,997 points); total streaming wall time is
+unchanged (~2.9–3.0 s vs 2.87 s), only redistributed across 43 frames. Both paths are now well
+inside the gate: pixel max 90.0–97.0 ms, vector max 45.4–60.0 ms over six runs. No view-priority;
+no dataset regeneration. **B1 amendment complete — B2 (units) can begin.**
+
+### Changed
+- **[scenes/map_2d.gd](new-game-project/scenes/map_2d.gd)**: `_sub_scaled_process_chunk()` now
+  streams whole source rings until `SUBNATIONAL_FRAME_POINT_BUDGET` (22,000 points) is reached and
+  resumes the same region's remaining rings next frame; `_sub_scaled_ring_idx` is the region cursor
+  and `_sub_scaled_pending_{polys,bounds,closed}` are committed atomically when a region finishes
+  (`_store_subnational_scaled_region`). `_append_subnational_scaled_ring()` is the extracted
+  ring-granular conversion/ribbon helper; `_build_subnational_scaled_region()` remains a
+  whole-region wrapper for diagnostics. `scale_polygons()` and build start reset the cursor, so a
+  cancelled build leaves no half-built region behind. The legacy `SUBNATIONAL_SCALED_CHUNK = 24`
+  is retained/documented as a tooling-reported value, no longer the limiter.
+- **[scenes/vector_map_2d.gd](new-game-project/scenes/vector_map_2d.gd)**: `_sub_process_chunk()`
+  budgets two phases — ring Mercator conversion, then ring × wrap-offset ribbon emission — with
+  `_sub_ring_idx` / `_sub_ribbon_{offset,ring}_idx` cursors and atomic region commit
+  (`_commit_subnational_region`). Wrap offsets are computed from the finished region, preserving the
+  previous region-wide wrap semantics and ribbon order. `build_vector_geometry()` and build start
+  reset the cursor. Legacy `SUBNATIONAL_BUILD_CHUNK = 24` retained/documented.
+- **[tools/diag_d16_chunk_budget.gd](new-game-project/tools/diag_d16_chunk_budget.gd)**: reports the
+  per-frame point budget, dataset points, minimum frame count and the **actual** rings/points of
+  each streamed frame; the 120 ms gate logic and exit codes are unchanged.
+
+### Added
+- **[tools/diag_d16_stream_interrupt.gd](new-game-project/tools/diag_d16_stream_interrupt.gd)**:
+  read-only probe that cancels each streamed build mid-flight through the real reset paths
+  (`scale_polygons()` / `build_vector_geometry()`), asserts the cursor/pending state is clean, then
+  rebuilds and compares SHA-256 signatures — proving cancellation safety, full cache rebuild and
+  byte-identical build order on both paths.
+
+### Verified
+- `tools/diag_d16_chunk_budget.gd` **PASS** (exit 0) in six consecutive runs, 22k budget:
+  pixel **max 90.0–97.0 ms** (43 frames, 2.90–3.02 s; 23–30 ms headroom) and vector
+  **max 45.4–60.0 ms** (105 frames, 1.00–1.11 s); every frame < 120 ms.
+- `tools/render_profile.gd`: `U10` **43 frames / 3,060,553 µs**; `U15` worst step 41.5 ms;
+  `U19` warm 55,526 µs / cold 439,337 µs; no `SCRIPT ERROR`.
+- Smoke exit 0: 201 countries, **1,086** subnational regions, 174 capitals, no `SCRIPT ERROR`.
+- `diag_split_seam` area ratio **1.0**; `diag_vector2d_cache_verify` `V2DCACHE_PASS`; keyhole probe
+  0 keyhole-ring failures and 13/13 surviving enclaves excluded; `diag_b1_economy`
+  `B1ECON_PASS failures=0`; `test_game_core` `TESTCORE_PASS failures=0`; save migration
+  `SAVEMIG_PASS failures=0`; subnational scaled/chunk/process verifies all PASS (43/105/43 frames).
+- `diag_d16_stream_interrupt` `STREAMINT_PASS`: clean cancel + byte-identical rebuild on both paths
+  (pixel 43/43, vector 105/105).
+- Dataset, criteria, region count and `new-game-project-v1.0-backup/` untouched. Details:
+  [docs/b1-d16-leg2c.md](docs/b1-d16-leg2c.md).
+
 ## [2.0.0-alpha.46] - 2026-12-08
 
 **Fixed the stale conquest-label crash (`Invalid access to key 'CHN_ai_green'`).** A split/conquest

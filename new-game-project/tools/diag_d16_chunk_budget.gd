@@ -1,24 +1,25 @@
 extends SceneTree
 
-## diag_d16_chunk_budget.gd — D16 leg 2b 120 ms per-chunk performance gate (READ-ONLY).
+## diag_d16_chunk_budget.gd — D16 120 ms per-frame performance gate (READ-ONLY).
 ##
-## The 120 ms invariant is PER FRAME, not total: one streaming chunk is
-## SUBNATIONAL_BUILD_CHUNK regions on the 2D-plan vector path (vector_map_2d.gd) and
-## SUBNATIONAL_SCALED_CHUNK regions on the globe pixel path (map_2d.gd), both 24.
-## A larger region count only lengthens the one-time streaming window; it must NOT raise
-## the per-chunk spike. This probe boots the real scene and drives both chunked
-## subnational builders one chunk per call (exactly as _process does each frame), then
-## reports chunk count, total, average, per-chunk MAX and the slowest chunks.
+## The 120 ms invariant is PER FRAME, not total. D16 leg 2c replaced the fixed
+## SUBNATIONAL_BUILD_CHUNK / SUBNATIONAL_SCALED_CHUNK region chunks with a per-frame source-point
+## budget (SUBNATIONAL_FRAME_POINT_BUDGET): each call below is one streamed frame that processes
+## whole rings until the budget is reached, so a heavy region continues across frames.
+## A larger region count only lengthens the one-time streaming window; it must NOT raise the
+## per-frame spike. This probe boots the real scene and drives both chunked subnational builders
+## one streamed frame per call (exactly as _process does each frame), then reports frame count,
+## total, average, per-frame MAX and the slowest frames.
 ##
-## PASS requires every chunk of BOTH paths <= GATE_MS (120 ms). CPU-side only (headless
+## PASS requires every frame of BOTH paths <= GATE_MS (120 ms). CPU-side only (headless
 ## has no GPU rasterization) — the same measurement class as render_profile and the
 ## alpha.34 baseline (max 41 ms vector / 80 ms pixel at 938 regions).
 ##
-## Run: godot --headless --path new-game-project --log-file d16_leg2b_chunk_budget.log -s res://tools/diag_d16_chunk_budget.gd
+## Run: godot --headless --path new-game-project --log-file d16_leg2c_chunk_budget.log -s res://tools/diag_d16_chunk_budget.gd
 ## Prints CHUNKBUDGET_PASS / CHUNKBUDGET_FAIL (exit 0 / 1).
 
 const GATE_MS := 120.0        # the A3 per-frame stall invariant
-const SLOW_CHUNK_REPORT := 6  # slowest chunks printed per path
+const SLOW_CHUNK_REPORT := 6  # slowest frames printed per path
 const HEAVY_REGION_REPORT := 10  # heaviest regions timed individually (pixel path)
 const MAX_FRAMES := 900
 
@@ -64,9 +65,14 @@ func _run() -> void:
 	var n_regions: int = _gs.get("subnational_regions").size()
 	var vector_chunk := _script_constant(_vm, "SUBNATIONAL_BUILD_CHUNK")
 	var pixel_chunk := _script_constant(_m2d, "SUBNATIONAL_SCALED_CHUNK")
-	print("CHUNKBUDGET|REGIONS|", n_regions, "|vector_chunk=", vector_chunk, "|pixel_chunk=", pixel_chunk,
-		"|vector_chunks_expected=", ceili(float(n_regions) / float(maxi(1, vector_chunk))),
-		"|pixel_chunks_expected=", ceili(float(n_regions) / float(maxi(1, pixel_chunk))))
+	var vector_budget := _script_constant(_vm, "SUBNATIONAL_FRAME_POINT_BUDGET")
+	var pixel_budget := _script_constant(_m2d, "SUBNATIONAL_FRAME_POINT_BUDGET")
+	var dataset_points := _dataset_points()
+	print("CHUNKBUDGET|REGIONS|", n_regions,
+		"|vector_budget=", vector_budget, "|pixel_budget=", pixel_budget,
+		"|legacy_vector_chunk=", vector_chunk, "|legacy_pixel_chunk=", pixel_chunk,
+		"|dataset_points=", dataset_points,
+		"|min_frames=", ceili(float(dataset_points) / float(maxi(1, pixel_budget))))
 	_run_vector_path(n_regions)
 	_run_pixel_path(n_regions)
 	_report_heaviest_regions()
@@ -86,7 +92,6 @@ func _run_vector_path(n_regions: int) -> void:
 		_fail("vector", "build did not start (_sub_building false)")
 		return
 	var queue: Array = _vm.get("_sub_queue")
-	var chunk_size := _script_constant(_vm, "SUBNATIONAL_BUILD_CHUNK")
 	var durations: Array = []
 	var starts: Array = []
 	var weights: Array = []
@@ -94,10 +99,13 @@ func _run_vector_path(n_regions: int) -> void:
 	while not bool(_vm.get("_subnational_built")) and guard < n_regions * 2:
 		var index := int(_vm.get("_sub_queue_idx"))
 		starts.append(String(queue[index]) if index < queue.size() else "")
-		weights.append(_chunk_geometry(queue, index, chunk_size))
 		var t0 := Time.get_ticks_usec()
 		_vm.call("_sub_process_chunk")
 		durations.append(Time.get_ticks_usec() - t0)
+		weights.append({
+			"rings": int(_vm.get("_sub_last_frame_rings")),
+			"points": int(_vm.get("_sub_last_frame_points")),
+		})
 		guard += 1
 	_report_path("vector", durations, starts, weights, bool(_vm.get("_subnational_built")),
 		int((_vm.get("sub_merc_polys") as Dictionary).size()), n_regions)
@@ -109,7 +117,6 @@ func _run_pixel_path(n_regions: int) -> void:
 		_fail("pixel", "build did not start (_sub_scaled_building false)")
 		return
 	var queue: Array = _m2d.get("_sub_scaled_queue")
-	var chunk_size := _script_constant(_m2d, "SUBNATIONAL_SCALED_CHUNK")
 	var durations: Array = []
 	var starts: Array = []
 	var weights: Array = []
@@ -117,38 +124,27 @@ func _run_pixel_path(n_regions: int) -> void:
 	while not bool(_m2d.get("_subnational_scaled_ready")) and guard < n_regions * 2:
 		var index := int(_m2d.get("_sub_scaled_queue_idx"))
 		starts.append(String(queue[index]) if index < queue.size() else "")
-		weights.append(_chunk_geometry(queue, index, chunk_size))
 		var t0 := Time.get_ticks_usec()
 		_m2d.call("_sub_scaled_process_chunk")
 		durations.append(Time.get_ticks_usec() - t0)
+		weights.append({
+			"rings": int(_m2d.get("_sub_scaled_last_frame_rings")),
+			"points": int(_m2d.get("_sub_scaled_last_frame_points")),
+		})
 		guard += 1
 	_report_path("pixel", durations, starts, weights, bool(_m2d.get("_subnational_scaled_ready")),
 		int((_m2d.get("subnational_polygons_scaled") as Dictionary).size()), n_regions)
 
 
-## Rings/points the 24 regions of a chunk carry — the pixel path's cleanup/simplify cost
-## scales with geometry weight, so this explains a slow chunk (the region COUNT per chunk is
-## constant by design; the dataset's geometry per region is what grows).
-func _chunk_geometry(queue: Array, start: int, chunk_size: int) -> Dictionary:
+## Total source points in the dataset — the lower bound on streamed frames is
+## ceil(dataset_points / budget); the actual count is higher because whole rings are fitted.
+func _dataset_points() -> int:
 	var regions: Dictionary = _gs.get("subnational_regions")
-	var rings := 0
 	var points := 0
-	var max_code := ""
-	var max_points := 0
-	var end := mini(queue.size(), start + chunk_size)
-	for i: int in range(start, end):
-		var code: String = queue[i]
-		if not regions.has(code):
-			continue
-		var region_points := 0
+	for code: String in regions.keys():
 		for poly in regions[code]["polygons"]:
-			rings += 1
-			region_points += poly.size()
-		points += region_points
-		if region_points > max_points:
-			max_points = region_points
-			max_code = code
-	return {"rings": rings, "points": points, "max_code": max_code, "max_points": max_points}
+			points += poly.size()
+	return points
 
 
 ## The heaviest regions timed one at a time on the pixel path. This separates "a chunk of 24
@@ -218,8 +214,7 @@ func _report_path(label: String, durations: Array, starts: Array, weights: Array
 		var w: Dictionary = weights[i] if i < weights.size() else {}
 		print("CHUNKBUDGET|", label, "|SLOW|rank=", k + 1, "|chunk=", i, "|start=", String(starts[i]),
 			"|ms=", snappedf(float(durations[i]) / 1000.0, 0.1),
-			"|rings=", int(w.get("rings", 0)), "|points=", int(w.get("points", 0)),
-			"|max_region=", String(w.get("max_code", "")), "(", int(w.get("max_points", 0)), "pts)")
+			"|rings=", int(w.get("rings", 0)), "|points=", int(w.get("points", 0)))
 	var gate_us := int(GATE_MS * 1000.0)
 	if max_us > gate_us:
 		_ok = false

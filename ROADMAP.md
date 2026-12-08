@@ -1,6 +1,6 @@
 # Roadmap — Strategic World Conquest
 
-Last updated: 2026-12-08 · Current version: **2.0.0-alpha.41**
+Last updated: 2026-12-08 · Current version: **2.0.0-alpha.47**
 
 > **New session? Read this file first.** It is the authoritative plan and supersedes
 > `game_plan.md` / `game_plan_v2.md` (historical context). The locked decisions (D1–D14)
@@ -101,6 +101,14 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   to the gate; full globe frustum culling not worth it for a one-time build); keep the NE dataset
   as-is; re-run `diag_d16_chunk_budget.gd` + `render_profile` to confirm every frame < 120 ms with
   headroom. Decimation stays a later asset-size option, not a gate prerequisite.
+- **D16 leg 2c outcome — gate PASSES (2026-12-08):** geometry-budget streaming implemented on both
+  chunked subnational builders — `SUBNATIONAL_FRAME_POINT_BUDGET = 22000` source points/frame with
+  ring-level continuation (`map_2d.gd`, `vector_map_2d.gd`); no view-priority, dataset unchanged.
+  `diag_d16_chunk_budget.gd` PASS in six runs: pixel **max 90.0-97.0 ms** (43 frames, 2.90-3.02 s),
+  vector **max 45.4-60.0 ms** (105 frames, 1.00-1.11 s) — every frame < 120 ms with 23-75 ms
+  headroom. `render_profile` U10 43 frames / 3.06 s; cancellation/rebuild is byte-identical
+  (`diag_d16_stream_interrupt`); smoke + all functional probes green. **B1 amendment complete —
+  B2 (units) can begin**; the value-normalized merge leg follows (not a B2 blocker).
 - **Region granularity refinement decided (2026-12-08):** play-testing surfaced over-detailed regions
   (UK = 20 regions incl. London boroughs at 0.0069 deg² + overseas territories as separate provinces;
   France similar). Region count already scales with country size (RUS 39 / CAN 11 / USA 46 / SVN 3),
