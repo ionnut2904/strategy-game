@@ -2,6 +2,25 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.42] - 2026-12-08
+
+**D16 leg 1 — tooling + data only, no gameplay change.** The authoritative region/dataset
+assets and all game code are untouched; the 893-region dataset remains live.
+
+### Added
+- **Natural Earth admin-1 acquisition (D16)** ([assets/data_sources/raw](new-game-project/assets/data_sources/raw), [MANIFEST.json](new-game-project/assets/data_sources/raw/MANIFEST.json), [CREDITS.md](new-game-project/assets/data_sources/CREDITS.md)): 1:10m `ne_10m_admin_1_states_provinces.geojson` (40.7 MB, 4,596 features, public domain) is the primary source but is kept **uncommitted/gitignored** with its exact URL + SHA-256 in the manifest; the 1:50m admin-1 file (2.3 MB) is committed for comparison and is **only 294 features across 9 countries**, so it cannot be the game source. Admin-0 1:10m/1:50m references were added for the crosswalk/status survey (1:50m committed).
+- **[parse_ne_admin1.py](new-game-project/parse_ne_admin1.py)**: stdlib-only parser at the Godot project root. Emits the exact subnational schema (`XXX-n`, `id`, `name`, `parent_country`, `center_2d`, `polygons`), geographic lon/lat, 5 decimals, deterministic ids. `--check` validates SHA-256, schema, ring/coordinate ranges, the 201-country crosswalk and coverage without writing. Provisional output: `new-game-project/assets/data_sources/provisional/ne_admin1_regions.json` (**4,590 regions**, gitignored/non-authoritative).
+- **[docs/b1-d16-leg1-survey.md](docs/b1-d16-leg1-survey.md)**: full attribute survey, crosswalk (201/201 covered; 245 codes mapped; 6 excluded), geometry survey (111 holes/94 features; NE dateline split behaviour; degenerate/sliver/self-intersection counts) and the **1:10m scale recommendation**. Human-review items are listed in §5.3/§8 (KAS name, PSX→PSE, contested-status identities, Tuvalu gap, dependency inflation, hole policy, min-size re-tuning).
+
+### Changed
+- [.gitignore](.gitignore): ignores the two 1:10m Natural Earth snapshots and the provisional D16 output.
+- `.devtool/features/d16-region-source-upgrade-2026-12-08.md`: progress notes for Leg 1; status stays in-progress because Leg 2 is gated on human review.
+
+### Verified
+- `python parse_ne_admin1.py --check` → exit 0, `regions=4590`, `projects=201/201`, both 1:10m snapshot hashes verified.
+- Temporary Godot probe on the provisional JSON: 4,590 regions / 201 parents / 8,510 rings, 0 schema/coordinate errors; 21/8,510 direct-triangulation failures (0.25%, 20 tiny islands + Sermersooq) vs 18/2,464 (0.73%) in the current dataset; 1 antimeridian ring (ATA).
+- Smoke test exit 0 with the authoritative data still loading `201 countries`, `893 subnational regions`, `174 capital cities`, no `SCRIPT ERROR`.
+
 ## [2.0.0-alpha.41] - 2026-12-07
 
 ### Added

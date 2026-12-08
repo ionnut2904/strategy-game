@@ -28,6 +28,14 @@ build/Release
 out/
 .nuxt
 
+# D16 Natural Earth snapshots too large to commit (URL + SHA-256 live in
+# new-game-project/assets/data_sources/raw/MANIFEST.json).
+new-game-project/assets/data_sources/raw/ne_10m_admin_1_states_provinces.geojson
+new-game-project/assets/data_sources/raw/ne_10m_admin_0_countries.geojson
+
+# D16 provisional region dataset (non-authoritative, regeneration is gated on Leg 2).
+new-game-project/assets/data_sources/provisional/
+
 # dotenv environment variable files
 .env
 .env.local
