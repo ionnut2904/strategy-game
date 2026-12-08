@@ -1,6 +1,6 @@
 # Roadmap — Strategic World Conquest
 
-Last updated: 2026-12-07 · Current version: **2.0.0-alpha.41**
+Last updated: 2026-12-08 · Current version: **2.0.0-alpha.41**
 
 > **New session? Read this file first.** It is the authoritative plan and supersedes
 > `game_plan.md` / `game_plan_v2.md` (historical context). The locked decisions (D1–D14)
@@ -38,6 +38,23 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
 | D14 | **Day/night clock = flavor + stagger, not a perf lever** | Local time derived from longitude (free — we have real coordinates). Night = slower economy, armies stay ready. Hooks: visible local time + economic pulse. Performance budget stays activity-based LOD. |
 | D15 | **V11 merge criteria adopted (2026-12-07)** | Keep a region if: largest in country (K1) OR holds a capital point (K2) OR true area ≥ 5 deg² (K3) OR borders ≥ 4 same-country regions (K5) OR sole land contact with a neighbour (K6) → **854 regions** today (−9% vs 938), zero collapses. Dataset regeneration waits for the D7/D8 hook re-run (`region_populations.json` / `region_features.json`); expect ~750–900. Analysis: `docs/b1-region-merge-analysis.md`. **Implemented alpha.41:** the hook re-run refined H1 to **H1c** (region population ≥250k AND a real urban centre ≥250k, Natural Earth); literal area-share H1 nearly cancelled V11 (938→928), while H1c lands at **893 regions** with zero collapses and SYR 3→3. `assets/world_regions_subnational.json` regenerated; `region_id_map.json` handles old saves. |
 | D16 | **Region source upgrade: Natural Earth admin-1 (2026-12-07)** | The subnational dataset switches from the consolidated third-party SVG (`world_subdivisions.svg`, undocumented license) to **Natural Earth admin-1** (~2,700 real, *named* administrative boundaries, public domain). Min-size policy (what stays independent vs merges into a neighbor): **population/urban-centre based** — a region stays if it has a real urban centre or population above threshold, else it merges; empty slivers absorb. D6/D15 merge criteria still apply on top of the new source. Motivation: alpha.41 proved the merge machinery works, but the source was never accurate — "how small is too small" was a rendering convenience, not a decision. Done as a **B1 amendment before B2** (units anchor to regions). |
+| D17 | **Forests: visual layer only; wood is not a resource (2026-12-08)** | Forests return for map realism as a baked cosmetic layer from real data (Natural Earth — the D16 source — or ESA WorldCover), scheduled **after** the D16 region swap so coverage keys off the new geometry. Wood is dropped as a stockpiled resource: the modern endowment set is settled at oil/coal/iron/industry (D8/D9), timber has no consumer (buildings are abstract levels, not material-based), and a fifth endowment would dilute the real-endowments story B4 trade depends on. If forests should ever matter mechanically, the hook is terrain (defense/entrenchment, concealment) — a B3 design question, not scheduled. |
+
+### Planning decisions (2026-12-08 review)
+
+- **Sequencing (2026-12-08 revision — human decision):** **D16 first.** The region-source
+  upgrade is the gate for B2 and the largest pending change to the geometry/dataset layer;
+  validating the 120 ms invariant against the new region count early is cheaper than rework
+  later. The A1 remainder (attack confirm/undo, cross-ocean attack realism — palette drift
+  stays on the UI card) is deferred and slots in alongside or after. The A2 simulation harness
+  can be built during D16 waits. Final economy tuning waits for the post-D16 dataset.
+- **Multiplayer:** real but best-effort — MP sync stays in scope for the A3 end-to-end
+  playtest; B2/B3 design for MP without blocking on it.
+- **Release ambition:** 2.0.0 stable is a personal milestone / portfolio piece, not a public
+  store release. A3 keeps stability + save hardening; onboarding/tutorial is elevated
+  (first impressions matter); store-readiness polish is not a gate.
+- **Victory:** conquest of all 201 countries remains the win condition through 2.x; the B6
+  design review (3.0-alpha) decides conquest vs. war-winning (open question #4 stays open).
 
 ---
 
