@@ -2,6 +2,88 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.58] - 2026-12-09
+
+**D16 leg 2h: country geometry parity — the 3D globe and 2D Plan country land/borders now
+derive from the adopted Natural Earth admin-1 linework, so a country outline and its state
+borders are the same path (previously the 3D country layer used the coarse SVG: 98,738 vs
+just under 1.3M subnational points).**
+
+### Changed
+- **`assets/world_regions.json`** — rebuilt as the union of each country's adopted admin-1
+  regions: **201 countries / 4,202 rings / 520,913 points** (old: 201 / 1,642 / 98,738;
+  **5.28×** the points, **2.56×** the rings), **31,678,240 bytes**, SHA-256
+  `6D14C08D…D45370`. Total lon/lat country area **12,817.30 → 12,820.10 deg² (+0.0218%)**;
+  the small gain is the old duplicate/degenerate rings (NZL) plus shared-edge rounding.
+  Country holes are dropped exactly like the previous country layer (enclave countries render
+  on top); 4 holes dropped. **`assets/world_adjacency.json` is unchanged** (same 201-country
+  SHA-256); the geometry-derived adjacency diff is listed below as a deferred gameplay decision.
+- **`scenes/vector_map_2d.gd`** — 2D Plan country build is now **streamed over frames**:
+  one or more countries per frame with an 8 ms budget, then a **two-phase assembly/swap**
+  (fill caches, then border meshes) so the previous finished map stays visible until the new
+  one is ready. A **3,600-point per-country LOD** (`COUNTRY_2D_TOTAL_POINT_CAP`) decimates only
+  oversized unions; Croatia (2,320), Bosnia (616), Ukraine (2,659), Serbia (941), Spain
+  (2,936) and Romania (1,197) render their exact union, which is the point of the leg. Live
+  conquests still rebuild the touched countries synchronously so the fill/palette swap is
+  immediate; a change that lands mid-stream is replayed after the current assembly instead of
+  being dropped.
+- **`scenes/map_2d.gd`** — the 8,192×4,096 palette/texture path gets a **2,000-point
+  per-country cap** (the texture cannot resolve more) and stops adding untriangulable
+  degenerate rings to the fill mesh; 25 such rings keep their outline only, `tri_empty=0` and
+  no more `Invalid polygon data` canvas errors.
+
+### Added
+- **`tools/rebuild_country_geometry.py`** — reproducible gated build for the country layer:
+  dry-run by default, `--write-staging`, `--seal-staging`, `--install-authoritative` with a
+  pinned pre-change baseline, LF JSON, hash-sealed install/rollback, ATA special case and
+  `world_adjacency.json` untouched-hash enforcement. Source data is the installed
+  `world_regions_subnational.json` + the pinned authored country baseline.
+- **`tools/diag_country_parity_probe.gd`** and **`tools/diag_country_ring_tri.gd`** — gate
+  probes for the streamed 2D/3D country build, per-country costs and per-ring triangulation
+  failures (they identified the Greenland/DNK ring below).
+
+### Fixed / special cases
+- **Greenland (DNK)** — the union's main ring (15,552 points, 648 deg²) is valid in shapely
+  but rejected by Godot's ear-clipping triangulator, which would have dropped ~648 deg² from
+  the 3D land mesh. A **targeted 0.002° topology-preserving clean of DNK only** makes it
+  triangulable (12,736 points on that ring, ~0.2 km) while every other country keeps its exact
+  union. `diag_mesh_coverage` now reports only the **pre-existing ATA** polar-ring shortfall
+  (5,986.47 deg², identical to the baseline); no new country is missing.
+- **Antarctica (ATA)** retains the authored country geometry (its polar ring is not
+  antimeridian-safe to dissolve); its 3D coverage limitation predates and is unchanged.
+- **2D Plan vs 3D**: the 3D globe always uses the full union (except the DNK clean); the 2D
+  Plan caps only countries over 3,600 total points. At the regional zoom of the reported
+  Croatia/Bosnia/Ukraine mismatch, both country and state borders are the same NE linework;
+  the country ribbon is 1.15 world units half-width (~0.0115°, larger than any LOD deviation).
+
+### Verified
+- **Country build frame budget PASS**: streamed startup 82–87 frames, **max 69.3–80.5 ms**,
+  avg ~19.5 ms; assembly phases **28.4–31.9 ms / 74.3–82.4 ms**; all under 120 ms. Live
+  conquest (synchronous path) ~121 ms (old country layer: ~360 ms).
+- **2D Plan**: cold synchronous build 1.75–1.77 s (streamed in the live startup/2D entry),
+  per-country worst 63.8–68.6 ms; old full-detail prototype was 7.3 s / 1.9 s worst.
+  **2D texture**: 1.04–1.10 s (was 6.1 s), `tri_empty=0`.
+- **3D globe**: full boots in **357–368 ms** (one-time; in-play rebuilds stream with the
+  existing budget); land verts 560,924 / indices 1,774,227 / border verts 1,033,072.
+- **A3 120 ms gate PASS** on the unchanged subnational dataset (vector max 102.8 ms, pixel
+  98.8 ms). Smoke `--quit-after 120` exit 0, `Loaded 201 countries / 4,591 subnational
+  regions / 174 capital cities`, no `SCRIPT ERROR`, no `TRIANGULATION_FAILED`, no
+  `Invalid polygon data`.
+- **`diag_mesh_coverage`**: only ATA (pre-existing); **`diag_split_seam`** PASS (area ratio
+  1.0, 0 interior seams); **`diag_b1_save_migration`** PASS; **`diag_b1_economy`** PASS;
+  **`diag_vector2d_cache_verify`** PASS (cold 1.80 s / warm 116 ms / conquest 121 ms);
+  **`diag_2d_sub_conquest_visible`** **32/32 PASS** (including dataset reload during the
+  startup country stream).
+
+### Deferred (explicit)
+- **Country adjacency regeneration**: the new geometry's proximity graph yields **390 pairs
+  vs the shipped 383** — 7 added, 0 removed: `BHR-QAT`, `ESP-GBR`, `GRD-VCT`, `ITA-VAT`,
+  `KNA-NLD`, `NIC-SLV`, `RUS-USA`. `RUS-USA` is balance-sensitive, so this visual leg keeps
+  the authored 383-pair graph; regenerate in a separate gameplay-reviewed leg.
+- Broader 2D country LOD/precompute for >3,600-point countries (they use a per-country
+  decimated union, not the full 3D detail); region-count reduction and further optimization
+  remain deferred.
+
 ## [2.0.0-alpha.57] - 2026-12-09
 
 **D16: raw Natural Earth admin-1 adopted — 4,591 subnational regions (4,590 atoms + KAZ-17

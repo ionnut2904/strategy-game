@@ -151,6 +151,21 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   `V2DCACHE_PASS`. 21 source-inherited raw-ring triangulation failures retained/reported, none
   keyhole rings. **Optimization beyond the 120 ms gate and region-count reduction are explicitly
   deferred**; raw detail wins for now. Report: `docs/b1-d16-leg2g-write.md`.
+- **D16 leg-2h outcome — country geometry parity (2026-12-09):** `world_regions.json` is now the
+  **union of each country's adopted admin-1 regions**, so the 3D globe/2D Plan country land and
+  borders share the state-border linework: **201 countries / 4,202 rings / 520,913 points**
+  (old 98,738/1,642; area +0.0218%), written through the new
+  `tools/rebuild_country_geometry.py` dry-run → staging → seal → hash-verified install flow.
+  A **0.002° DNK-only clean** fixes the one real 3D regression (Greenland's 15,552-point union
+  ring is rejected by Godot's triangulator; `diag_mesh_coverage` now shows only the pre-existing
+  ATA polar shortfall). 2D Plan: streamed startup/assembly (max 69–81 ms/frame; 1.75 s cold,
+  per-country ≤ 69 ms) with a 3,600-point per-country LOD that leaves Croatia/Bosnia/Ukraine/
+  Serbia/Spain/Romania exact; 2D texture capped at 2,000 points (1.05 s, `tri_empty=0`); live
+  conquests stay immediate. `world_adjacency.json` **unchanged** — the geometry-derived graph
+  adds 7 pairs (incl. balance-sensitive `RUS-USA`), deferred to a separate gameplay-reviewed leg.
+  Gates: smoke, A3 (vector 102.8 / pixel 98.8 ms), mesh coverage, save migration, split seam,
+  V2DCACHE, B1 economy and 32/32 2D-conquest checks PASS. Report:
+  `docs/d16-country-parity.md`.
 
 ---
 

@@ -3,6 +3,10 @@ extends Node2D
 const MAP_WIDTH = 8192.0
 const MAP_HEIGHT = 4096.0
 const LINE_SCALE = MAP_WIDTH / 4096.0
+## Texture-country LOD: the 8,192 x 4,096 layer cannot resolve more than a few thousand
+## points per country, and Godot's triangulator is superlinear. Countries above the cap are
+## decimated proportionally; small ones (Croatia, Bosnia, Ukraine, ...) are untouched.
+const COUNTRY_TEXTURE_POINT_CAP: int = 2000
 
 # Scale factor: data is lon/lat degrees, lon range=360, lat range=180
 const SCALE_X = MAP_WIDTH / 360.0   # pixels per degree of longitude
@@ -786,18 +790,43 @@ func simplify_polyline(points: PackedVector2Array, epsilon: float) -> PackedVect
 	else:
 		return PackedVector2Array([p1, p2])
 
+## Uniform decimation for the texture-country LOD (keeps vertex order; O(n)).
+func _decimate_ring(points: PackedVector2Array, cap: int) -> PackedVector2Array:
+	if points.size() <= cap:
+		return points
+	var stride := int(ceil(float(points.size()) / float(cap)))
+	if stride < 2:
+		stride = 2
+	var out := PackedVector2Array()
+	var i := 0
+	while i < points.size():
+		out.append(points[i])
+		i += stride
+	return points if out.size() < 3 else out
+
 func scale_polygons():
 	country_polygons_scaled.clear()
 	country_polygons_bounds.clear()
 	country_polygons_closed.clear()
 	country_polygons_triangles.clear()
+	var texture_tri_skipped := 0
 	for code in GameState.countries.keys():
 		var scaled_polys = []
 		var scaled_bounds = []
 		var closed_polys = []
 		var tri_polys = []
-		for poly in GameState.countries[code]["polygons"]:
-			var split_polys = split_polygon_at_meridian(poly, code)
+		var country_total_points := 0
+		for poly: PackedVector2Array in GameState.countries[code]["polygons"]:
+			country_total_points += poly.size()
+		var cap_ratio := 1.0
+		if country_total_points > COUNTRY_TEXTURE_POINT_CAP:
+			cap_ratio = float(COUNTRY_TEXTURE_POINT_CAP) / float(country_total_points)
+		for poly: PackedVector2Array in GameState.countries[code]["polygons"]:
+			var source_poly := poly
+			if cap_ratio < 1.0 and poly.size() > 16:
+				var ring_cap := maxi(16, int(round(float(poly.size()) * cap_ratio)))
+				source_poly = _decimate_ring(poly, ring_cap)
+			var split_polys = split_polygon_at_meridian(source_poly, code)
 			for sub_poly in split_polys:
 				if sub_poly.size() < 3:
 					continue
@@ -843,8 +872,16 @@ func scale_polygons():
 					var offset_polys = Geometry2D.offset_polygon(scaled_poly, 0.1)
 					if not offset_polys.is_empty():
 						for opoly in offset_polys:
+							var o_tris: PackedInt32Array = Geometry2D.triangulate_polygon(opoly)
+							if o_tris.is_empty():
+								# Offset ring still unfillable: keep its outline only.
+								texture_tri_skipped += 1
+								var closed_skip = PackedVector2Array(opoly)
+								closed_skip.append(opoly[0])
+								closed_polys.append(closed_skip)
+								continue
 							scaled_polys.append(opoly)
-							tri_polys.append(Geometry2D.triangulate_polygon(opoly))
+							tri_polys.append(o_tris)
 							# Create closed loop for the offset poly
 							var closed_opoly = PackedVector2Array(opoly)
 							closed_opoly.append(opoly[0])
@@ -859,14 +896,13 @@ func scale_polygons():
 								elif opt.y > omax.y: omax.y = opt.y
 							scaled_bounds.append(Rect2(omin, omax - omin))
 					else:
-						print("TRIANGULATION_FAILED: ", code, " size: ", scaled_poly.size())
-						scaled_polys.append(scaled_poly)
-						tri_polys.append(PackedInt32Array())
-						# Create closed loop
+						# Degenerate ring that neither triangulates nor offsets: keep its
+						# outline for the country border, but never add an unfillable polygon
+						# to the fill mesh (canvas_add_polygon would error every redraw).
+						texture_tri_skipped += 1
 						var closed_loop = PackedVector2Array(scaled_poly)
 						closed_loop.append(scaled_poly[0])
 						closed_polys.append(closed_loop)
-						scaled_bounds.append(Rect2(min_pt, max_pt - min_pt))
 				else:
 					scaled_polys.append(scaled_poly)
 					tri_polys.append(triangles)
@@ -890,6 +926,8 @@ func scale_polygons():
 		)
 
 	_static_meshes_dirty = true
+	if texture_tri_skipped > 0:
+		print("TEXTURE_TRI_SKIP|rings=", texture_tri_skipped, " (outline kept, fill skipped)")
 	# Pre-populate subnational_by_parent index lazily on demand; avoid triangulating 2,515 regions at startup when subdivision borders are off
 	_subnational_scaled_ready = false
 	_sub_scaled_building = false

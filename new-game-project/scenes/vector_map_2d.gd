@@ -33,6 +33,15 @@ const SUBNATIONAL_BUILD_CHUNK: int = 24
 ## world rect. The sub mesh carries 7.5x the country-border vertices, hence the finer cell.
 const SUBNATIONAL_BORDER_CHUNK_SIZE: float = 2000.0
 const COUNTRY_BORDER_CHUNK_SIZE: float = 4000.0
+## 2D Plan per-country polygon budget. The detailed NE country layer is ~521k points; Godot's
+## ear-clipping triangulator is superlinear, so the Plan decimates only countries whose total
+## polygon budget exceeds this cap. Croatia (2,320), Bosnia (616), Ukraine (2,659), Serbia
+## (941), Spain (2,936) and Romania (1,197) stay under it and render exactly; Turkey (3,651)
+## is just over, and the 3D globe always uses the full-detail data.
+const COUNTRY_2D_TOTAL_POINT_CAP: int = 3600
+## Per-frame budget for the streamed 2D country build; at least one country is always
+## processed, and with the 3.6k country LOD each step stays below the 120 ms gate.
+const COUNTRY_STREAM_FRAME_BUDGET_US: int = 8000
 ## Extra world-space margin on the cull rect for the screen-constant ribbon half-width and the
 ## shader end cap at MIN_ZOOM (2.4 / 0.055 ~= 44 world units), plus slack for the rect edges.
 const BORDER_CHUNK_CULL_PAD: float = 128.0
@@ -174,6 +183,24 @@ var _sub_pending_wrap_offsets: Array = []
 var _sub_last_frame_points: int = 0
 var _sub_last_frame_rings: int = 0
 var _built_country_count: int = -1
+## Streamed country build state (startup / 2D entry / dataset reload / conquest). The 201
+## countries are built one or more per frame, then assembled once; the previous country meshes
+## stay visible until the swap. The per-country LOD (COUNTRY_2D_TOTAL_POINT_CAP) keeps each
+## step under the 120 ms frame budget.
+var _country_stream_active: bool = false
+var _country_stream_codes: Array = []
+var _country_stream_idx: int = 0
+## A conquest/dataset change that arrives while the country build is streaming is replayed
+## once the current stream + assembly finish, so no change is silently dropped.
+var _country_rebuild_pending: bool = false
+## Two-phase assembly swap (fill caches, then border meshes) so even the final swap stays
+## under the 120 ms frame budget instead of one ~110-120 ms burst.
+var _assembly_active: bool = false
+var _assembly_phase: int = 0
+var _assembly_fill_verts := PackedVector2Array()
+var _assembly_fill_uvs := PackedVector2Array()
+var _assembly_fill_indices := PackedInt32Array()
+var _assembly_border_accum: Dictionary = {}
 var _colors_dirty: bool = true
 var _grid_dirty: bool = true
 var _highlights_dirty: bool = true
@@ -210,6 +237,13 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED
 	set_process(false)
 	set_process_unhandled_input(false)
+	# setup() may run before or after _ready; if it already started the country prebuild,
+	# re-enable processing (the line above disabled it), otherwise start it here if setup ran.
+	if _country_stream_active:
+		process_mode = Node.PROCESS_MODE_INHERIT
+		set_process(true)
+	elif _main_node != null and _geometry_dirty:
+		_start_vector_geometry(true)
 
 	# Layer -1: Ocean background quad (never needs redrawing on pan/zoom)
 	_ocean_layer = CanvasLayer.new()
@@ -382,6 +416,9 @@ func setup(main_node: Node, map_2d: Node2D) -> void:
 	_map_2d = map_2d
 	_game_rules = get_node_or_null("/root/GameRules")
 	_geometry_dirty = true
+	# Prebuild the country layer during the main menu so the first 2D Plan entry does not pay
+	# for it. The stream is frame-budgeted and leaves the map untouched until assembly.
+	_start_vector_geometry(true)
 
 func mark_geometry_dirty() -> void:
 	_geometry_dirty = true
@@ -389,34 +426,130 @@ func mark_geometry_dirty() -> void:
 		_ensure_geometry_built()
 
 func _ensure_geometry_built() -> void:
-	# Only a changed region dataset may tear down the static sub layer. Conquest/split/merge
-	# changes country ownership + country polygons, not region polygons, so those rebuild the
-	# country fills and keep the committed sub caches + built mesh (alpha.48).
+	# A changed region dataset must always reset the sub layer, even if the startup country
+	# stream is still running: force-restart the country stream instead of dropping the change.
 	if _sub_dataset_revision_seen != int(GameState.subnational_dataset_revision):
-		build_vector_geometry()
+		_start_vector_geometry(true, true)
 		# A live 2D Plan must not be left blank after a dataset reload: restart the stream
 		# immediately. At startup is_active is still false here; the zoom sync starts it.
 		if is_active and _map_2d != null and bool(_map_2d.get("show_subdivisions")):
 			_ensure_subnational_built()
-	elif _geometry_dirty or _built_country_count != GameState.countries.size():
-		_rebuild_country_geometry()
+		return
+	if _country_stream_active or _assembly_active:
+		if _geometry_dirty or _built_country_count != GameState.countries.size():
+			if is_active:
+				# A live conquest must update immediately; abandon the in-flight startup/
+				# reload stream and rebuild synchronously (cache hits make it cheap).
+				_country_stream_active = false
+				_assembly_active = false
+				_assembly_phase = 0
+				_country_rebuild_pending = false
+				_rebuild_country_geometry()
+			else:
+				_country_rebuild_pending = true
+		return
+	if _geometry_dirty or _built_country_count != GameState.countries.size():
+		if is_active:
+			# Live conquest/split/merge: rebuild the touched countries now (the per-country
+			# cache and 3.6k LOD keep this under the frame gate; the previous mesh stays valid
+			# until the swap). Startup and dataset reloads still use the streamed path.
+			_rebuild_country_geometry()
+		else:
+			_start_vector_geometry(false)
 
+## Synchronous full build for tools/diagnostics (never used by the live game path).
 func build_vector_geometry() -> void:
 	_rebuild_vector_geometry(true)
 
-## Country-only rebuild used by the conquest path (mark_geometry_dirty). The static subnational
-## stream, its committed pick caches and the finished border mesh are left untouched.
+## Synchronous country-only rebuild used by diagnostics and the live conquest path (immediate
+## palette/fill swap; only touched countries miss the cache, so it stays under the frame gate).
 func _rebuild_country_geometry() -> void:
 	_rebuild_vector_geometry(false)
 
+## Processes the streamed country build: at least one country per frame, then more until the
+## budget is exhausted; the expensive assembly/swap happens once when every country is done.
+func _process_country_stream() -> void:
+	if not _country_stream_active:
+		return
+	var debug_stream := OS.get_environment("COUNTRY_STREAM_DEBUG") == "1"
+	var t0 := Time.get_ticks_usec()
+	var first_code := ""
+	var processed := 0
+	while _country_stream_idx < _country_stream_codes.size():
+		var code := String(_country_stream_codes[_country_stream_idx])
+		if first_code == "":
+			first_code = code
+		if GameState.countries.has(code):
+			var palette_id: int = mini(_country_stream_idx, PALETTE_SIZE - 1)
+			_ensure_country_geo_2d(code, palette_id)
+		_country_stream_idx += 1
+		processed += 1
+		if processed >= 1 and Time.get_ticks_usec() - t0 >= COUNTRY_STREAM_FRAME_BUDGET_US:
+			break
+	if debug_stream:
+		print("COUNTRY_STREAM|ms=", snappedf(float(Time.get_ticks_usec() - t0) / 1000.0, 0.1),
+			"|countries=", processed, "|idx=", _country_stream_idx, "|first=", first_code)
+	if _country_stream_idx >= _country_stream_codes.size():
+		_country_stream_active = false
+		_assembly_active = true
+		_assembly_phase = 0
+
 func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
+	# Synchronous path for tools/diagnostics. The live game uses _start_vector_geometry()
+	# so the 201-country build is spread across frames instead of one multi-second freeze.
+	_prepare_vector_rebuild(rebuild_subnational)
+	var next_palette_id := 0
+	for code: String in GameState.countries.keys():
+		var palette_id: int = mini(next_palette_id, PALETTE_SIZE - 1)
+		next_palette_id += 1
+		_ensure_country_geo_2d(code, palette_id)
+	_assemble_vector_caches()
+
+## Kicks off the streamed country build used by the live game (startup / 2D entry / reload).
+## The previous finished country meshes stay on screen until the stream completes and
+## _assemble_vector_caches() swaps them in.
+func _start_vector_geometry(rebuild_subnational: bool, force: bool = false) -> void:
+	if (_country_stream_active or _assembly_active) and not force:
+		return
+	if force and (_country_stream_active or _assembly_active):
+		# A forced restart (dataset reload) abandons the in-flight stream/assembly; the
+		# per-country cache keeps completed entries, so the replacement stream is cheap.
+		_country_stream_active = false
+		_assembly_active = false
+		_assembly_phase = 0
+	_country_rebuild_pending = false
+	_prepare_vector_rebuild(rebuild_subnational)
+	_country_stream_codes = GameState.countries.keys()
+	_country_stream_idx = 0
+	_country_stream_active = true
+	process_mode = Node.PROCESS_MODE_INHERIT
+	set_process(true)
+
+func _prepare_vector_rebuild(rebuild_subnational: bool) -> void:
 	_geometry_dirty = false
 	_built_country_count = GameState.countries.size()
 	_last_pick_country = ""
 	_last_pick_sub = ""
 	_last_hover_country = ""
 	_last_hover_sub = ""
+	if rebuild_subnational:
+		_reset_subnational_geometry()
+	else:
+		# Region polygons are static: keep the committed caches/mesh and only re-derive the
+		# parent -> region pick index from them (cheap; no stream restart).
+		_reindex_sub_by_parent()
+	if _overlay_control and _overlay_control.has_method("clear_text_caches"):
+		_overlay_control.clear_text_caches()
 
+## Builds the batched fill/border meshes and the pick caches from the per-country entries
+## already present in _country_geo_cache. Synchronous wrapper for tools; the live stream uses
+## the two phases separately so neither frame exceeds the 120 ms gate.
+func _assemble_vector_caches() -> void:
+	_assemble_begin()
+	_assemble_fill_pass()
+	_assemble_border_pass()
+
+func _assemble_begin() -> void:
 	country_merc_polys.clear()
 	country_merc_closed.clear()
 	country_merc_bounds.clear()
@@ -425,31 +558,15 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 	_country_palette_ids.clear()
 	_country_border_meshes.clear()
 	_country_wrap_offsets.clear()
-
 	_capital_merc_cache.clear()
+	_assembly_fill_verts = PackedVector2Array()
+	_assembly_fill_uvs = PackedVector2Array()
+	_assembly_fill_indices = PackedInt32Array()
+	_assembly_border_accum = {}
 
-	if rebuild_subnational:
-		_reset_subnational_geometry()
-	else:
-		# Region polygons are static: keep the committed caches/mesh and only re-derive the
-		# parent -> region pick index from them (cheap; no stream restart).
-		_reindex_sub_by_parent()
-
-	if _overlay_control and _overlay_control.has_method("clear_text_caches"):
-		_overlay_control.clear_text_caches()
-
-	var fill_verts := PackedVector2Array()
-	var fill_uvs := PackedVector2Array()
-	var fill_indices := PackedInt32Array()
-
-	# Per-chunk country border accumulator (chunk key -> arrays with chunk-local indices).
-	var country_chunk_accum: Dictionary = {}
-
+## Phase 1: pick caches + the batched country fill mesh arrays.
+func _assemble_fill_pass() -> void:
 	var next_palette_id: int = 0
-
-	# 1. Build batched GPU country fill mesh & batched country border mesh.
-	#    Per-country chunks are cached: unchanged countries reuse their geometry and
-	#    pick arrays; only the countries a conquest touched are recomputed.
 	for code: String in GameState.countries.keys():
 		var palette_id: int = mini(next_palette_id, PALETTE_SIZE - 1)
 		next_palette_id += 1
@@ -468,36 +585,38 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 		var fv: PackedVector2Array = entry["fill_verts"]
 		var fuv: PackedVector2Array = entry["fill_uvs"]
 		var fi: PackedInt32Array = entry["fill_indices"]
-		var fill_base := fill_verts.size()
-		fill_verts.append_array(fv)
-		fill_uvs.append_array(fuv)
+		var fill_base := _assembly_fill_verts.size()
+		_assembly_fill_verts.append_array(fv)
+		_assembly_fill_uvs.append_array(fuv)
 		for idx: int in fi:
-			fill_indices.append(fill_base + idx)
+			_assembly_fill_indices.append(fill_base + idx)
 
-		# Assemble outer borders + wraps into the per-chunk country border meshes. Each
-		# country's already-partitioned chunk arrays are appended (rebasing local indices).
-		var border_chunks: Dictionary = entry["border_chunks"]
+## Phase 2: per-chunk country border arrays, then the mesh upload and final caches.
+func _assemble_border_pass() -> void:
+	for code: String in GameState.countries.keys():
+		var entry: Dictionary = _country_geo_cache.get(code, {})
+		var border_chunks: Dictionary = entry.get("border_chunks", {})
 		for chunk_key: Vector2i in border_chunks.keys():
-			_append_chunk_arrays(country_chunk_accum, chunk_key, border_chunks[chunk_key])
+			_append_chunk_arrays(_assembly_border_accum, chunk_key, border_chunks[chunk_key])
 
 	# Drop cached chunks for countries that no longer exist (merge-back removes children).
 	for code in _country_geo_cache.keys():
 		if not GameState.countries.has(code):
 			_country_geo_cache.erase(code)
 
-	if fill_verts.size() >= 3 and fill_indices.size() >= 3:
+	if _assembly_fill_verts.size() >= 3 and _assembly_fill_indices.size() >= 3:
 		var fill_mesh := ArrayMesh.new()
 		var f_arrays := []
 		f_arrays.resize(Mesh.ARRAY_MAX)
-		f_arrays[Mesh.ARRAY_VERTEX] = fill_verts
-		f_arrays[Mesh.ARRAY_TEX_UV] = fill_uvs
-		f_arrays[Mesh.ARRAY_INDEX] = fill_indices
+		f_arrays[Mesh.ARRAY_VERTEX] = _assembly_fill_verts
+		f_arrays[Mesh.ARRAY_TEX_UV] = _assembly_fill_uvs
+		f_arrays[Mesh.ARRAY_INDEX] = _assembly_fill_indices
 		fill_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, f_arrays)
 		_fill_mesh_instance.mesh = fill_mesh
 	else:
 		_fill_mesh_instance.mesh = null
 
-	_finalize_country_border_chunks(country_chunk_accum)
+	_finalize_country_border_chunks(_assembly_border_accum)
 
 	# Precompute capital Mercator coordinates
 	for code: String in GameState.capital_cities.keys():
@@ -508,6 +627,49 @@ func _rebuild_vector_geometry(rebuild_subnational: bool) -> void:
 	_colors_dirty = true
 	_grid_dirty = true
 	_highlights_dirty = true
+
+## Advances the streamed two-phase assembly by one phase per frame.
+func _process_assembly_step() -> void:
+	if not _assembly_active:
+		return
+	var debug_stream := OS.get_environment("COUNTRY_STREAM_DEBUG") == "1"
+	var t0 := Time.get_ticks_usec()
+	if _assembly_phase == 0:
+		_assemble_begin()
+		_assemble_fill_pass()
+		_assembly_phase = 1
+	else:
+		_assemble_border_pass()
+		_assembly_phase = 2
+	if debug_stream:
+		print("COUNTRY_STREAM|ASSEMBLY_PHASE|", _assembly_phase,
+			"|ms=", snappedf(float(Time.get_ticks_usec() - t0) / 1000.0, 0.1))
+	if _assembly_phase >= 2:
+		_assembly_active = false
+		if _country_rebuild_pending:
+			# A conquest/dataset change landed during the build: replay it now instead of
+			# leaving the swapped meshes stale until some later event.
+			_country_rebuild_pending = false
+			_start_vector_geometry(false)
+		elif not is_active:
+			process_mode = Node.PROCESS_MODE_DISABLED
+			set_process(false)
+
+## Uniform decimation for the 2D Plan country LOD. Dropping vertices in order keeps the ring
+## simple for ordinary coastlines (no chord is moved across a concavity) and is O(n).
+func _decimate_ring(points: PackedVector2Array, cap: int) -> PackedVector2Array:
+	if points.size() <= cap:
+		return points
+	var stride := int(ceil(float(points.size()) / float(cap)))
+	if stride < 2:
+		stride = 2
+	var out := PackedVector2Array()
+	var i := 0
+	while i < points.size():
+		out.append(points[i])
+		i += stride
+	return points if out.size() < 3 else out
+
 
 ## Returns the cached per-country 2D geometry entry, rebuilding it only when its
 ## palette id (baked into the fill UVs) or polygon content changed. The compute part
@@ -533,8 +695,23 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 	var total_bounds := Rect2()
 	var has_total := false
 
+	var total_points := 0
+	for poly: PackedVector2Array in c_data["polygons"]:
+		total_points += poly.size()
+	# 2D Plan country LOD: Godot's triangulator is superlinear, so a 20k+ point country ring
+	# costs ~1 s alone. Countries whose total polygon budget exceeds the cap are decimated
+	# proportionally per ring; the small/medium countries around the playable map (Croatia,
+	# Bosnia, Ukraine, Serbia, Spain, Romania, ...) stay under the cap and exact.
+	var cap_ratio := 1.0
+	if total_points > COUNTRY_2D_TOTAL_POINT_CAP:
+		cap_ratio = float(COUNTRY_2D_TOTAL_POINT_CAP) / float(total_points)
+
 	for raw_poly: PackedVector2Array in c_data["polygons"]:
-		var split_list := _split_at_meridian(raw_poly, code)
+		var source_poly := raw_poly
+		if cap_ratio < 1.0 and raw_poly.size() > 16:
+			var ring_cap := maxi(16, int(round(float(raw_poly.size()) * cap_ratio)))
+			source_poly = _decimate_ring(raw_poly, ring_cap)
+		var split_list := _split_at_meridian(source_poly, code)
 		for sub_poly: PackedVector2Array in split_list:
 			if sub_poly.size() < 3:
 				continue
@@ -996,7 +1173,13 @@ func exit_mode() -> Vector2:
 	camera_2d.enabled = false
 	set_process(false)
 	set_process_unhandled_input(false)
-	process_mode = Node.PROCESS_MODE_DISABLED
+	if _country_stream_active or _assembly_active:
+		# Let an in-flight country build finish in the background; it restores DISABLED
+		# itself when it completes (is_active is already false here).
+		process_mode = Node.PROCESS_MODE_INHERIT
+		set_process(true)
+	else:
+		process_mode = Node.PROCESS_MODE_DISABLED
 	return center_ll
 
 func focus_on_lon_lat(lon: float, lat: float) -> void:
@@ -1038,6 +1221,10 @@ func get_center_lon_lat() -> Vector2:
 	return Vector2.ZERO
 
 func _process(delta: float) -> void:
+	if _country_stream_active:
+		_process_country_stream()
+	if _assembly_active:
+		_process_assembly_step()
 	if not is_active:
 		return
 

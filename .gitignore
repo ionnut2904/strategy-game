@@ -94,3 +94,12 @@ __pycache__/
 # D16 leg-2g gated-write workspace (staging, seal manifest, pre-raw baseline, backups);
 # regenerate with: python new-game-project/tools/regenerate_regions_v12.py --keep-all --write-staging
 /d16_leg2g_out/
+# D16 leg-2h country-geometry parity workspace (staging/seal/install + scratch candidates);
+# regenerate with: python new-game-project/tools/rebuild_country_geometry.py --write-staging
+/d16_country_out/
+/d16_country_candidate/
+/d16_country_candidate_build.py
+/d16_country_simplify.py
+/d16_country_adjacency.py
+/d16_dnk_variants.json
+/d16_country_save_appdata/
