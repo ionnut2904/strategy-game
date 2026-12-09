@@ -26,10 +26,12 @@ just under 1.3M subnational points).**
   69.6 ms**; assembly is split into fill (65–79 ms), border chunks by country (8–15 ms/frame)
   and the final swap (37–39 ms). The old 3,600-point cap remains only as the fallback for
   **dynamically split/merge children**, whose geometry is not in the static cache. The
-  always-on dark base border keeps a 20k per-country budget and is drawn under the
-  full-detail admin-1 border; the visible country border/hover and fill are full detail.
-  Live conquests still rebuild the touched countries synchronously for an immediate palette
-  swap; a change that lands mid-stream is replayed after the current assembly.
+  always-on dark base border keeps a **60k** per-country budget (RUS/USA/GBR/UKR full; CAN
+  60k of 67.8k) and is drawn at **0.70** screen-relative half-width under the full admin-1
+  border's 0.78, so it no longer forms a wider dark fringe around the state line; the visible
+  country border/hover/selection and fill are full detail. Live conquests still rebuild the
+  touched countries synchronously for an immediate palette swap; a change that lands
+  mid-stream is replayed after the current assembly.
 - **`scenes/map_2d.gd`** — the 8,192×4,096 palette/texture path gets a **2,000-point
   per-country cap** (the 3D texture cannot resolve more) and stops adding untriangulable
   degenerate rings to the fill mesh; 25 such rings keep their outline only, `tri_empty=0` and
@@ -61,28 +63,31 @@ just under 1.3M subnational points).**
   antimeridian-safe to dissolve); its 3D coverage limitation predates and is unchanged.
 - **2D Plan vs 3D**: the 3D globe always uses the full union (except the DNK clean); the 2D
   Plan base countries now use the same full union for fill, picking and the hover/selection
-  outline (the visible thick white border), so they share the admin-1 linework. Only the
+  outline (the visible thick white border), so they share the admin-1 linework. A conversion
+  check confirms the country polygons and the union of the installed regions are
+  geometrically identical (symmetric difference 0, Hausdorff distance 0 for RUS/GBR/UKR/CAN/
+  USA/HRV; GEOS drops a few collinear vertices, which does not change the line). Only the
   dynamic conquest-split children fall back to the capped live path, and the always-on dark
-  base border (covered by the state border) keeps a 20k budget.
+  base border (narrower than the state border) keeps a 60k budget.
 
 ### Verified
-- **Country build frame budget PASS**: cache load **19–23 ms**; streamed startup 39–40
-  frames, **max 69.6–71.6 ms**, avg ~19 ms; assembly fill **65–79 ms**, border chunks
-  **8–15 ms/frame**, final swap **37–39 ms**; every measured step under 120 ms. Live conquest
-  (synchronous path) ~214 ms with the full-detail fill (old capped path ~121 ms); the strict
-  A3 gate is subnational.
-- **2D Plan**: full-detail cold build **0.91–0.96 s**, **520,683 Mercator points / 2,646,837
-  fill indices**; per-country worst **57–64 ms** (old full-detail prototype: 7.3 s / 1.9 s
-  worst; capped prototype: 1.75 s). **2D texture**: 1.04–1.14 s, `tri_empty=0`.
+- **Country build frame budget PASS**: cache load **19–27 ms**; streamed startup 39–40
+  frames, **max 69.6–113 ms**, avg ~20 ms; assembly fill **65–79 ms**, border chunks
+  **8–17 ms/frame**, final swap **37–62 ms**; every measured step under 120 ms. Live conquest
+  (synchronous path) ~270 ms with the full-detail fill + 60k base border (old capped path
+  ~121 ms); the strict A3 gate is subnational.
+- **2D Plan**: full-detail cold build **0.91–1.10 s**, **520,683 Mercator points / 2,646,837
+  fill indices**; per-country worst **57–101 ms** (RUS 100.6, USA 99.9, CAN 79.3 at the 60k
+  base-border budget). **2D texture**: 1.04–1.14 s, `tri_empty=0`.
 - **3D globe**: full boots in **357–388 ms** (one-time; in-play rebuilds stream with the
   existing budget); land verts 560,924 / indices 1,774,227 / border verts 1,033,072.
-- **A3 120 ms gate PASS** on the unchanged subnational dataset (vector max 95.0 ms, pixel
-  101.7 ms). Smoke `--quit-after 130` exit 0, `Loaded 201 countries / 4,591 subnational
-  regions / 174 capital cities`, no `SCRIPT ERROR`, no `TRIANGULATION_FAILED`, no
-  `Invalid polygon data`.
+- **A3 120 ms gate PASS** on the unchanged subnational dataset (vector max 100.1 ms, pixel
+  105.2 ms). Smoke `--quit-after 130` exit 0, `Loaded 201 countries / 4,591 subnational
+  regions / 174 capital cities`, `COUNTRY2D|CACHE` 201 countries, no `SCRIPT ERROR`, no
+  `TRIANGULATION_FAILED`, no `Invalid polygon data`.
 - **`diag_mesh_coverage`**: only ATA (pre-existing); **`diag_split_seam`** PASS (area ratio
   1.0, 0 interior seams); **`diag_b1_save_migration`** PASS; **`diag_b1_economy`** PASS;
-  **`diag_vector2d_cache_verify`** PASS (cold 0.91 s / warm 208 ms / conquest 214 ms);
+  **`diag_vector2d_cache_verify`** PASS (cold 1.10 s / warm 253 ms / conquest 270 ms);
   **`diag_2d_sub_conquest_visible`** **32/32 PASS** (including dataset reload during the
   startup country stream).
 

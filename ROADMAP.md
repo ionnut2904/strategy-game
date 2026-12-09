@@ -160,15 +160,18 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   ring is rejected by Godot's triangulator; `diag_mesh_coverage` now shows only the pre-existing
   ATA polar shortfall). 2D Plan: **full-detail base-country fill/pick/hover** from the new
   `assets/world_country_2d.bin` offline cache (520,683 merc points / 2,646,837 indices; cache
-  load 19–23 ms), streamed startup (max ~70 ms/frame) and phased assembly (fill 65–79 ms,
-  border chunks 8–15 ms/frame, swap 37–39 ms; ~0.93 s cold, worst country ~63 ms). The
-  3,600-point cap remains only for dynamic split children; the dark base border keeps a 20k
-  budget under the full admin-1 border. 2D texture capped at 2,000 points (1.05 s,
-  `tri_empty=0`); live conquests stay immediate. `world_adjacency.json` **unchanged** — the
-  geometry-derived graph adds 7 pairs (incl. balance-sensitive `RUS-USA`), deferred to a
-  separate gameplay-reviewed leg. Gates: smoke, A3 (vector 95.0 / pixel 101.7 ms), mesh
-  coverage, save migration, split seam, V2DCACHE, B1 economy and 32/32 2D-conquest checks
-  PASS. Report: `docs/d16-country-parity.md`.
+  load 19–27 ms), streamed startup (max ~113 ms/frame) and phased assembly (fill 65–79 ms,
+  border chunks 8–17 ms/frame, swap 37–62 ms; ~1.10 s cold, worst country ~101 ms). A
+  conversion check confirms the country polygons equal the union of the installed regions
+  (symmetric difference 0, Hausdorff 0 for RUS/GBR/UKR/CAN/USA/HRV). The 3,600-point cap
+  remains only for dynamic split children; the dark base border keeps a 60k budget
+  (RUS/USA/GBR/UKR full; CAN 60k) at 0.70 width under the full admin-1 border's 0.78, so it
+  cannot fringe the state line. 2D texture capped at 2,000 points (1.05 s, `tri_empty=0`);
+  live conquests stay immediate. `world_adjacency.json` **unchanged** — the geometry-derived
+  graph adds 7 pairs (incl. balance-sensitive `RUS-USA`), deferred to a separate
+  gameplay-reviewed leg. Gates: smoke, A3 (vector 100.1 / pixel 105.2 ms), mesh coverage,
+  save migration, split seam, V2DCACHE, B1 economy and 32/32 2D-conquest checks PASS. Report:
+  `docs/d16-country-parity.md`.
 
 ---
 

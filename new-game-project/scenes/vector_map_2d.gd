@@ -39,10 +39,11 @@ const COUNTRY_BORDER_CHUNK_SIZE: float = 4000.0
 ## detail; this cap only protects the frame budget on dynamically generated geometry.
 const COUNTRY_2D_TOTAL_POINT_CAP: int = 3600
 ## The offline fill cache makes the country fill/pick/hover rings full detail. The always-on
-## dark base border is drawn under the full-detail admin-1 border (which covers it) and is
-## still decimated per country for the 120 ms frame gate; 20k keeps huge countries visually
-## indistinguishable at the styles where the dark border is visible.
-const COUNTRY_BORDER_LIVE_TOTAL_CAP: int = 20000
+## dark base border is drawn under the full-detail admin-1 border at a narrower width (0.70 vs
+## the state border's 0.78 screen-relative half-width), so it cannot form a dark fringe around
+## the state line. Its per-country budget is 60k: RUS/USA/GBR/UKR are full; CAN (67.8k) is
+## 60k. The visible country border (hover/selection) is full detail.
+const COUNTRY_BORDER_LIVE_TOTAL_CAP: int = 60000
 ## Per-frame budget for the streamed 2D country build; at least one country is always
 ## processed. With the full-detail fill cache and the 20k base-border budget, every measured
 ## step (stream max ~70 ms, assembly max ~67 ms) stays below the 120 ms gate.
@@ -1520,7 +1521,7 @@ func _process(delta: float) -> void:
 
 func _update_zoom_shader_uniforms(zoom: float) -> void:
 	var inv_z := 1.0 / maxf(0.01, zoom)
-	_country_border_mat.set_shader_parameter("half_width_world", 1.15 * inv_z)
+	_country_border_mat.set_shader_parameter("half_width_world", 0.70 * inv_z)
 
 	var show_sub := _map_2d != null and bool(_map_2d.get("show_subdivisions"))
 	var sub_alpha := 0.74 if show_sub else 0.0

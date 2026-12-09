@@ -60,8 +60,12 @@ countries, with the expensive triangulation precomputed offline:
   **assembly split into fill arrays (65–79 ms), border chunks by country (8–15 ms/frame) and
   the final swap (37–39 ms)**. The previous finished map stays visible until the swap.
 - The visible country border/hover uses the full rings. The always-on **dark base border**
-  is the only part under a 20k per-country budget; the full admin-1 border is drawn over it,
-  so it is not the line the user sees.
+  is the only part under a **60k per-country budget** (RUS/USA/GBR/UKR full; CAN 60k of
+  67.8k); it is drawn at **0.70** screen-relative half-width under the state border's 0.78,
+  so it cannot form a wider dark fringe around the full admin-1 line. A conversion check
+  verifies the country polygons and the union of the installed regions are geometrically
+  identical (symmetric difference 0, Hausdorff distance 0 for RUS/GBR/UKR/CAN/USA/HRV; GEOS
+  drops a few collinear vertices, which does not change the line).
 - Live conquests rebuild the touched countries synchronously for an immediate palette swap;
   a change that lands during a stream is replayed after the current assembly
   (`_country_rebuild_pending`) instead of being dropped. A dataset reload always
@@ -76,13 +80,13 @@ mesh (25 rings, `tri_empty=0`, no `Invalid polygon data` errors).
 
 | path | result |
 |---|---|
-| cache load | **19–23 ms** (201 countries) |
-| streamed 2D country build | 39–40 frames, **max 69.6–71.6 ms**, avg ~19 ms |
-| assembly fill / border steps / swap | **65–79 ms / 8–15 ms per frame / 37–39 ms** |
-| 2D Plan cold (sync diagnostic) | **0.91–0.96 s**; 520,683 merc points / 2,646,837 indices; worst country **57–64 ms** |
+| cache load | **19–27 ms** (201 countries) |
+| streamed 2D country build | 39–40 frames, **max 69.6–113 ms**, avg ~20 ms |
+| assembly fill / border steps / swap | **65–79 ms / 8–17 ms per frame / 37–62 ms** |
+| 2D Plan cold (sync diagnostic) | **0.91–1.10 s**; 520,683 merc points / 2,646,837 indices; worst country **57–101 ms** |
 | 2D texture cold | **1.04–1.14 s**, `tri_empty=0` |
 | 3D full boot | **357–388 ms** (was 109–114 ms on the coarse layer) |
-| live 2D conquest (sync) | ~214 ms (full-detail assembly; old capped path ~121 ms) |
+| live 2D conquest (sync) | ~270 ms (full-detail fill + 60k base border; old capped path ~121 ms) |
 
 Every streamed/assembly frame is under the 120 ms gate. The 3D boot is a one-time cost;
 in-play 3D rebuilds use the pre-existing stream budget. The sync conquest is the diagnostic
@@ -93,12 +97,12 @@ path; it is the next optimization target if the live hitch matters.
 - smoke `--quit-after 130`: exit 0, `Loaded 201 countries / 4,591 subnational regions / 174
   capital cities`, `COUNTRY2D|CACHE` 201 countries, no `SCRIPT ERROR`,
   `TRIANGULATION_FAILED` or `Invalid polygon data`.
-- A3 chunk budget: **PASS** — vector max 95.0 ms, pixel max 101.7 ms (gate 120).
-- `diag_mesh_coverage`: only ATA (pre-existing 5,986.66 deg²); no new missing country.
+- A3 chunk budget: **PASS** — vector max 100.1 ms, pixel max 105.2 ms (gate 120).
+- `diag_mesh_coverage`: only ATA (pre-existing 5,986.47 deg²); no new missing country.
 - `diag_split_seam`: PASS — area ratio 1.0, 0 interior seams, selection outline consistent.
 - `diag_b1_save_migration`: PASS — removed-region remap, legacy defaults.
 - `diag_b1_economy`: PASS — region sums, income, manpower/mobilize, tick.
-- `diag_vector2d_cache_verify`: PASS — cold 0.91 s / warm 208 ms / conquest 214 ms; warm ==
+- `diag_vector2d_cache_verify`: PASS — cold 1.10 s / warm 253 ms / conquest 270 ms; warm ==
   cold byte-identical, a real content change rebuilds, prune correct.
 - `diag_2d_sub_conquest_visible`: **32/32 PASS**, including dataset reload during the startup
   country stream.
