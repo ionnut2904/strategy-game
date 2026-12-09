@@ -162,7 +162,10 @@ def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # sort_keys keeps regeneration diffs small and deterministic.
     text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False)
-    path.write_text(text + "\n", encoding="utf-8")
+    # Force LF: the repo stores these assets with eol=lf and world_stats records the region
+    # file's SHA-256, so platform-newline translation would make the committed hash drift.
+    with path.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(text + "\n")
 
 
 def read_csv_rows(path: Path) -> list[dict[str, str]]:

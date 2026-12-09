@@ -2,6 +2,205 @@
 
 All notable changes to the **Strategic World Conquest** project will be documented in this file.
 
+## [2.0.0-alpha.57] - 2026-12-09
+
+**D16: raw Natural Earth admin-1 adopted — 4,591 subnational regions (4,590 atoms + KAZ-17
+Baikonur), the exact map Region Studio renders. No merging, no value-equalization, no
+simplification. Optimization and region-count reduction are explicitly deferred.**
+
+### Changed
+- **`assets/world_regions_subnational.json`** — **4,591 regions / 8,511 rings / 1,285,398 points**,
+  exact `{id,name,parent_country,center_2d,polygons}` schema; supersedes the 1,086-region dataset.
+  Natural Earth source detail is now shipped directly (TUR 81, ESP 52, ROU 42, FRA 121, GBR 280,
+  USA 73 regions), so the former merged blobs are gone by construction.
+- **`assets/region_id_map.json`** — 4,752/4,752 legacy ids resolve (4,590 identity); reverse
+  max-overlap/nearest ownership computed for all 4,591 new regions (4,414 overlap, 177 nearest,
+  0 missing). Every current 1,086-region save id also exists in the raw dataset.
+- **`assets/world_stats.json`**, **`assets/coverage_report.json`**,
+  **`assets/region_populations.json`**, **`assets/region_features.json`** — rebuilt from the new
+  geometry: 4,591 regions, population **8,151,314,661** in the country, region and hook sums,
+  4,572 regions with population (19 zero), KAZ-17 66,877 population / 36,175 urban centre.
+- **`assets/world_adjacency.json`** — unchanged (201 countries, same SHA-256).
+
+### Added
+- **`tools/regenerate_regions_v12.py --keep-all`** (+ `--write-staging`, `--seal-staging`,
+  `--install-authoritative`) and the matching `regenerate_regions_v12.gd` passthrough: raw
+  emission of every source atom, keyhole-host locking (41 host regions / 44 keyholed holes, 0 ring
+  changes), the Vatican tiny-feature floor, KAZ-17 from `map-editor/data/baikonur_region.json`, a
+  pinned pre-raw save-migration baseline, a hash-sealed install with backup/rollback, and LF JSON
+  output for hash stability.
+- **`generate_world_stats.py`** now writes LF JSON (the repo stores these assets with `eol=lf`;
+  this keeps the committed blob hash, `world_stats.meta.region_basis.sha256` and the installed
+  bytes identical).
+
+### Verified
+- **A3 120 ms gate PASS** on the authoritative dataset (six runs): vector max 87.2–97.6 ms, pixel
+  max 95.8–117.2 ms (worst headroom 2.8 ms). Smoke `--quit-after 120` exit 0 with
+  `Loaded 201 countries / 4,591 subnational regions / 174 capital cities`, no `SCRIPT ERROR` and
+  no `TRIANGULATION_FAILED`.
+- **Save migration `SAVEMIG_PASS failures=0`**; hooks/coverage PASS; `SPLITOPS_PASS` (18 checks)
+  and `SEAM_DONE` (the alpha.51 split/merge fix exercised together with this write);
+  `B1ECON_PASS`; `V2DCACHE_PASS`; keyhole 44/44 excluded in lon/lat and pixel, 44 slits, 0
+  keyhole-ring triangulation failures; Python and Godot validators PASS (0 schema errors, 0 bad
+  centres).
+- **21 source-inherited raw-ring triangulation failures retained/reported** (20 sub-pixel islands
+  + DNK-8 Sermersooq 107.78°²); dropping the sub-pixel rings would erase Monaco/Gibraltar/Macau.
+  None are keyhole rings, and the shipped subnational render paths do not triangulate fills.
+- Full report: `docs/b1-d16-leg2g-write.md`.
+
+## [2.0.0-alpha.56] - 2026-12-09
+
+**Map editor: restored the Baikonur lease as editable KAZ-17, removing the unexplained hole in
+Qyzylorda and raising the bundled map to 4,591 regions. Tooling only — game runtime and assets are
+untouched.**
+
+### Added
+- **`map-editor/data/baikonur_region.json`**: the Natural Earth “Baykonur lease in Qyzylorda”
+  feature (64-point polygon, `adm0_a3 = KAB`) converted to the native region schema as `KAZ-17`
+  “Baikonur”, parent `KAZ`.
+- **Build integration**: when building the default admin-1 source, `build_editor.mjs` merges the
+  correction into the compact map before gzip/base64 embedding. Custom `--source` maps are left
+  unchanged. Missing correction asset fails clearly.
+- The bundled editor now has **4,591 regions / 1,285,398 points / 8,511 rings**; country picker
+  KAZ lists **17 regions**; Baikonur is selectable, recolourable, mergeable, and deletable.
+
+### Why
+Natural Earth’s Qyzylorda polygon has a keyhole hole for the leased cosmodrome, and a separate
+`KAB`-coded feature. The game’s 201-country conversion dropped the `KAB` feature because it is not
+a supported country code, leaving the hole visible as an empty cutout. Restoring the lease as KAZ-17
+fills it without hiding the enclave. Deleting KAZ-17 re-exposes Qyzylorda’s source hole (expected).
+
+### Verified
+- Headless Chromium: 4,591 regions load; `store.pickAt(63.383897, 45.97833)` returns only
+  **KAZ-17 Baikonur**; the formerly empty center is filled; inspector shows Baikonur (KAZ-17 · KAZ,
+  64 points, 1 ring, 0.755 deg²); Data country filter KAZ shows 17 rows including Baikonur and
+  Kyzylorda; zero page/console errors. US states and the 73-region US country view remain unchanged.
+
+## [2.0.0-alpha.55] - 2026-12-09
+
+**Map editor: dialog actions no longer depend on native HTML form submissions. Fixes Create zone
+appearing dead inside a sandboxed preview (the merge dialog opened, but the form submit was
+blocked). Tooling only — game runtime and assets are untouched.**
+
+### Fixed
+- **Create zone / Download JSON / Confirm / Done** are now `type="button"` controls with direct
+  click handlers (plus Enter handling in the merge/export dialogs) instead of form `submit`
+  buttons. Sandboxed iframe previews without `allow-forms` block native form submissions, which
+  made the dialog open but do nothing when Create zone was clicked.
+- The confirm dialog’s Cancel and Confirm actions are script-driven too, so delete confirmations
+  and discard prompts work in the same previews. The help dialog’s Done button uses the existing
+  scripted close path.
+- Form `submit` listeners remain as harmless fallbacks; no `type="submit"` controls remain in the
+  editor.
+
+### Verified
+- **Sandboxed iframe** (`sandbox="allow-scripts allow-same-origin"`, i.e. forms blocked): the
+  merge dialog opened, **Create zone** and **Enter** both merged California + Nevada correctly, and
+  the confirm dialog’s Cancel/Confirm buttons worked. No page/console errors.
+- Normal Chrome: inspector merge button → Create zone click still merges; **Download JSON**
+  produces `ne_10m_admin_1_states_provinces-edited.json` and closes the export dialog.
+
+## [2.0.0-alpha.54] - 2026-12-09
+
+**Map editor: merge controls now always respond and explain their precondition. Tooling only —
+game runtime and assets are untouched.**
+
+### Changed
+- Added an always-visible **Merge** control to the top bar. With two or more regions selected it
+  opens the merge dialog; with fewer it shows a guidance toast (“Shift/Ctrl-click another region,
+  or drag a box”) instead of appearing to do nothing. The button label includes the current count.
+- Added a **Merge with another region…** action to the single-selection inspector, a **Merge
+  selected** action to the Data tab, and made the Zones-tab merge buttons clickable when the
+  selection is too small so they also show guidance rather than sitting disabled.
+- **Ctrl/Cmd-click** is now additive/toggle for map marquee and Data-list selection (plain map
+  click already supported it); Shift continues to work. Status hints and help now say
+  “Shift / Ctrl”.
+- `openZoneDialog` now reports busy/dialog-open states and insufficient selections with toasts
+  instead of silently returning; `showModal` failures are caught and surfaced; merge/submit
+  exceptions are caught and shown as an error toast. The Create zone path itself is unchanged.
+
+### Verified
+- Headless Chromium: top-bar Merge with 0 or 1 selected shows the guidance toast and does not open
+  the dialog; with 2 selected it opens the dialog and **Create zone** merges correctly. The
+  single-selection button, Data-tab button, inspector button and Zones-tab button all reach the
+  same working path. Ctrl-click added a second Data row and the resulting merge removed 2 regions,
+  recorded `merged_from`, and produced zero page/console errors.
+- Source modules still pass `node --check`; the 4,590-region admin-1 build and existing game-map
+  loading remain unchanged.
+
+## [2.0.0-alpha.53] - 2026-12-09
+
+**Map editor: the bundled default is now the full Natural Earth admin-1 region layer (4,590
+regions, all 50 US states), with a country picker for country-by-country curation. Tooling only —
+game runtime and assets are untouched.**
+
+### Changed
+- **[map-editor/build_editor.mjs](map-editor/build_editor.mjs)**: default source is
+  `new-game-project/assets/data_sources/provisional/ne_admin1_regions.json` (derived from Natural
+  Earth 1:10m Admin 1 – States, Provinces, public domain); falls back to the V12 candidate,
+  current subnational map, or country map. Supports native JSON or GeoJSON via `--source`,
+  converts GeoJSON features to native regions, computes missing centres, rounds to 5 decimals,
+  gzips + base64-embeds the map (25.4 MB JSON → 8.1 MB gzip → 10.8 MB inline), and extracts the
+  country code → display-name map from `state/game_state.gd`.
+- **[map-editor/region_editor.html](map-editor/region_editor.html)**: default map is 4,590
+  admin-1 regions / 1,285,334 points (all 50 US states; 73 US regions incl. DC/territories);
+  single-file size ~11 MB. Boots in ~0.8 s, world first draw ~17 ms.
+- **Data tab country picker**: country select (201 country codes, display names where available)
+  filters the region list, sorts it alphabetically, and zooms to the country's main region cluster;
+  "Select" selects every region of that country. Overseas territories are listed but excluded from
+  the auto-zoom so e.g. USA lands on the lower 48. Single-region inspector also has an
+  "Open <country> regions" jump button. Search matches country display names too.
+- Country-filter selection no longer clears the current selection or re-renders the Data list on
+  every selection change, preserving scroll/focus while browsing states.
+- The separate `map-editor/map_data.json` sample is no longer generated by default (the map is
+  embedded); `--write-sample` optionally produces it.
+
+### Verified
+- Headless Chromium: bundled map 4,590 regions, 50/50 US states present; country picker
+  “United States of America · 73” filtered 73 rows, sorted alphabetically, and zoomed from 100% to
+  ~568%; “Select” selected all 73; editing California, merged California + Nevada with boundary
+dissolve (163–259 ms, one resulting region), delete + undo, zone recolour, search “United States”
+  (73 rows), and loading the existing 1,086-region game map — zero page/console errors.
+- Build still injects the MIT polygon-clipping banner; source modules pass `node --check`.
+
+## [2.0.0-alpha.52] - 2026-12-09
+
+**New tooling: `map-editor/` — a standalone visual 2D map editor for the region datasets.
+Game runtime, assets and the conquest mechanic are untouched; this is an authoring tool for the
+human-driven region work.**
+
+### Added
+- **[map-editor/region_editor.html](map-editor/region_editor.html)**: single-file offline editor
+  (HTML/CSS/JS) that loads native region maps and GeoJSON and renders them on a canvas with
+  wheel zoom, Space/middle/right-drag pan, fit-to-view, hover tooltips and level-of-detail path
+  caching (the 1,086-region / 898,987-point dataset loads and first-renders in ~0.6 s on the test
+  machine).
+- **Selection & editing**: click select; Shift-click toggle; drag marquee (Alt = fully inside);
+  click cycling for overlapping regions; Ctrl+A/Esc; searchable region list in the Data tab.
+- **Grouping**: merge selected regions into a new region/zone ID (optional boundary dissolve via
+  bundled polygon-clipping 0.15.7, MIT) or tag them as a zone without changing geometry. Zones
+  tab supports select, edit, recolour, ungroup; merged zones retain `merged_from`.
+- **Colors & properties**: per-region and per-zone colours, inline `name` / `parent_country`
+  editing, arbitrary custom JSON properties, per-region auto colours derived from parent country.
+- **Delete + undo/redo**: Delete/Backspace or UI button, confirmation for 25+ regions, command
+  history for every edit (including geometry/order restore).
+- **Export JSON**: compact or pretty-printed, with or without editor metadata
+  (`color`, `zone_*`, `merged_from`); the extra fields are additive and ignored by the game.
+- **[map-editor/build_editor.mjs](map-editor/build_editor.mjs)**: reproducible inline bundler for
+  the app modules, vendor library, license text and embedded sample; also generates
+  `map_data.json`.
+- **[map-editor/README.md](map-editor/README.md)**: usage, input schema, shortcuts, game
+  integration notes, extension points and build instructions.
+
+### Verified
+- Headless Chromium: demo and 1,086-region load; click/Shift-click/marquee; plain and dissolved
+  merges; zone tag/edit/recolour/ungroup; property add/edit/remove; delete + confirm + undo;
+  export (metadata on/off, compact/pretty); GeoJSON import; zoom/pan; zero page/console errors.
+- Export round-trip validated: 1,086 regions / 18.5 MB compact, all required fields present;
+  a zone export reloads with its `zone_*` metadata intact.
+- `node --check` clean on all source modules and the build script; core geometry/model/command
+  tests pass (parse native + GeoJSON, dissolve, history undo/redo, delete order, metadata strip).
+
 ## [2.0.0-alpha.51] - 2026-12-09
 
 **Fixed the split-child merge crash (`Invalid access to property or key 'TWN_ai_red'` at
@@ -1366,3 +1565,4 @@ assets and all game code are untouched; the 893-region dataset remains live.
   - AI turns running every second (simple random neighbor attack logic).
   - Win/loss checking.
 - **HUD**: Dynamic labels showing current country information, owner, and troop counts.
+

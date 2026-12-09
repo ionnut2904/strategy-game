@@ -1,9 +1,9 @@
 {
   "city_assignment": {
-    "cities_assigned": 7205,
-    "cities_nearest": 110,
+    "cities_assigned": 7313,
+    "cities_nearest": 18,
     "cities_total": 7332,
-    "cities_unassigned": 17
+    "cities_unassigned": 1
   },
   "countries": {
     "AFG": {
@@ -3500,7 +3500,7 @@
       "countries_with_value": 201
     }
   },
-  "generated_at": "2026-12-08T14:41:27Z",
+  "generated_at": "2026-12-09T09:46:48Z",
   "overrides_applied": [
     {
       "code": "ATA",
@@ -3551,17 +3551,17 @@
   "schema_version": 1,
   "summary": {
     "cities": {
-      "cities_assigned": 7205,
-      "cities_nearest": 110,
+      "cities_assigned": 7313,
+      "cities_nearest": 18,
       "cities_total": 7332,
-      "cities_unassigned": 17
+      "cities_unassigned": 1
     },
     "countries_expected": 201,
     "countries_present": 201,
     "countries_with_population": 199,
-    "regions_expected": 1086,
-    "regions_present": 1086,
-    "regions_with_population": 1082
+    "regions_expected": 4591,
+    "regions_present": 4591,
+    "regions_with_population": 4572
   },
   "warnings": [
     "ALB: OWID population differs from World Bank by +18.8%",

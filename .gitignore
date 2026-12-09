@@ -91,3 +91,6 @@ __pycache__/
 /*.png
 /*.err
 /*.out
+# D16 leg-2g gated-write workspace (staging, seal manifest, pre-raw baseline, backups);
+# regenerate with: python new-game-project/tools/regenerate_regions_v12.py --keep-all --write-staging
+/d16_leg2g_out/
