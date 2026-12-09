@@ -97,6 +97,7 @@ __pycache__/
 # D16 leg-2h country-geometry parity workspace (staging/seal/install + scratch candidates);
 # regenerate with: python new-game-project/tools/rebuild_country_geometry.py --write-staging
 /d16_country_out/
+/d16_country_2d_out/
 /d16_country_candidate/
 /d16_country_candidate_build.py
 /d16_country_simplify.py

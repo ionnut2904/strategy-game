@@ -158,14 +158,17 @@ History context: [game_plan.md](game_plan.md) (v1 story), [game_plan_v2.md](game
   `tools/rebuild_country_geometry.py` dry-run → staging → seal → hash-verified install flow.
   A **0.002° DNK-only clean** fixes the one real 3D regression (Greenland's 15,552-point union
   ring is rejected by Godot's triangulator; `diag_mesh_coverage` now shows only the pre-existing
-  ATA polar shortfall). 2D Plan: streamed startup/assembly (max 69–81 ms/frame; 1.75 s cold,
-  per-country ≤ 69 ms) with a 3,600-point per-country LOD that leaves Croatia/Bosnia/Ukraine/
-  Serbia/Spain/Romania exact; 2D texture capped at 2,000 points (1.05 s, `tri_empty=0`); live
-  conquests stay immediate. `world_adjacency.json` **unchanged** — the geometry-derived graph
-  adds 7 pairs (incl. balance-sensitive `RUS-USA`), deferred to a separate gameplay-reviewed leg.
-  Gates: smoke, A3 (vector 102.8 / pixel 98.8 ms), mesh coverage, save migration, split seam,
-  V2DCACHE, B1 economy and 32/32 2D-conquest checks PASS. Report:
-  `docs/d16-country-parity.md`.
+  ATA polar shortfall). 2D Plan: **full-detail base-country fill/pick/hover** from the new
+  `assets/world_country_2d.bin` offline cache (520,683 merc points / 2,646,837 indices; cache
+  load 19–23 ms), streamed startup (max ~70 ms/frame) and phased assembly (fill 65–79 ms,
+  border chunks 8–15 ms/frame, swap 37–39 ms; ~0.93 s cold, worst country ~63 ms). The
+  3,600-point cap remains only for dynamic split children; the dark base border keeps a 20k
+  budget under the full admin-1 border. 2D texture capped at 2,000 points (1.05 s,
+  `tri_empty=0`); live conquests stay immediate. `world_adjacency.json` **unchanged** — the
+  geometry-derived graph adds 7 pairs (incl. balance-sensitive `RUS-USA`), deferred to a
+  separate gameplay-reviewed leg. Gates: smoke, A3 (vector 95.0 / pixel 101.7 ms), mesh
+  coverage, save migration, split seam, V2DCACHE, B1 economy and 32/32 2D-conquest checks
+  PASS. Report: `docs/d16-country-parity.md`.
 
 ---
 

@@ -45,55 +45,61 @@ Special cases:
 
 **3D (`globe_vector_map.gd`)** — reads `GameState.countries` unchanged; the full union is
 used. The existing streamed in-play rebuild and the one-time boot build remain. Full boot
-measured **362–368 ms**; land verts 560,924 / indices 1,774,227 / border verts 1,033,072.
+measured **357–388 ms**; land verts 560,924 / indices 1,774,227 / border verts 1,033,072.
 
-**2D Plan (`vector_map_2d.gd`)** — the country layer is now built as a frame-budgeted stream:
+**2D Plan (`vector_map_2d.gd`)** — the country layer is full detail for all 201 base
+countries, with the expensive triangulation precomputed offline:
 
-- one or more countries per frame, 8 ms budget; per-country geometry is cached and checked by
-  polygon content (conquests only recompute touched countries);
-- **two-phase assembly/swap**: phase 1 fills the pick caches + fill mesh arrays, phase 2
-  appends the border chunk arrays and creates the meshes; the previous finished map stays
-  visible until the swap;
-- **`COUNTRY_2D_TOTAL_POINT_CAP = 3600`**: countries whose total polygon budget exceeds it are
-  decimated proportionally per ring. Croatia (2,320), Bosnia (616), Ukraine (2,659), Serbia
-  (941), Spain (2,936) and Romania (1,197) are **under the cap and exact** — the countries in
-  the reported mismatch. Turkey (3,651) is just over; large countries (RUS, CAN, USA, DNK,
-  AUS, ...) use a decimated union in the 2D Plan while the 3D globe stays full-detail.
-- live conquests (`mark_geometry_dirty` when active) rebuild the touched countries
-  synchronously so the fill/palette swap is immediate; a change that lands during a stream is
-  replayed after the current assembly (`_country_rebuild_pending`) instead of being dropped.
-  A dataset reload always resets/restreams the sub layer, even mid-stream.
+- **`assets/world_country_2d.bin`** (22.0 MB) stores each base country's full-detail fill
+  triangles, Mercator pick rings and wrap offsets. It carries the source-content SHA per
+  country; a changed/split country never reuses stale geometry.
+- Runtime: the fill/pick/hover rings are **520,683 Mercator points** (full union) and the
+  fill mesh is **2,646,837 indices**; `COUNTRY_2D_TOTAL_POINT_CAP = 3600` is only the fallback
+  for **dynamically split/merge children** whose geometry is not in the static cache.
+- The build is still streamed: one or more countries per frame (8 ms budget), then an
+  **assembly split into fill arrays (65–79 ms), border chunks by country (8–15 ms/frame) and
+  the final swap (37–39 ms)**. The previous finished map stays visible until the swap.
+- The visible country border/hover uses the full rings. The always-on **dark base border**
+  is the only part under a 20k per-country budget; the full admin-1 border is drawn over it,
+  so it is not the line the user sees.
+- Live conquests rebuild the touched countries synchronously for an immediate palette swap;
+  a change that lands during a stream is replayed after the current assembly
+  (`_country_rebuild_pending`) instead of being dropped. A dataset reload always
+  resets/restreams the sub layer, even mid-stream.
 
-**2D texture (`map_2d.gd`)** — the 8,192×4,096 palette layer cannot resolve country detail, so
-it uses `COUNTRY_TEXTURE_POINT_CAP = 2000`; degenerate rings that neither triangulate nor
-offset keep their outline but are not added to the fill mesh (25 rings, `tri_empty=0`,
-no `Invalid polygon data` errors).
+**2D texture (`map_2d.gd`)** — the 8,192×4,096 palette layer used by the 3D globe still uses
+`COUNTRY_TEXTURE_POINT_CAP = 2000`; this cap does not affect the 2D Plan vector fill. Degenerate
+rings that neither triangulate nor offset keep their outline but are not added to the fill
+mesh (25 rings, `tri_empty=0`, no `Invalid polygon data` errors).
 
 ## Measurements (authoritative data)
 
 | path | result |
 |---|---|
-| streamed 2D country build | 82–87 frames, **max 69.3–80.5 ms**, avg ~19.5 ms |
-| assembly phase 1 / phase 2 | **28.4–31.9 ms / 74.3–82.4 ms** |
-| 2D Plan cold (sync diagnostic) | 1.75–1.77 s; per-country worst **63.8–68.6 ms** |
-| 2D texture cold | **1.04–1.10 s** (was 6.1 s), `tri_empty=0` |
-| 3D full boot | **357–368 ms** (was 109–114 ms on the coarse layer) |
-| live 2D conquest (sync) | ~121 ms (old country layer: ~360 ms) |
+| cache load | **19–23 ms** (201 countries) |
+| streamed 2D country build | 39–40 frames, **max 69.6–71.6 ms**, avg ~19 ms |
+| assembly fill / border steps / swap | **65–79 ms / 8–15 ms per frame / 37–39 ms** |
+| 2D Plan cold (sync diagnostic) | **0.91–0.96 s**; 520,683 merc points / 2,646,837 indices; worst country **57–64 ms** |
+| 2D texture cold | **1.04–1.14 s**, `tri_empty=0` |
+| 3D full boot | **357–388 ms** (was 109–114 ms on the coarse layer) |
+| live 2D conquest (sync) | ~214 ms (full-detail assembly; old capped path ~121 ms) |
 
-All per-frame work is under the 120 ms gate. The 3D boot is a one-time cost; in-play 3D
-rebuilds use the pre-existing stream budget.
+Every streamed/assembly frame is under the 120 ms gate. The 3D boot is a one-time cost;
+in-play 3D rebuilds use the pre-existing stream budget. The sync conquest is the diagnostic
+path; it is the next optimization target if the live hitch matters.
 
 ## Gates
 
-- smoke `--quit-after 120`: exit 0, `Loaded 201 countries / 4,591 subnational regions / 174
-  capital cities`, no `SCRIPT ERROR`, `TRIANGULATION_FAILED` or `Invalid polygon data`.
-- A3 chunk budget: **PASS** — vector max 102.8 ms, pixel max 98.8 ms (gate 120).
-- `diag_mesh_coverage`: only ATA (pre-existing 5,986.47 deg²); no new missing country.
+- smoke `--quit-after 130`: exit 0, `Loaded 201 countries / 4,591 subnational regions / 174
+  capital cities`, `COUNTRY2D|CACHE` 201 countries, no `SCRIPT ERROR`,
+  `TRIANGULATION_FAILED` or `Invalid polygon data`.
+- A3 chunk budget: **PASS** — vector max 95.0 ms, pixel max 101.7 ms (gate 120).
+- `diag_mesh_coverage`: only ATA (pre-existing 5,986.66 deg²); no new missing country.
 - `diag_split_seam`: PASS — area ratio 1.0, 0 interior seams, selection outline consistent.
 - `diag_b1_save_migration`: PASS — removed-region remap, legacy defaults.
 - `diag_b1_economy`: PASS — region sums, income, manpower/mobilize, tick.
-- `diag_vector2d_cache_verify`: PASS — cold 1.80 s / warm 116 ms / conquest 121 ms; warm ==
-  cold byte-identical, one-country change == cold, prune correct.
+- `diag_vector2d_cache_verify`: PASS — cold 0.91 s / warm 208 ms / conquest 214 ms; warm ==
+  cold byte-identical, a real content change rebuilds, prune correct.
 - `diag_2d_sub_conquest_visible`: **32/32 PASS**, including dataset reload during the startup
   country stream.
 - `diag_country_parity_probe.gd` / `diag_country_ring_tri.gd`: the timing/ring gates above.
@@ -119,6 +125,9 @@ python new-game-project/tools/rebuild_country_geometry.py --write-staging
 python new-game-project/tools/rebuild_country_geometry.py --seal-staging
 # install (requires the workspace sandbox escalation; backs up the current file)
 python new-game-project/tools/rebuild_country_geometry.py --install-authoritative
+# after any country data / projection change: rebuild the full-detail 2D Plan cache
+& $g --headless --path new-game-project -s res://tools/build_country_2d_cache.gd
+# -> d16_country_2d_out/world_country_2d.bin; install to new-game-project/assets/
 ```
 
 The first install pins the pre-change authored file at
@@ -130,10 +139,14 @@ data is deterministic).
 ## Files
 
 - `new-game-project/assets/world_regions.json` — new country union.
-- `new-game-project/scenes/vector_map_2d.gd` — country stream, two-phase assembly, 3,600 cap,
-  pending-rebuild scheduler.
-- `new-game-project/scenes/map_2d.gd` — 2,000 cap, degenerate-ring fill skip.
-- `new-game-project/tools/rebuild_country_geometry.py` — gated build/install.
+- `new-game-project/assets/world_country_2d.bin` — offline full-detail 2D country fill/pick
+  cache (201 countries, 22.0 MB, per-country source SHA).
+- `new-game-project/scenes/vector_map_2d.gd` — full-detail cache path, streamed country build,
+  phased assembly, 20k dark-base-border budget, dynamic-child fallback, pending-rebuild
+  scheduler.
+- `new-game-project/scenes/map_2d.gd` — 2,000 texture cap, degenerate-ring fill skip.
+- `new-game-project/tools/rebuild_country_geometry.py` — gated country data build/install.
+- `new-game-project/tools/build_country_2d_cache.gd` — full-detail 2D cache builder.
 - `new-game-project/tools/diag_country_parity_probe.gd`,
   `new-game-project/tools/diag_country_ring_tri.gd` — gates.
 - `assets/world_adjacency.json` — unchanged by design.

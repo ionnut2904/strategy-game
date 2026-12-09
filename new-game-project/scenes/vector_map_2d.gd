@@ -33,14 +33,19 @@ const SUBNATIONAL_BUILD_CHUNK: int = 24
 ## world rect. The sub mesh carries 7.5x the country-border vertices, hence the finer cell.
 const SUBNATIONAL_BORDER_CHUNK_SIZE: float = 2000.0
 const COUNTRY_BORDER_CHUNK_SIZE: float = 4000.0
-## 2D Plan per-country polygon budget. The detailed NE country layer is ~521k points; Godot's
-## ear-clipping triangulator is superlinear, so the Plan decimates only countries whose total
-## polygon budget exceeds this cap. Croatia (2,320), Bosnia (616), Ukraine (2,659), Serbia
-## (941), Spain (2,936) and Romania (1,197) stay under it and render exactly; Turkey (3,651)
-## is just over, and the 3D globe always uses the full-detail data.
+## Fallback point cap for 2D country geometry that is not in the offline full-detail cache
+## (dynamic split/merge children, or a stale/missing cache). The 201 base countries use
+## assets/world_country_2d.bin, so their fill, picking and hover/selection rings are full
+## detail; this cap only protects the frame budget on dynamically generated geometry.
 const COUNTRY_2D_TOTAL_POINT_CAP: int = 3600
+## The offline fill cache makes the country fill/pick/hover rings full detail. The always-on
+## dark base border is drawn under the full-detail admin-1 border (which covers it) and is
+## still decimated per country for the 120 ms frame gate; 20k keeps huge countries visually
+## indistinguishable at the styles where the dark border is visible.
+const COUNTRY_BORDER_LIVE_TOTAL_CAP: int = 20000
 ## Per-frame budget for the streamed 2D country build; at least one country is always
-## processed, and with the 3.6k country LOD each step stays below the 120 ms gate.
+## processed. With the full-detail fill cache and the 20k base-border budget, every measured
+## step (stream max ~70 ms, assembly max ~67 ms) stays below the 120 ms gate.
 const COUNTRY_STREAM_FRAME_BUDGET_US: int = 8000
 ## Extra world-space margin on the cull rect for the screen-constant ribbon half-width and the
 ## shader end cap at MIN_ZOOM (2.4 / 0.055 ~= 44 world units), plus slack for the rect edges.
@@ -190,6 +195,16 @@ var _built_country_count: int = -1
 var _country_stream_active: bool = false
 var _country_stream_codes: Array = []
 var _country_stream_idx: int = 0
+## Full-detail static country fill/pick cache built offline by tools/build_country_2d_cache.gd.
+## Keyed by country code: {src_points, src_rings, fill_verts, fill_indices, merc_polys,
+## wrap_offsets}. The runtime still builds the full border ribbons from the cached rings; only
+## the superlinear triangulation is precomputed. Dynamic split children are not in the cache
+## and fall back to the capped live path.
+var _country_2d_cache: Dictionary = {}
+var _country_2d_cache_loaded: bool = false
+## Tool-only override: 0 = no country LOD (used by the full-detail fill-cache builder);
+## negative = use COUNTRY_2D_TOTAL_POINT_CAP.
+var country_point_cap_override: int = -1
 ## A conquest/dataset change that arrives while the country build is streaming is replayed
 ## once the current stream + assembly finish, so no change is silently dropped.
 var _country_rebuild_pending: bool = false
@@ -197,6 +212,7 @@ var _country_rebuild_pending: bool = false
 ## under the 120 ms frame budget instead of one ~110-120 ms burst.
 var _assembly_active: bool = false
 var _assembly_phase: int = 0
+var _assembly_border_idx: int = 0
 var _assembly_fill_verts := PackedVector2Array()
 var _assembly_fill_uvs := PackedVector2Array()
 var _assembly_fill_indices := PackedInt32Array()
@@ -416,9 +432,40 @@ func setup(main_node: Node, map_2d: Node2D) -> void:
 	_map_2d = map_2d
 	_game_rules = get_node_or_null("/root/GameRules")
 	_geometry_dirty = true
+	_load_country_2d_cache()
 	# Prebuild the country layer during the main menu so the first 2D Plan entry does not pay
 	# for it. The stream is frame-budgeted and leaves the map untouched until assembly.
 	_start_vector_geometry(true)
+
+## Loads the offline full-detail country fill/pick cache (see build_country_2d_cache.gd).
+## A missing/mismatched cache is not fatal: the capped live fallback still renders.
+func _load_country_2d_cache() -> void:
+	_country_2d_cache.clear()
+	_country_2d_cache_loaded = false
+	var file := FileAccess.open("res://assets/world_country_2d.bin", FileAccess.READ)
+	if file == null:
+		print("COUNTRY2D|CACHE_MISS|assets/world_country_2d.bin not found; using capped fallback")
+		return
+	var t0 := Time.get_ticks_usec()
+	var header = file.get_var(false)
+	if typeof(header) != TYPE_DICTIONARY or String(header.get("magic", "")) != "C2D1" \
+		or int(header.get("version", 0)) != 1:
+		print("COUNTRY2D|CACHE_BAD|unexpected header")
+		return
+	while file.get_position() < file.get_length():
+		var payload = file.get_var(false)
+		if typeof(payload) != TYPE_DICTIONARY:
+			print("COUNTRY2D|CACHE_BAD|non-dictionary payload")
+			_country_2d_cache.clear()
+			return
+		var code := String(payload.get("code", ""))
+		if code != "":
+			_country_2d_cache[code] = payload
+	file.close()
+	_country_2d_cache_loaded = not _country_2d_cache.is_empty()
+	var load_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	print("COUNTRY2D|CACHE|countries=", _country_2d_cache.size(),
+		"|ms=", snappedf(load_ms, 0.1), "|expected=", int(header.get("countries", 0)))
 
 func mark_geometry_dirty() -> void:
 	_geometry_dirty = true
@@ -547,7 +594,9 @@ func _prepare_vector_rebuild(rebuild_subnational: bool) -> void:
 func _assemble_vector_caches() -> void:
 	_assemble_begin()
 	_assemble_fill_pass()
-	_assemble_border_pass()
+	_assemble_border_begin()
+	_assemble_border_step(1_000_000_000)
+	_assemble_finish()
 
 func _assemble_begin() -> void:
 	country_merc_polys.clear()
@@ -591,14 +640,29 @@ func _assemble_fill_pass() -> void:
 		for idx: int in fi:
 			_assembly_fill_indices.append(fill_base + idx)
 
-## Phase 2: per-chunk country border arrays, then the mesh upload and final caches.
-func _assemble_border_pass() -> void:
-	for code: String in GameState.countries.keys():
+## Phase 2: per-chunk country border arrays (streamed by country), then the mesh upload and
+## final caches. The full-detail 2.65M fill indices make the final mesh upload the one heavy
+## step; the border append loop itself is split across frames to stay under 120 ms.
+func _assemble_border_begin() -> void:
+	_assembly_border_idx = 0
+
+func _assemble_border_step(budget_us: int) -> bool:
+	var codes: Array = GameState.countries.keys()
+	var t0 := Time.get_ticks_usec()
+	var processed := 0
+	while _assembly_border_idx < codes.size():
+		var code := String(codes[_assembly_border_idx])
 		var entry: Dictionary = _country_geo_cache.get(code, {})
 		var border_chunks: Dictionary = entry.get("border_chunks", {})
 		for chunk_key: Vector2i in border_chunks.keys():
 			_append_chunk_arrays(_assembly_border_accum, chunk_key, border_chunks[chunk_key])
+		_assembly_border_idx += 1
+		processed += 1
+		if processed >= 1 and Time.get_ticks_usec() - t0 >= budget_us:
+			break
+	return _assembly_border_idx >= codes.size()
 
+func _assemble_finish() -> void:
 	# Drop cached chunks for countries that no longer exist (merge-back removes children).
 	for code in _country_geo_cache.keys():
 		if not GameState.countries.has(code):
@@ -628,7 +692,7 @@ func _assemble_border_pass() -> void:
 	_grid_dirty = true
 	_highlights_dirty = true
 
-## Advances the streamed two-phase assembly by one phase per frame.
+## Advances the streamed assembly: fill arrays, then border chunks by country, then the swap.
 func _process_assembly_step() -> void:
 	if not _assembly_active:
 		return
@@ -637,9 +701,13 @@ func _process_assembly_step() -> void:
 	if _assembly_phase == 0:
 		_assemble_begin()
 		_assemble_fill_pass()
+		_assemble_border_begin()
 		_assembly_phase = 1
+	elif _assembly_phase == 1:
+		if _assemble_border_step(8000):
+			_assemble_finish()
+			_assembly_phase = 2
 	else:
-		_assemble_border_pass()
 		_assembly_phase = 2
 	if debug_stream:
 		print("COUNTRY_STREAM|ASSEMBLY_PHASE|", _assembly_phase,
@@ -684,6 +752,17 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 		return entry
 
 	var uv_pt := Vector2((float(palette_id) + 0.5) / float(PALETTE_SIZE), 0.5)
+	# Full-detail base countries come from the offline cache; only dynamic split children and
+	# a missing/stale cache hit the capped live triangulation below.
+	var src_points := 0
+	for raw_poly: PackedVector2Array in c_data["polygons"]:
+		src_points += raw_poly.size()
+	var cached: Dictionary = _country_2d_cache.get(code, {})
+	if _country_2d_cache_loaded and not cached.is_empty() \
+		and int(cached.get("src_points", -1)) == src_points \
+		and int(cached.get("src_rings", -1)) == (c_data["polygons"] as Array).size() \
+		and String(cached.get("src_sha", "")) == _country_source_sha(c_data):
+		return _build_cached_country_geo(code, c_data, cached, palette_id, uv_pt)
 	var merc_polys: Array = []
 	var closed_polys: Array = []
 	var bounds_list: Array = []
@@ -699,12 +778,15 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 	for poly: PackedVector2Array in c_data["polygons"]:
 		total_points += poly.size()
 	# 2D Plan country LOD: Godot's triangulator is superlinear, so a 20k+ point country ring
-	# costs ~1 s alone. Countries whose total polygon budget exceeds the cap are decimated
-	# proportionally per ring; the small/medium countries around the playable map (Croatia,
-	# Bosnia, Ukraine, Serbia, Spain, Romania, ...) stay under the cap and exact.
+	# costs ~1 s alone. Full-detail base countries use the precomputed fill cache and bypass
+	# this path entirely; the cap is kept as the fallback for dynamic split children whose
+	# geometry is not in the static cache.
+	var point_cap := COUNTRY_2D_TOTAL_POINT_CAP
+	if country_point_cap_override >= 0:
+		point_cap = country_point_cap_override
 	var cap_ratio := 1.0
-	if total_points > COUNTRY_2D_TOTAL_POINT_CAP:
-		cap_ratio = float(COUNTRY_2D_TOTAL_POINT_CAP) / float(total_points)
+	if point_cap > 0 and total_points > point_cap:
+		cap_ratio = float(point_cap) / float(total_points)
 
 	for raw_poly: PackedVector2Array in c_data["polygons"]:
 		var source_poly := raw_poly
@@ -788,6 +870,92 @@ func _ensure_country_geo_2d(code: String, palette_id: int) -> Dictionary:
 		polys_copy.append(p.duplicate())
 
 	entry = {
+		"pid": palette_id,
+		"polys": polys_copy,
+		"merc_polys": merc_polys,
+		"closed_polys": closed_polys,
+		"bounds_list": bounds_list,
+		"total_bounds": total_bounds,
+		"center_merc": lon_lat_to_mercator(center_ll.x, center_ll.y),
+		"wrap_offsets": wrap_offsets,
+		"fill_verts": fill_verts,
+		"fill_uvs": fill_uvs,
+		"fill_indices": fill_indices,
+		"border_chunks": border_chunks,
+	}
+	_country_geo_cache[code] = entry
+	return entry
+
+## Exact source-content signature for the full-detail cache. A conquest/split (or a diagnostic
+## change) must not silently reuse the cached base geometry; counts alone are not enough.
+func _country_source_sha(c_data: Dictionary) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	for poly: PackedVector2Array in c_data["polygons"]:
+		ctx.update(poly.to_byte_array())
+	return ctx.finish().hex_encode()
+
+## Builds the per-country entry from the offline full-detail cache: no triangulation and no
+## point cap for the fill/pick rings; the visible border ribbons are still built here at full
+## detail (O(n), chunked) and the hover/selection outline uses the same full rings.
+func _build_cached_country_geo(code: String, c_data: Dictionary, payload: Dictionary,
+		palette_id: int, uv_pt: Vector2) -> Dictionary:
+	var merc_polys: Array = payload["merc_polys"]
+	var wrap_offsets: Array = payload.get("wrap_offsets", [0.0])
+	var closed_polys: Array = []
+	var bounds_list: Array = []
+	var total_bounds := Rect2()
+	var has_total := false
+	for merc: PackedVector2Array in merc_polys:
+		var closed := PackedVector2Array(merc)
+		closed.append(merc[0])
+		closed_polys.append(closed)
+		var min_pt := merc[0]
+		var max_pt := merc[0]
+		for v: Vector2 in merc:
+			if v.x < min_pt.x: min_pt.x = v.x
+			elif v.x > max_pt.x: max_pt.x = v.x
+			if v.y < min_pt.y: min_pt.y = v.y
+			elif v.y > max_pt.y: max_pt.y = v.y
+		var b := Rect2(min_pt, max_pt - min_pt)
+		bounds_list.append(b)
+		if not has_total:
+			total_bounds = b
+			has_total = true
+		else:
+			total_bounds = total_bounds.merge(b)
+
+	var fill_verts: PackedVector2Array = payload["fill_verts"]
+	var fill_uvs := PackedVector2Array()
+	fill_uvs.resize(fill_verts.size())
+	fill_uvs.fill(uv_pt)
+	var fill_indices: PackedInt32Array = payload["fill_indices"]
+
+	# The base dark country border is an always-on design line under the full-detail admin-1
+	# border; keep it under a much larger 20k budget so the stream/assembly stay under 120 ms.
+	# The fill, pick rings and hover/selection outline above remain full detail.
+	var total_merc_points := 0
+	for merc: PackedVector2Array in merc_polys:
+		total_merc_points += merc.size()
+	var border_ratio := 1.0
+	if total_merc_points > COUNTRY_BORDER_LIVE_TOTAL_CAP:
+		border_ratio = float(COUNTRY_BORDER_LIVE_TOTAL_CAP) / float(total_merc_points)
+	var border_chunks: Dictionary = {}
+	for offset_x: float in wrap_offsets:
+		for merc: PackedVector2Array in merc_polys:
+			var border_ring := merc
+			if border_ratio < 1.0 and merc.size() > 16:
+				var ring_cap := maxi(16, int(round(float(merc.size()) * border_ratio)))
+				border_ring = _decimate_ring(merc, ring_cap)
+			var border_closed := PackedVector2Array(border_ring)
+			border_closed.append(border_ring[0])
+			_append_ribbon_polyline_chunked(border_closed, offset_x, COUNTRY_BORDER_CHUNK_SIZE, border_chunks)
+
+	var polys_copy: Array = []
+	for p: PackedVector2Array in c_data["polygons"]:
+		polys_copy.append(p.duplicate())
+	var center_ll: Vector2 = c_data["center_2d"]
+	var entry := {
 		"pid": palette_id,
 		"polys": polys_copy,
 		"merc_polys": merc_polys,

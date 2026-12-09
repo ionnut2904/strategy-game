@@ -18,21 +18,29 @@ just under 1.3M subnational points).**
   Country holes are dropped exactly like the previous country layer (enclave countries render
   on top); 4 holes dropped. **`assets/world_adjacency.json` is unchanged** (same 201-country
   SHA-256); the geometry-derived adjacency diff is listed below as a deferred gameplay decision.
-- **`scenes/vector_map_2d.gd`** — 2D Plan country build is now **streamed over frames**:
-  one or more countries per frame with an 8 ms budget, then a **two-phase assembly/swap**
-  (fill caches, then border meshes) so the previous finished map stays visible until the new
-  one is ready. A **3,600-point per-country LOD** (`COUNTRY_2D_TOTAL_POINT_CAP`) decimates only
-  oversized unions; Croatia (2,320), Bosnia (616), Ukraine (2,659), Serbia (941), Spain
-  (2,936) and Romania (1,197) render their exact union, which is the point of the leg. Live
-  conquests still rebuild the touched countries synchronously so the fill/palette swap is
-  immediate; a change that lands mid-stream is replayed after the current assembly instead of
-  being dropped.
+- **`scenes/vector_map_2d.gd`** — the 2D Plan country layer is now **full detail for all 201
+  base countries**. The superlinear triangulation is precomputed offline in
+  `assets/world_country_2d.bin` (201 countries, **520,683 Mercator points / 2,646,837 fill
+  indices**, 22.0 MB), so the runtime builds the country fill/pick/hover rings verbatim at
+  ~0.93 s cold (cache load 19–23 ms). The build is still **streamed**: 39–40 frames, **max
+  69.6 ms**; assembly is split into fill (65–79 ms), border chunks by country (8–15 ms/frame)
+  and the final swap (37–39 ms). The old 3,600-point cap remains only as the fallback for
+  **dynamically split/merge children**, whose geometry is not in the static cache. The
+  always-on dark base border keeps a 20k per-country budget and is drawn under the
+  full-detail admin-1 border; the visible country border/hover and fill are full detail.
+  Live conquests still rebuild the touched countries synchronously for an immediate palette
+  swap; a change that lands mid-stream is replayed after the current assembly.
 - **`scenes/map_2d.gd`** — the 8,192×4,096 palette/texture path gets a **2,000-point
-  per-country cap** (the texture cannot resolve more) and stops adding untriangulable
+  per-country cap** (the 3D texture cannot resolve more) and stops adding untriangulable
   degenerate rings to the fill mesh; 25 such rings keep their outline only, `tri_empty=0` and
   no more `Invalid polygon data` canvas errors.
 
 ### Added
+- **`assets/world_country_2d.bin`** + **`tools/build_country_2d_cache.gd`** — offline
+  full-detail 2D Plan country fill/pick/hover cache (201 base countries, exact source-content
+  SHA per country so a changed/split country never reuses stale geometry) and its builder.
+  Regenerate with
+  `godot --headless --path new-game-project -s res://tools/build_country_2d_cache.gd`.
 - **`tools/rebuild_country_geometry.py`** — reproducible gated build for the country layer:
   dry-run by default, `--write-staging`, `--seal-staging`, `--install-authoritative` with a
   pinned pre-change baseline, LF JSON, hash-sealed install/rollback, ATA special case and
@@ -52,26 +60,29 @@ just under 1.3M subnational points).**
 - **Antarctica (ATA)** retains the authored country geometry (its polar ring is not
   antimeridian-safe to dissolve); its 3D coverage limitation predates and is unchanged.
 - **2D Plan vs 3D**: the 3D globe always uses the full union (except the DNK clean); the 2D
-  Plan caps only countries over 3,600 total points. At the regional zoom of the reported
-  Croatia/Bosnia/Ukraine mismatch, both country and state borders are the same NE linework;
-  the country ribbon is 1.15 world units half-width (~0.0115°, larger than any LOD deviation).
+  Plan base countries now use the same full union for fill, picking and the hover/selection
+  outline (the visible thick white border), so they share the admin-1 linework. Only the
+  dynamic conquest-split children fall back to the capped live path, and the always-on dark
+  base border (covered by the state border) keeps a 20k budget.
 
 ### Verified
-- **Country build frame budget PASS**: streamed startup 82–87 frames, **max 69.3–80.5 ms**,
-  avg ~19.5 ms; assembly phases **28.4–31.9 ms / 74.3–82.4 ms**; all under 120 ms. Live
-  conquest (synchronous path) ~121 ms (old country layer: ~360 ms).
-- **2D Plan**: cold synchronous build 1.75–1.77 s (streamed in the live startup/2D entry),
-  per-country worst 63.8–68.6 ms; old full-detail prototype was 7.3 s / 1.9 s worst.
-  **2D texture**: 1.04–1.10 s (was 6.1 s), `tri_empty=0`.
-- **3D globe**: full boots in **357–368 ms** (one-time; in-play rebuilds stream with the
+- **Country build frame budget PASS**: cache load **19–23 ms**; streamed startup 39–40
+  frames, **max 69.6–71.6 ms**, avg ~19 ms; assembly fill **65–79 ms**, border chunks
+  **8–15 ms/frame**, final swap **37–39 ms**; every measured step under 120 ms. Live conquest
+  (synchronous path) ~214 ms with the full-detail fill (old capped path ~121 ms); the strict
+  A3 gate is subnational.
+- **2D Plan**: full-detail cold build **0.91–0.96 s**, **520,683 Mercator points / 2,646,837
+  fill indices**; per-country worst **57–64 ms** (old full-detail prototype: 7.3 s / 1.9 s
+  worst; capped prototype: 1.75 s). **2D texture**: 1.04–1.14 s, `tri_empty=0`.
+- **3D globe**: full boots in **357–388 ms** (one-time; in-play rebuilds stream with the
   existing budget); land verts 560,924 / indices 1,774,227 / border verts 1,033,072.
-- **A3 120 ms gate PASS** on the unchanged subnational dataset (vector max 102.8 ms, pixel
-  98.8 ms). Smoke `--quit-after 120` exit 0, `Loaded 201 countries / 4,591 subnational
+- **A3 120 ms gate PASS** on the unchanged subnational dataset (vector max 95.0 ms, pixel
+  101.7 ms). Smoke `--quit-after 130` exit 0, `Loaded 201 countries / 4,591 subnational
   regions / 174 capital cities`, no `SCRIPT ERROR`, no `TRIANGULATION_FAILED`, no
   `Invalid polygon data`.
 - **`diag_mesh_coverage`**: only ATA (pre-existing); **`diag_split_seam`** PASS (area ratio
   1.0, 0 interior seams); **`diag_b1_save_migration`** PASS; **`diag_b1_economy`** PASS;
-  **`diag_vector2d_cache_verify`** PASS (cold 1.80 s / warm 116 ms / conquest 121 ms);
+  **`diag_vector2d_cache_verify`** PASS (cold 0.91 s / warm 208 ms / conquest 214 ms);
   **`diag_2d_sub_conquest_visible`** **32/32 PASS** (including dataset reload during the
   startup country stream).
 
@@ -80,9 +91,9 @@ just under 1.3M subnational points).**
   vs the shipped 383** — 7 added, 0 removed: `BHR-QAT`, `ESP-GBR`, `GRD-VCT`, `ITA-VAT`,
   `KNA-NLD`, `NIC-SLV`, `RUS-USA`. `RUS-USA` is balance-sensitive, so this visual leg keeps
   the authored 383-pair graph; regenerate in a separate gameplay-reviewed leg.
-- Broader 2D country LOD/precompute for >3,600-point countries (they use a per-country
-  decimated union, not the full 3D detail); region-count reduction and further optimization
-  remain deferred.
+- Broader 2D/texture optimization: the 3D palette texture still uses a 2,000-point per-country
+  cap, and dynamic conquest-split children still use the capped fallback; region-count
+  reduction and further optimization remain deferred.
 
 ## [2.0.0-alpha.57] - 2026-12-09
 
